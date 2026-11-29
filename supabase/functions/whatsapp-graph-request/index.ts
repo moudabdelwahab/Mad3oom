@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { decryptSecret } from "./_shared/crypto.ts";
+import { buildRecipient, isBsuid } from "./core/identity.ts";
 
 const GRAPH_VERSION = "v25.0";
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
@@ -91,6 +92,26 @@ serve(async (req) => {
       return jsonResponse({ error: "unsupported_operation" }, 400);
     }
 
+    // ── Recipient resolution (BSUID support) ───────────────────────
+    // Meta accepts either `to` (phone number) or `recipient` (business-scoped
+    // user ID) on the messages endpoint. A customer who set a WhatsApp
+    // username reaches us with a BSUID only, and sending their BSUID in `to`
+    // is rejected — the previous behaviour ended up addressing the business's
+    // own phone_number_id and produced 131026 Message undeliverable.
+    //
+    // The caller may pass either field; whichever carries a BSUID is routed to
+    // `recipient` and a plain number to `to`, so the browser never has to know
+    // the difference. See core/identity.ts.
+    // Ported from the WhatsApp repo's copy of this function, which carries
+    // BSUID support this copy lacked (live graph-request v29 is deployed
+    // from that copy).
+    const requestedRecipient = payload.recipient || payload.to;
+    const recipientField = buildRecipient(requestedRecipient);
+
+    if (MESSAGE_SEND_OPS.has(operation) && !recipientField) {
+      return jsonResponse({ error: "missing_recipient" }, 400);
+    }
+
     // token-migration: DONE. The plaintext `access_token` fallback that used to
     // live here is gone, as the TODO it carried instructed. Verified read-only
     // on production before removal: every `integrations` row of provider
@@ -157,6 +178,8 @@ serve(async (req) => {
     // (service role), which bypasses RLS — the owner-only policies on
     // whatsapp_suppression_list / whatsapp_contact_consents protect
     // direct client access only, never this server-side enforcement.
+    // A BSUID-only recipient has no phone to match, so the check is
+    // skipped for it (nothing in the phone-keyed tables could match).
     //
     // (2) Marketing consent — only for sendTemplate with category
     // MARKETING, via public.whatsapp_contact_has_consent() (category
@@ -183,53 +206,56 @@ serve(async (req) => {
     // 20261129093000 not applied yet), the send is refused with 503
     // rather than silently skipping a compliance gate. DEPLOY ORDER:
     // apply the migration FIRST, then deploy this function version.
-    if (MESSAGE_SEND_OPS.has(operation) && payload.to) {
-      const { data: suppressed, error: suppError } = await adminClient.rpc(
-        "is_whatsapp_suppressed",
-        { p_user_id: userId, p_phone: String(payload.to) },
-      );
-      if (suppError) {
-        console.error(JSON.stringify({
-          event: "whatsapp_graph_request.suppression_check_failed",
-          user_id: userId,
-          operation,
-          error: suppError.message,
-        }));
-        return jsonResponse({
-          error: "suppression_check_failed",
-          message: "تعذّر فحص قائمة الكبح — أُوقف الإرسال احتياطاً. / Suppression-list check failed — send blocked as a precaution.",
-        }, 503);
-      }
-      if (suppressed) {
-        return jsonResponse({
-          error: "recipient_suppressed",
-          message: "الرقم في قائمة الكبح — ألغى الاشتراك في رسائل واتساب. / This number is on the suppression list — the recipient opted out of WhatsApp messages.",
-        }, 403);
-      }
-
-      if (operation === "sendTemplate"
-        && String(payload.category || "").toUpperCase() === "MARKETING") {
-        const { data: hasConsent, error: consentError } = await adminClient.rpc(
-          "whatsapp_contact_has_consent",
-          { p_user_id: userId, p_phone: String(payload.to), p_category: "marketing" },
+    if (MESSAGE_SEND_OPS.has(operation)) {
+      const checkPhone = isBsuid(requestedRecipient) ? "" : String(requestedRecipient || "");
+      if (checkPhone) {
+        const { data: suppressed, error: suppError } = await adminClient.rpc(
+          "is_whatsapp_suppressed",
+          { p_user_id: userId, p_phone: checkPhone },
         );
-        if (consentError) {
+        if (suppError) {
           console.error(JSON.stringify({
-            event: "whatsapp_graph_request.consent_check_failed",
+            event: "whatsapp_graph_request.suppression_check_failed",
             user_id: userId,
             operation,
-            error: consentError.message,
+            error: suppError.message,
           }));
           return jsonResponse({
-            error: "consent_check_failed",
-            message: "تعذّر فحص الموافقة التسويقية — أُوقف الإرسال احتياطاً. / Marketing-consent check failed — send blocked as a precaution.",
+            error: "suppression_check_failed",
+            message: "تعذّر فحص قائمة الكبح — أُوقف الإرسال احتياطاً. / Suppression-list check failed — send blocked as a precaution.",
           }, 503);
         }
-        if (!hasConsent) {
+        if (suppressed) {
           return jsonResponse({
-            error: "missing_marketing_consent",
-            message: "لا توجد موافقة تسويقية موثقة لهذا الرقم — وثّق الموافقة أولاً أو أرسل قالباً غير تسويقي. / No documented marketing opt-in for this number.",
+            error: "recipient_suppressed",
+            message: "الرقم في قائمة الكبح — ألغى الاشتراك في رسائل واتساب. / This number is on the suppression list — the recipient opted out of WhatsApp messages.",
           }, 403);
+        }
+
+        if (operation === "sendTemplate"
+          && String(payload.category || "").toUpperCase() === "MARKETING") {
+          const { data: hasConsent, error: consentError } = await adminClient.rpc(
+            "whatsapp_contact_has_consent",
+            { p_user_id: userId, p_phone: checkPhone, p_category: "marketing" },
+          );
+          if (consentError) {
+            console.error(JSON.stringify({
+              event: "whatsapp_graph_request.consent_check_failed",
+              user_id: userId,
+              operation,
+              error: consentError.message,
+            }));
+            return jsonResponse({
+              error: "consent_check_failed",
+              message: "تعذّر فحص الموافقة التسويقية — أُوقف الإرسال احتياطاً. / Marketing-consent check failed — send blocked as a precaution.",
+            }, 503);
+          }
+          if (!hasConsent) {
+            return jsonResponse({
+              error: "missing_marketing_consent",
+              message: "لا توجد موافقة تسويقية موثقة لهذا الرقم — وثّق الموافقة أولاً أو أرسل قالباً غير تسويقي. / No documented marketing opt-in for this number.",
+            }, 403);
+          }
         }
       }
     }
@@ -242,7 +268,7 @@ serve(async (req) => {
           body: JSON.stringify({
             messaging_product: "whatsapp",
             recipient_type: "individual",
-            to: payload.to,
+            ...recipientField,
             type: "text",
             text: { preview_url: true, body: payload.text },
           }),
@@ -261,7 +287,7 @@ serve(async (req) => {
           body: JSON.stringify({
             messaging_product: "whatsapp",
             recipient_type: "individual",
-            to: payload.to,
+            ...recipientField,
             type: payload.type,
             [payload.type]: media,
           }),
@@ -282,7 +308,7 @@ serve(async (req) => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             messaging_product: "whatsapp",
-            to: payload.to,
+            ...recipientField,
             type: "template",
             template: {
               name: payload.templateName,
@@ -360,13 +386,17 @@ serve(async (req) => {
       try {
         const { message_type, message_text } = deriveMessageFields(operation, payload);
         const waMessageId = (result as any)?.messages?.[0]?.id || null;
+        // A BSUID identifies a person, not a phone line: it belongs in
+        // contact_bsuid, never in the to_number phone column.
+        const recipientIsBsuid = isBsuid(requestedRecipient);
 
         const { data: inserted, error: insertError } = await adminClient
           .from("messages")
           .insert({
             user_id: userId,
             from_number: integration.metadata?.phone_number || targetPhoneId,
-            to_number: payload.to,
+            to_number: recipientIsBsuid ? null : requestedRecipient,
+            contact_bsuid: recipientIsBsuid ? requestedRecipient : (payload.contact_bsuid || null),
             message_text,
             message_type,
             direction: "outbound",
