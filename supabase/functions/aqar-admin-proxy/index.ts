@@ -23,6 +23,11 @@
 //                         أدمن رئيسي فقط (البند 30، الجولة 2).
 //   • `settings_get`    — إعدادات عقار لعميل + قنواته.
 //   • `settings_update` — حفظ إعدادات عقار لعميل (تحقق خادميّ).
+//   • `payment_report`  — بلاغ دفع من ضغطة زر `PAY_CONFIRM:<outbox_id>`
+//                         (25): يُحلّ الصف إلى المستأجر/الدفعة ويُسجَّل
+//                         بلاغ `detected` — لا تأكيد تلقائي أبدًا.
+//   • `rent_status`     — ملخّص حالة الإيجار لمستأجر برقمه (26):
+//                         يُردّ به الـ flow على المستأجر نصًا.
 //   • أفعال v2 (عقد docs/aqar-proxy-contract-v2.md — كلها خلف الحارس
 //     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`aging` (البند 5، الجولة 2)
 //     و`apartment_detail` و`apartment_set_rate` (عمولة التحصيل % لكل
@@ -35,6 +40,16 @@
 // التفعيل/التعطيل وتبديل القالب لا يمران من هنا: الصفحة تنادي
 // `aqar_set_enabled` و`integration_template_upsert` مباشرةً من
 // المتصفح، وهما يفحصان الأدمن بنفسهما.
+//
+// سلسلة المصادقة لمسار الـ flow (25/26):
+//   محرك wf-executor (بجلسة موظف مدعوم) ⇒ ينادي هذا البروكسي
+//   بالـ JWT نفسه في الترويسة ⇒ البوابة تتحقق أن المنادي أدمن/دعم
+//   مدعوم (`is_main_admin()` / `is_support_user()` بجلسة المنادي)
+//   ⇒ البروكسي يقرأ/يكتب عقار بمفتاح الخدمة المخزّن خادميًا
+//   (AQAR_URL + AQAR_SERVICE_ROLE_KEY) — لا مفتاح عقار يغادر
+//   الخادم أبدًا، ولا external_integration يشير لمشروع عقار.
+//   تشغيل بلا JWT (السرّ الداخلي) يُرفَض هنا بـ 403: عقدة
+//   `action.aqar_proxy_call` تفشل مغلقًا قبل النداء أصلًا.
 //
 // verify_jwt = true عن قصد (طبقة أولى): البوابة ترفض الطلب بلا JWT
 // قبل تنفيذ أي كود. وهي طبقة أولى لا وحيدة: أي مستخدم مدعوم مصادَق
@@ -70,6 +85,12 @@ import {
 import { mapProvisionReason } from './_shared/pure.ts';
 import { buildOverview } from './_shared/overview.ts';
 import {
+  AqarFlowError,
+  rentStatusForOwner,
+  reportPaymentFromButton,
+  resolvePlatformUserId,
+} from './_shared/aqar-flow.ts';
+import {
   ProxyActionError,
   runV2Action,
   V2_ACTIONS,
@@ -87,6 +108,8 @@ const ACTIONS = new Set([
   'revoke',
   'settings_get',
   'settings_update',
+  'payment_report',
+  'rent_status',
   ...V2_ACTIONS,
 ]);
 
@@ -215,6 +238,81 @@ Deno.serve(async (req: Request) => {
         body,
       });
       return json({ ok: true, data });
+    }
+
+    // ── payment_report / rent_status (مسار الردّ الآلي 25/26) ────────
+    // المنادي أدمن مدعوم موثَّق فوق (requireMad3oomAdmin)؛ المالك هنا
+    // مالك عقار يُحلّ من الحمولة نفسها (payment_report) أو من
+    // platform_user_id (rent_status) — لا يُقبل مالك من المتصل مباشرةً.
+    if (action === 'payment_report' || action === 'rent_status') {
+      try {
+        if (action === 'payment_report') {
+          const buttonPayload =
+            typeof body.button_payload === 'string' && body.button_payload.trim()
+              ? body.button_payload.trim()
+              : typeof body.outbox_id === 'string' && body.outbox_id.trim()
+              ? `PAY_CONFIRM:${body.outbox_id.trim()}`
+              : '';
+          if (!buttonPayload) {
+            return json({ ok: false, error: 'حمولة الزر مطلوبة (PAY_CONFIRM:<outbox_id>)' }, 400);
+          }
+          const result = await reportPaymentFromButton(
+            aqar,
+            buttonPayload,
+            typeof body.note === 'string' ? body.note : undefined,
+          );
+          const platformUserId = await resolvePlatformUserId(aqar, result.aqar_owner_id).catch(() => null);
+          await writeAudit({
+            actor_user_id: ctx.userId,
+            actor_email: ctx.email,
+            target_user_id: platformUserId,
+            action: 'aqar.flow.payment_reported',
+            new_state: {
+              payment_record_id: result.payment_record_id,
+              amount: result.amount,
+              period: result.period,
+              status: result.status,
+              duplicate: result.duplicate,
+            },
+            outcome: 'success',
+          });
+          return json({ ok: true, data: result });
+        }
+
+        // rent_status
+        const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+        if (!phone) {
+          return json({ ok: false, error: 'رقم هاتف المستأجر مطلوب' }, 400);
+        }
+        const platformUserId = body.platform_user_id;
+        if (!isUuid(platformUserId)) {
+          return json({ ok: false, error: 'معرّف العميل غير صالح' }, 400);
+        }
+        const result = await rentStatusForOwner(
+          aqar,
+          (platformId: string) => resolveAqarOwnerId(aqar, platformId),
+          platformUserId,
+          phone,
+        );
+        await writeAudit({
+          actor_user_id: ctx.userId,
+          actor_email: ctx.email,
+          target_user_id: platformUserId,
+          action: 'aqar.flow.rent_status_read',
+          new_state: {
+            apartment_number: result.apartment_number,
+            rent_status: result.rent_status,
+            amount_due: result.amount_due,
+          },
+          outcome: 'success',
+        });
+        return json({ ok: true, data: result });
+      } catch (err) {
+        if (err instanceof AqarFlowError) {
+          return json({ ok: false, error: err.message, code: err.code }, err.status);
+        }
+        throw err;
+      }
     }
 
     // ── settings_get / settings_update ──────────────────────────

@@ -101,7 +101,7 @@ const BRANCH_PORT_RESOLVERS: Record<string, (output: Record<string, any>) => str
   "condition.switch": (out) => String(out["switch.matched_case"] ?? "default"),
 };
 
-type Ctx = { vars: Record<string, any>; run: any; db: ReturnType<typeof admin>; userId: string; dryRun: boolean };
+type Ctx = { vars: Record<string, any>; run: any; db: ReturnType<typeof admin>; userId: string; dryRun: boolean; callerJwt: string | null };
 
 function dryRunResult(note: string, output: Record<string, any> = {}) {
   return { output, dry_run_note: note };
@@ -204,13 +204,30 @@ async function h_log_ticket_activity(cfg: any, _raw: any, ctx: Ctx) {
   return { output: {} };
 }
 
-async function sendWhatsAppText(db: ReturnType<typeof admin>, to: string, text: string) {
+async function sendWhatsAppText(db: ReturnType<typeof admin>, to: string, text: string, opts: { fallbackTemplate?: string; fallbackTemplateLanguage?: string; fallbackTemplateComponents?: any[] } = {}): Promise<{ messageId: string | null; data: any; skipped?: string; fallbackTemplateUsed?: string | null }> {
   const token = Deno.env.get("WHATSAPP_TOKEN");
   if (!token) throw new Error("WHATSAPP_TOKEN غير مُهيأ في متغيرات البيئة");
-  const { data: integ, error } = await db.from("integrations").select("metadata").eq("provider", "whatsapp").limit(1).maybeSingle();
+  const { data: integ, error } = await db.from("integrations").select("user_id, metadata").eq("provider", "whatsapp").limit(1).maybeSingle();
   if (error || !integ) throw new Error("لا يوجد رقم واتساب مرتبط بالمنصة");
   const pid = (integ.metadata as any)?.phone_number_id;
   if (!pid) throw new Error("تعذر تحديد phone_number_id لرقم واتساب المنصة");
+  const ownerUserId = (integ as any)?.user_id as string | undefined;
+
+  // ── فحص نافذة الـ 24 ساعة قبل أي نص حر (28) ───────────────────────
+  // نفس قاعدة ويبهوك الواتساب (§3-1): آخر رسالة واردة مخزّنة في
+  // `messages` خلال آخر 24 ساعة تفتح النافذة؛ تعذّر القراءة أو غياب
+  // صف ⇒ مفتوحة (fail-open كما في الويبهوك)، والطبقة الثانية أدناه
+  // (131047 ⇒ قالب بديل أو تخطٍّ مسجل) تضمن ألا يصل خطأ ميتا الخام
+  // إلى التشغيل أبدًا. القالب نفسه معفى (يُرسل خارج النافذة أصلًا).
+  if (!(await isMessagingWindowOpen(db, ownerUserId, to))) {
+    console.warn(`[wf-executor] 24h messaging window closed for ${to} — skipping free-form text`);
+    if (opts.fallbackTemplate) {
+      const sent = await sendWhatsAppTemplate(db, pid, token, to, opts.fallbackTemplate, opts.fallbackTemplateLanguage || "ar", opts.fallbackTemplateComponents || []);
+      return { messageId: sent.messageId, data: sent.data, fallbackTemplateUsed: opts.fallbackTemplate };
+    }
+    return { messageId: null, data: null, skipped: "window_closed" };
+  }
+
   const res = await fetch(`https://graph.facebook.com/v25.0/${pid}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -221,15 +238,83 @@ async function sendWhatsAppText(db: ReturnType<typeof admin>, to: string, text: 
     from_number: pid, to_number: to, message_text: text, message_type: "text",
     direction: "outbound", status: res.ok ? "sent" : "failed", waba_id: pid, timestamp: new Date().toISOString(), raw_data: data,
   });
-  if (!res.ok) throw new Error(`فشل إرسال واتساب: ${data?.error?.message || res.status}`);
-  return data;
+  if (!res.ok) {
+    // الرفض 131047 = خارج النافذة رغم الفحص (ساعة منحرفة، حالة قديمة):
+    // محاولة واحدة بقالب البديل بدل تسجيل الفشل والصمت — وإن لم يُضبط
+    // قالب بديل، تخطٍّ مسجل بلا رمي للخطأ الخام.
+    const code = (data as any)?.error?.code;
+    if (code === 131047 || code === "131047") {
+      console.warn(`[wf-executor] Free-form send rejected with 131047 for ${to}`);
+      if (opts.fallbackTemplate) {
+        const sent = await sendWhatsAppTemplate(db, pid, token, to, opts.fallbackTemplate, opts.fallbackTemplateLanguage || "ar", opts.fallbackTemplateComponents || []);
+        return { messageId: sent.messageId, data: sent.data, fallbackTemplateUsed: opts.fallbackTemplate };
+      }
+      return { messageId: null, data, skipped: "window_closed_131047" };
+    }
+    throw new Error(`فشل إرسال واتساب: ${(data as any)?.error?.message || res.status}`);
+  }
+  return { messageId: (data as any)?.messages?.[0]?.id || null, data };
+}
+
+/**
+ * هل نافذة خدمة العملاء (24 ساعة) مفتوحة لهذا المستقبِل؟ مرآة
+ * `isMessagingWindowOpen` في ويبهوك الواتساب: آخر واردة في `messages`
+ * (user_id = مالك الرقم، direction = inbound، from_number = المستقبِل)
+ * خلال آخر 24 ساعة. تعذّر القراءة أو غياب الصف ⇒ مفتوحة (fail-open).
+ */
+async function isMessagingWindowOpen(db: ReturnType<typeof admin>, ownerUserId: string | undefined, to: string): Promise<boolean> {
+  if (!ownerUserId || !to) return true;
+  try {
+    const { data, error } = await db.from("messages").select("timestamp")
+      .eq("user_id", ownerUserId).eq("direction", "inbound").eq("from_number", to)
+      .order("timestamp", { ascending: false }).limit(1);
+    if (error) {
+      console.error("[wf-executor] messaging-window lookup failed:", error.message);
+      return true;
+    }
+    const last = (data as any)?.[0]?.timestamp;
+    if (!last) return true;
+    const t = new Date(String(last)).getTime();
+    return Number.isFinite(t) && Date.now() - t < 24 * 60 * 60 * 1000;
+  } catch (e) {
+    console.error("[wf-executor] messaging-window lookup threw:", (e as Error).message);
+    return true;
+  }
+}
+
+/** إرسال قالب واتساب (بديل النافذة المغلقة) + حفظه في `messages`. */
+async function sendWhatsAppTemplate(db: ReturnType<typeof admin>, pid: string, token: string, to: string, templateName: string, languageCode: string, components: any[]): Promise<{ messageId: string | null; data: any }> {
+  const res = await fetch(`https://graph.facebook.com/v25.0/${pid}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp", recipient_type: "individual", to, type: "template",
+      template: { name: templateName, language: { code: languageCode }, components: components || [] },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  await db.from("messages").insert({
+    from_number: pid, to_number: to, message_text: `[template] ${templateName}`, message_type: "template",
+    direction: "outbound", status: res.ok ? "sent" : "failed", waba_id: pid, timestamp: new Date().toISOString(), raw_data: data,
+  });
+  if (!res.ok) throw new Error(`فشل إرسال قالب واتساب: ${(data as any)?.error?.message || res.status}`);
+  return { messageId: (data as any)?.messages?.[0]?.id || null, data };
 }
 
 async function h_send_whatsapp(cfg: any, _raw: any, ctx: Ctx) {
   if (!cfg.to) throw new Error("send_whatsapp: to غير متوفر بعد الاستبدال");
   if (ctx.dryRun) return dryRunResult(`[معاينة] كان سيتم إرسال واتساب إلى ${cfg.to}`, { "whatsapp.message_id": null });
-  const data = await sendWhatsAppText(ctx.db, cfg.to, cfg.message || "");
-  return { output: { "whatsapp.message_id": data?.messages?.[0]?.id || null } };
+  const sent = await sendWhatsAppText(ctx.db, cfg.to, cfg.message || "", {
+    fallbackTemplate: cfg.fallback_template,
+    fallbackTemplateLanguage: cfg.fallback_template_language,
+    fallbackTemplateComponents: cfg.fallback_template_components,
+  });
+  // تخطٍّ مسجل (28): النافذة مغلقة بلا قالب بديل — الخطوة تنجح
+  // بمخرجات توثّق التخطي، ولا يُرمى خطأ ميتا 131047 ولا يُرسَل شيء.
+  if (sent.skipped) {
+    return { output: { "whatsapp.message_id": null, "whatsapp.skipped": sent.skipped, "whatsapp.fallback_template": null } };
+  }
+  return { output: { "whatsapp.message_id": sent.messageId, "whatsapp.fallback_template": sent.fallbackTemplateUsed || null } };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -378,7 +463,15 @@ async function h_send_satisfaction_survey(cfg: any, _raw: any, ctx: Ctx) {
     await sendEmailCustom(ctx.db, { to: profile.email, subject: content.subject, body: content.html, text: content.text });
   } else {
     if (!profile.phone) throw new Error("send_satisfaction_survey: لا يوجد رقم واتساب لهذا العميل");
-    await sendWhatsAppText(ctx.db, profile.phone, surveyText);
+    const sent = await sendWhatsAppText(ctx.db, profile.phone, surveyText, {
+      fallbackTemplate: cfg.fallback_template,
+      fallbackTemplateLanguage: cfg.fallback_template_language,
+      fallbackTemplateComponents: cfg.fallback_template_components,
+    });
+    // النافذة مغلقة بلا قالب بديل (28): تخطٍّ مسجل بلا سطر نشاط كاذب.
+    if (sent.skipped) {
+      return { output: { "whatsapp.skipped": sent.skipped } };
+    }
   }
   await ctx.db.from("ticket_activity").insert({
     ticket_id: cfg.ticket_id, action_type: "satisfaction_survey_sent",
@@ -417,6 +510,92 @@ async function h_switch(cfg: any, raw: any, ctx: Ctx) {
   return { output: { "switch.matched_case": matched } };
 }
 
+/**
+ * عقدة aqar-admin-proxy (25/26) — النطاق محصور بالبروكسي وحده.
+ *
+ * لا تعيد تفعيل عقدة `action.api_request` العامة: تلك عقدة بلا handler
+ * ولا مصادقة عبر المشاريع، وتبقى معطّلة عمدًا. هذه العقدة تنادي فعلًا
+ * واحدًا من فعلَي البروكسي (`payment_report` / `rent_status`) فقط،
+ * بسياق المنادي، وتعيد مخرجات `aqar.*` لعقد الرد التالية.
+ *
+ * سلسلة المصادقة: الـ JWT الذي فوّض هذا التشغيل (جلسة موظف مدعوم)
+ * يُمرَّر كما هو إلى البروكسي؛ البروكسي يتحقق من الأدمن خادميًا
+ * (`is_main_admin()` / `is_support_user()`) ثم يستخدم مفتاح خدمة
+ * عقار المخزّن خادميًا. تشغيل بلا JWT (السرّ الداخلي) يفشل مغلقًا
+ * هنا قبل أي نداء — لا مفتاح خدمة ولا بديل صامت.
+ *
+ * الإعداد (بعد الاستبدال):
+ *   proxy_action: 'payment_report' | 'rent_status'
+ *   button_payload: حمولة الزر (مثال {{message.text}} = PAY_CONFIRM:<outbox_id>)
+ *   outbox_id: بديل عن button_payload (يُبنى منه PAY_CONFIRM:<id>)
+ *   phone: رقم المستأجر (rent_status؛ الافتراضي {{message.from_number}})
+ *   platform_user_id: مالك رقم الواتساب على مدعوم (rent_status)
+ *   note: ملاحظة تُحفظ في source_text (payment_report، اختياري)
+ */
+async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
+  const proxyAction = cfg.proxy_action;
+  if (proxyAction !== "payment_report" && proxyAction !== "rent_status") {
+    throw new Error("aqar_proxy_call: proxy_action يجب أن يكون payment_report أو rent_status");
+  }
+  if (ctx.dryRun) {
+    return dryRunResult(`[معاينة] كان سيتم استدعاء aqar-admin-proxy (${proxyAction})`, {
+      "aqar.reply_text": null, "aqar.status": null,
+    });
+  }
+  if (!ctx.callerJwt) {
+    throw new Error("aqar_proxy_call: يتطلب تشغيلًا بجلسة موظف مدعوم (JWT) — التشغيل الداخلي بلا جلسة لا يستطيع مناداة البروكسي");
+  }
+
+  const body: Record<string, any> = { action: proxyAction };
+  if (proxyAction === "payment_report") {
+    const payload = (cfg.button_payload || "").toString().trim();
+    const outboxId = (cfg.outbox_id || "").toString().trim();
+    if (payload) body.button_payload = payload;
+    else if (outboxId) body.button_payload = `PAY_CONFIRM:${outboxId}`;
+    else throw new Error("aqar_proxy_call: button_payload أو outbox_id مطلوب لبلاغ الدفع");
+    if (cfg.note) body.note = cfg.note;
+  } else {
+    const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
+    if (!phone) throw new Error("aqar_proxy_call: phone مطلوب لحالة الإيجار (أو {{message.from_number}})");
+    const platformUserId = (cfg.platform_user_id || "").toString().trim();
+    if (!platformUserId) throw new Error("aqar_proxy_call: platform_user_id مطلوب لحالة الإيجار (مالك رقم الواتساب على مدعوم)");
+    body.phone = phone;
+    body.platform_user_id = platformUserId;
+  }
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/aqar-admin-proxy`, {
+    method: "POST",
+    headers: { Authorization: ctx.callerJwt, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || (data as any)?.ok !== true) {
+    throw new Error(`فشل استدعاء البروكسي (${proxyAction}): ${(data as any)?.error || `HTTP ${res.status}`}`);
+  }
+  const result = (data as any).data || {};
+  const output: Record<string, any> = {
+    "aqar.result": result,
+    "aqar.reply_text": result.reply_text ?? result.summary ?? null,
+    "aqar.status": result.status ?? null,
+  };
+  if (proxyAction === "payment_report") {
+    output["aqar.payment_record_id"] = result.payment_record_id ?? null;
+    output["aqar.amount"] = result.amount ?? null;
+    output["aqar.period"] = result.period ?? null;
+    output["aqar.duplicate"] = result.duplicate ?? false;
+    output["aqar.tenant_name"] = result.tenant_name ?? null;
+    output["aqar.apartment_number"] = result.apartment_number ?? null;
+  } else {
+    output["aqar.tenant_name"] = result.tenant_name ?? null;
+    output["aqar.apartment_number"] = result.apartment_number ?? null;
+    output["aqar.rent_status"] = result.rent_status ?? null;
+    output["aqar.amount_due"] = result.amount_due ?? null;
+    output["aqar.is_paid"] = result.is_paid ?? null;
+    output["aqar.summary"] = result.summary ?? null;
+  }
+  return { output };
+}
+
 const NODE_REGISTRY: Record<string, { category: string; run?: (cfg: any, raw: any, ctx: Ctx) => Promise<{ output: Record<string, any> }> }> = {
   "trigger.ticket_created": { category: "trigger" },
   "trigger.ticket_status_changed": { category: "trigger" },
@@ -440,6 +619,7 @@ const NODE_REGISTRY: Record<string, { category: string; run?: (cfg: any, raw: an
   "action.add_customer_note": { category: "action", run: h_add_customer_note },
   "action.lookup_customer": { category: "action", run: h_lookup_customer },
   "action.send_whatsapp": { category: "action", run: h_send_whatsapp },
+  "action.aqar_proxy_call": { category: "action", run: h_aqar_proxy_call },
   "action.send_email": { category: "action", run: h_send_email },
   "action.send_telegram": { category: "action", run: h_send_telegram },
   "action.send_notification": { category: "action", run: h_send_notification },
@@ -448,6 +628,9 @@ const NODE_REGISTRY: Record<string, { category: string; run?: (cfg: any, raw: an
 
   "action.ai_generate_reply": { category: "ai" },
   "action.ai_classify": { category: "ai" },
+  // action.api_request / call_webhook / mcp_tool_call: بلا handler عمدًا —
+  // فئة api غير مدعومة في Executor P0، فأي استخدام لها يفشل مغلقًا.
+  // نداء عقار يمر عبر action.aqar_proxy_call (بروكسي محصور) لا عبرها.
   "action.api_request": { category: "api" },
   "action.call_webhook": { category: "api" },
   "action.mcp_tool_call": { category: "api" },
@@ -459,7 +642,7 @@ const NODE_REGISTRY: Record<string, { category: string; run?: (cfg: any, raw: an
 
 const MAX_STEPS = 100;
 
-async function authorize(req: Request): Promise<{ ok: true; userId: string } | { ok: false; status: number; error: string }> {
+async function authorize(req: Request): Promise<{ ok: true; userId: string; token: string | null } | { ok: false; status: number; error: string }> {
   const internalSecret = req.headers.get("X-Internal-Trigger-Secret");
   if (internalSecret) {
     const db = admin();
@@ -469,7 +652,9 @@ async function authorize(req: Request): Promise<{ ok: true; userId: string } | {
       .eq("key", "wf_executor_internal")
       .maybeSingle();
     if (secretRow?.value && secretRow.value === internalSecret) {
-      return { ok: true, userId: SYSTEM_FALLBACK_USER_ID };
+      // بلا JWT: عقد تستدعي خدمات خارجية بجلسة مستخدم (مثل aqar_proxy_call)
+      // تفشل مغلقًا — السرّ الداخلي هوية تشغيل لا جلسة مناداة.
+      return { ok: true, userId: SYSTEM_FALLBACK_USER_ID, token: null };
     }
     return { ok: false, status: 401, error: "Unauthorized" };
   }
@@ -483,7 +668,7 @@ async function authorize(req: Request): Promise<{ ok: true; userId: string } | {
   if (!(await callerHas("is_platform_staff", authHeader, { supabaseUrl: SUPABASE_URL, anonKey: ANON_KEY }))) {
     return { ok: false, status: 403, error: "هذه الميزة مقصورة على فريق الإدارة/الدعم" };
   }
-  return { ok: true, userId: userData.user.id };
+  return { ok: true, userId: userData.user.id, token: authHeader };
 }
 
 async function maybeSendRepeatedFailureAlert(db: ReturnType<typeof admin>, workflowId: string | null) {
@@ -510,7 +695,7 @@ async function maybeSendRepeatedFailureAlert(db: ReturnType<typeof admin>, workf
   }
 }
 
-async function executeRun(db: ReturnType<typeof admin>, workflowId: string | null, workflowVersionId: string | null, workflowVersionNumber: number | null, definition: any, triggerPayload: Record<string, any>, userId: string, dryRun: boolean) {
+async function executeRun(db: ReturnType<typeof admin>, workflowId: string | null, workflowVersionId: string | null, workflowVersionNumber: number | null, definition: any, triggerPayload: Record<string, any>, userId: string, dryRun: boolean, callerJwt: string | null = null) {
   const nodes: any[] = Array.isArray(definition?.nodes) ? definition.nodes : [];
   const edges: any[] = Array.isArray(definition?.edges) ? definition.edges : [];
 
@@ -555,7 +740,7 @@ async function executeRun(db: ReturnType<typeof admin>, workflowId: string | nul
     run = data;
   }
 
-  const ctx: Ctx = { vars: { ...(triggerPayload || {}) }, run, db, userId, dryRun };
+  const ctx: Ctx = { vars: { ...(triggerPayload || {}) }, run, db, userId, dryRun, callerJwt };
   const steps: any[] = [];
 
   async function fail(message: string, nodeId: string | null) {
@@ -701,7 +886,7 @@ Deno.serve(async (req: Request) => {
   try {
     const result = await executeRun(
       db, workflow_id || null, workflow_version_id || null, workflow_version_number ?? null,
-      definition, trigger_payload || {}, auth.userId, !!dry_run
+      definition, trigger_payload || {}, auth.userId, !!dry_run, auth.token ?? null
     );
     return json(result, result.status === "completed" ? 200 : 422);
   } catch (err) {

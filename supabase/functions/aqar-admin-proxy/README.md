@@ -16,10 +16,37 @@
 | `revoke` | `platform_user_id`, `phone_number_id` | `{revoked_keys, phone_number_id}` — **أدمن رئيسي فقط** (البند 30، الجولة 2) |
 | `settings_get` | `platform_user_id` | `{settings, channels}` — الإعدادات مقتصرة على الحقول التي تقرؤها الصفحة |
 | `settings_update` | `platform_user_id`, `patch` | `{settings}` — تحقق خادميّ قبل الحفظ، وتدقيق في `aqar_admin_audit_log` |
+| `payment_report` (25) | `button_payload` (`PAY_CONFIRM:<outbox_id>`) أو `outbox_id`، و`note` اختياري | `{duplicate, payment_record_id, amount, currency, period, status:'detected', tenant_name, apartment_number, phone_masked, requires_owner_confirmation:true, reply_text}` — بلاغ `detected` فقط، لا تأكيد تلقائي أبدًا؛ ضغطة ثانية تُعيد البلاغ نفسه (`duplicate:true`) |
+| `rent_status` (26) | `phone` + `platform_user_id` (مالك رقم الواتساب على مدعوم) | `{tenant_name, phone_masked, apartment_number, address, monthly_rent, collection_rate, collected_amount, due_day, next_due_at, rent_status, rent_status_label, is_paid, amount_due, summary, reply_text}` — ملخّص جاهز للرد الآلي |
 
 التفعيل/التعطيل وتبديل القالب **لا** يمران من هنا: الصفحة تنادي
 `aqar_set_enabled` و`integration_template_upsert` مباشرةً، وهما
 يفحصان الأدمن بنفسهما.
+
+الحمولة تُحلّ من صف `automation_outbox` وحده (المالك + `tenant_phone`
+من الحمولة، أو `entity_id` إن كان الكيان مستأجرًا)؛ أي غموض (مستأجران
+على آخر 8 أرقام، شقة مفقودة، حمولة بلا هاتف) ⇒ خطأ صريح 422 لا تخمين.
+المبلغ من `collected_amount` في الحمولة وإلا من صيغة التحصيل
+(الإيجار × نسبة التحصيل، الافتراضي 100). المطابقة على آخر 8 أرقام
+والملخّص والصياغة مرايا حرفية لـ aqar-api في ريبو التطبيق
+(`getRentStatus` / `reportPayment`).
+
+## مسار الردّ الآلي (25/26/28)
+
+عقدة `action.aqar_proxy_call` في wf-executor (لا `action.api_request`
+العامة — تبقى معطّلة بلا handler): تستدعي أحد الفعلين أعلاه بـ JWT
+جلسة موظف مدعوم، وتعيد مخرجات `aqar.*` (منها `aqar.reply_text`)
+لعقدة `send_whatsapp` التالية. تشغيل بلا JWT (السرّ الداخلي) يفشل
+مغلقًا قبل النداء. نافذة الـ 24 ساعة (28) تُفحص خادميًا في
+wf-executor قبل أي نص حر — نفس قاعدة ويبهوك الواتساب (آخر واردة في
+`messages` خلال 24 ساعة)؛ خارج النافذة: قالب البديل (`fallback_template`
+في إعداد العقدة) أو تخطٍّ مسجل (`whatsapp.skipped`)، ورفض 131047
+المتبقي يُعاد بقالب البديل مرة واحدة — لا خطأ ميتا خام أبدًا.
+
+نصوص الردود المقترحة للمستأجر (تحتاج موافقة محمود قبل الاستخدام الحي):
+- بلاغ دفع جديد: «تم تسجيل بلاغك بتحويل مبلغ {amount} ج.م عن شقة {n}، وسيراجعه المالك ويؤكّده. شكرًا لك.»
+- ضغطة مكررة: «بلاغك مسجَّل بالفعل وسيراجعه المالك ويؤكّده — لا حاجة لإعادة الضغط.»
+- حالة إيجار: ملخّص aqar-api نفسه — «إيجار شقة {n} مسدَّد بالكامل. شكرًا لالتزامك.» أو «إيجار شقة {n} بمبلغ {due} ج.م مستحق/متأخر، ويوم الاستحقاق {d} من كل شهر.»
 
 ## أفعال v2 (عقد `docs/aqar-proxy-contract-v2.md` في ريبو الواتساب)
 

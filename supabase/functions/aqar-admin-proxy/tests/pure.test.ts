@@ -8,6 +8,7 @@ import {
   aggregateAging,
   agingBucket,
   buildButtonPayload,
+  buildRentSummary,
   buildTemplateComponents,
   cairoMonthStartIso,
   cairoToday,
@@ -29,13 +30,16 @@ import {
   metaPaymentMethodFromBillingCheck,
   normalizeEgyptPhone,
   normalizeMetaPaymentMethod,
+  normalizePhone,
   parseCollectionRate,
+  parseButtonPayload,
   parseMonth,
   parseOutboxStatusFilter,
   parsePageParams,
   parsePaymentStatusFilter,
   parsePeriod,
   periodWindowStart,
+  phonesMatchLast8,
   receiptDisplayName,
   receiptExtension,
   resolveBillingMode,
@@ -46,6 +50,7 @@ import {
   sendModeStatus,
   splitReceiptPath,
   validateSettingsPatch,
+  validateTemplateButtons,
   worstStatus,
   FREE_TIER_LIMIT,
   RECEIPT_BUCKET,
@@ -515,4 +520,88 @@ Deno.test('commissionAmount: إيجار × نسبة ÷ 100 — 2000 × 10% = 200
   assertEquals(commissionAmount(null, 10), null);
   assertEquals(commissionAmount(2000, null), null);
   assertEquals(commissionAmount('2000', 10), null);
+});
+
+
+Deno.test('parseButtonPayload: عكس buildButtonPayload', () => {
+  assertEquals(parseButtonPayload('PAY_CONFIRM:abc-123'), { kind: 'PAY_CONFIRM', ref: 'abc-123' });
+  assertThrows(() => parseButtonPayload('PAY_CONFIRM'));
+  assertThrows(() => parseButtonPayload('PAY_CONFIRM:'));
+  assertThrows(() => parseButtonPayload(':abc'));
+  assertThrows(() => parseButtonPayload('pay:x'));
+  assertThrows(() => parseButtonPayload('PAY_CONFIRM:a:b'));
+});
+
+Deno.test('normalizePhone + phonesMatchLast8: صيغ مختلفة لنفس الرقم', () => {
+  assertEquals(normalizePhone('+201099839696'), '201099839696');
+  assertEquals(normalizePhone('01099839696'), '201099839696');
+  assertEquals(normalizePhone('00201099839696'), '201099839696');
+  assertEquals(normalizePhone(''), '');
+  assertEquals(phonesMatchLast8('01099839696', '+201099839696'), true);
+  assertEquals(phonesMatchLast8('01099839696', '01111111111'), false);
+  assertEquals(phonesMatchLast8('1234567', '1234567'), false);
+});
+
+Deno.test('buildRentSummary: نفس صياغة aqar-api', () => {
+  assertEquals(
+    buildRentSummary({ apartmentNumber: '12', amountDue: 5000, dueDay: 1, rentStatus: 'paid' }),
+    'إيجار شقة 12 مسدَّد بالكامل. شكرًا لالتزامك.',
+  );
+  assertEquals(
+    buildRentSummary({ apartmentNumber: '12', amountDue: 5000, dueDay: 1, rentStatus: 'pending' }),
+    'إيجار شقة 12 بمبلغ 5000 ج.م مستحق، ويوم الاستحقاق 1 من كل شهر.',
+  );
+  assertEquals(
+    buildRentSummary({ apartmentNumber: '12', amountDue: 4500, dueDay: 5, rentStatus: 'overdue' }),
+    'إيجار شقة 12 بمبلغ 4500 ج.م متأخر، ويوم الاستحقاق 5 من كل شهر.',
+  );
+});
+
+Deno.test('validateTemplateButtons: يقبل الصحيح ويرفض المخالف', () => {
+  assertEquals(validateTemplateButtons(undefined).ok, true);
+  assertEquals(validateTemplateButtons([]).ok, true);
+  assertEquals(
+    validateTemplateButtons([
+      { type: 'quick_reply', text: 'تم التحويل', payload: 'PAY_CONFIRM:00000000-0000-0000-0000-000000000000' },
+      { type: 'url', text: 'ادفع الآن', url: 'https://pay.example.com/p/{{payment_id}}' },
+    ], ['payment_id']).ok,
+    true,
+  );
+  assertEquals(
+    validateTemplateButtons([
+      { type: 'quick_reply', text: 'a' },
+      { type: 'quick_reply', text: 'b' },
+      { type: 'quick_reply', text: 'c' },
+      { type: 'quick_reply', text: 'd' },
+    ]).ok,
+    false,
+  );
+  assertEquals(
+    validateTemplateButtons([{ type: 'quick_reply', text: 'نص أطول من عشرين حرفًا بكثير جدًا', payload: 'X' }]).ok,
+    false,
+  );
+  assertEquals(
+    validateTemplateButtons([{ type: 'quick_reply', text: 'تم', payload: '' }]).ok,
+    false,
+  );
+  assertEquals(
+    validateTemplateButtons([{ type: 'url', text: 'ادفع', url: 'http://x.example.com/' }]).ok,
+    false,
+  );
+  assertEquals(
+    validateTemplateButtons(
+      [{ type: 'url', text: 'ادفع', url: 'https://pay.example.com/{{payment_url}}' }],
+      ['payment_url'],
+    ).ok,
+    false,
+  );
+  assertEquals(
+    validateTemplateButtons(
+      [{ type: 'url', text: 'ادفع', url: 'https://pay.example.com/{{unknown_var}}' }],
+      ['payment_id'],
+    ).ok,
+    false,
+  );
+  assertEquals(validateTemplateButtons('not-an-array').ok, false);
+  assertEquals(validateTemplateButtons([{ type: 'call', text: 'اتصل' }]).ok, false);
 });

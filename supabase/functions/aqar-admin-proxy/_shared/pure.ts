@@ -13,6 +13,10 @@
 //    في أي عقد قالب يمرّ عبر البروكسي (الـ resolver في عقار يرفضه
 //    بـ binding_field_unknown فيوقف الإرسال؛ الرابط يعيش في
 //    `template_contract.payment_url_template` فقط).
+//  - مسار الردّ الآلي عبر البروكسي (25/26): حلّ حمولة الزر
+//    `PAY_CONFIRM:<outbox_id>`، ومطابقة الهاتف على آخر 8 أرقام،
+//    وملخّص حالة الإيجار — كلها دوال خالصة هنا لتُختبر بلا شبكة،
+//    والكتابة في عقار (إدراج بلاغ `detected`) تعيش في `aqar-flow.ts`.
 // =============================================================================
 
 export type HealthStatus = 'operational' | 'degraded' | 'down' | 'unknown';
@@ -40,6 +44,140 @@ export type MetaPaymentMethod = (typeof META_PAYMENT_METHOD_STATES)[number];
 
 /** أسماء ممنوعة في `variable_map` — يرفضها الـ resolver فيوقف الإرسال. */
 export const FORBIDDEN_VARIABLE_MAP_ENTRIES = ['payment_url'] as const;
+
+/**
+ * يوحّد رقم هاتف: أرقام فقط، والمحلي المصري يصير دوليًا — مرآة
+ * `normalizePhone` في aqar-api (ريبو التطبيق). `00` البادئة تُسقَط،
+ * و`0` المحلية تُستبدل برمز البلد.
+ */
+export function normalizePhone(raw: unknown, countryCode = '20'): string {
+  if (raw === null || raw === undefined) return '';
+  let digits = String(raw).replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = countryCode + digits.slice(1);
+  return digits;
+}
+
+/**
+ * مطابقة هاتفين على آخر 8 أرقام — كما في aqar-api `getTenantByPhone` —
+ * لتفادي اختلاف صيغ الإدخال (0100… مقابل 20100…). أقل من 8 أرقام
+ * بعد التطبيع ⇒ لا مطابقة أبدًا (لا تخمين على بادئة قصيرة).
+ */
+export function phonesMatchLast8(a: unknown, b: unknown): boolean {
+  const na = normalizePhone(a);
+  const nb = normalizePhone(b);
+  if (na.length < 8 || nb.length < 8) return false;
+  return na.slice(-8) === nb.slice(-8);
+}
+
+/** يحلّ حمولة زر `KIND:<ref>` — عكس `buildButtonPayload`. */
+export function parseButtonPayload(payload: unknown): { kind: string; ref: string } {
+  const text = String(payload ?? '').trim();
+  const idx = text.indexOf(':');
+  if (idx <= 0 || idx === text.length - 1) {
+    throw new Error('حمولة الزر غير صالحة — الصيغة المتوقعة KIND:<ref>');
+  }
+  const kind = text.slice(0, idx);
+  const ref = text.slice(idx + 1);
+  if (!/^[A-Z][A-Z0-9_]*$/.test(kind) || /:/.test(ref)) {
+    throw new Error('حمولة الزر غير صالحة — الصيغة المتوقعة KIND:<ref>');
+  }
+  return { kind, ref };
+}
+
+/** تسميات حالة الإيجار العربية — كما في aqar-api `STATUS_LABELS`. */
+export const RENT_STATUS_LABELS: Record<string, string> = {
+  paid: 'مدفوع',
+  pending: 'مؤجل',
+  overdue: 'غير مدفوع',
+};
+
+/**
+ * ملخّص حالة الإيجار الجاهز للرد الآلي — نفس صياغة aqar-api
+ * `getRentStatus` حرفيًا، حتى لا يختلف نص الرد بين المسارين.
+ */
+export function buildRentSummary(input: {
+  apartmentNumber: unknown;
+  amountDue: unknown;
+  dueDay: unknown;
+  rentStatus: unknown;
+}): string {
+  const n = String(input.apartmentNumber ?? '').trim() || '—';
+  if (input.rentStatus === 'paid') {
+    return `إيجار شقة ${n} مسدَّد بالكامل. شكرًا لالتزامك.`;
+  }
+  const due = input.amountDue ?? '';
+  const word = input.rentStatus === 'overdue' ? 'متأخر' : 'مستحق';
+  return `إيجار شقة ${n} بمبلغ ${due} ج.م ${word}، ويوم الاستحقاق ${input.dueDay} من كل شهر.`;
+}
+
+/**
+ * يتحقق من تعريف أزرار قالب قبل حفظه — مرآة قواعد ميتا لقوالب
+ * الواتساب (3 أزرار حدًا أقصى؛ نص الزر 20 حرفًا لرد سريع و25 لرابط؛
+ * حمولة الرد السريع 1–200 حرفًا؛ رابط https فقط) + قاعدة عقد مدعوم:
+ * رابط الزر قد يحمل متغيّر لاحقة واحدًا `{{var}}`، ويجب أن يكون
+ * `var` من متغيّرات القالب المعلَنة (إن مُرّرت) — وألا يكون أبدًا
+ * `payment_url` (ممنوع في `variable_map`: الـ resolver يرفضه
+ * فيوقف الإرسال؛ الرابط يعيش في `template_contract.payment_url_template`
+ * فقط). يردّ `{ok, errors}` برسائل عربية.
+ */
+export function validateTemplateButtons(
+  buttons: unknown,
+  declaredVariables: readonly string[] = [],
+): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (buttons === undefined || buttons === null) return { ok: true, errors };
+  if (!Array.isArray(buttons)) {
+    return { ok: false, errors: ['الأزرار يجب أن تكون قائمة'] };
+  }
+  if (buttons.length > 3) {
+    errors.push('القالب يقبل 3 أزرار حدًا أقصى');
+  }
+  buttons.forEach((b, i) => {
+    const at = `الزر ${i + 1}`;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) {
+      errors.push(`${at}: يجب أن يكون كائنًا`);
+      return;
+    }
+    const btn = b as Record<string, unknown>;
+    if (btn.type !== 'quick_reply' && btn.type !== 'url') {
+      errors.push(`${at}: النوع يجب أن يكون quick_reply أو url`);
+      return;
+    }
+    const text = typeof btn.text === 'string' ? btn.text.trim() : '';
+    const maxText = btn.type === 'quick_reply' ? 20 : 25;
+    if (!text) errors.push(`${at}: النص مطلوب`);
+    else if (text.length > maxText) errors.push(`${at}: النص أطول من ${maxText} حرفًا`);
+    if (btn.type === 'quick_reply') {
+      const payload = typeof btn.payload === 'string' ? btn.payload.trim() : '';
+      if (!payload) errors.push(`${at}: حمولة الرد السريع مطلوبة`);
+      else if (payload.length > 200) errors.push(`${at}: الحمولة أطول من 200 حرف`);
+    } else {
+      const url = typeof btn.url === 'string' ? btn.url.trim() : '';
+      if (!url) {
+        errors.push(`${at}: الرابط مطلوب`);
+      } else if (!url.startsWith('https://')) {
+        errors.push(`${at}: الرابط يجب أن يبدأ بـ https://`);
+      } else if (url.length > 2000) {
+        errors.push(`${at}: الرابط أطول من 2000 حرف`);
+      } else {
+        const placeholders = [...url.matchAll(/\{\{?\s*(\w+)\s*\}?\}/g)].map((m) => m[1]);
+        if (placeholders.length > 1) {
+          errors.push(`${at}: الرابط يقبل متغيّر لاحقة واحدًا فقط`);
+        } else if (placeholders.length === 1) {
+          const name = placeholders[0];
+          if (name === 'payment_url') {
+            errors.push(`${at}: payment_url ممنوع في variable_map — الرابط يعيش في payment_url_template فقط`);
+          } else if (declaredVariables.length > 0 && !declaredVariables.includes(name)) {
+            errors.push(`${at}: متغيّر اللاحقة ${name} ليس من متغيّرات القالب المعلَنة`);
+          }
+        }
+      }
+    }
+  });
+  return { ok: errors.length === 0, errors };
+}
 
 /** ساعات منذ طابع زمني. null = لا طابع أصلًا. */
 export function hoursSince(iso: unknown, now: number = Date.now()): number | null {

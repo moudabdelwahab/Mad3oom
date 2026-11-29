@@ -1,0 +1,417 @@
+// =============================================================================
+// _shared/aqar-flow.ts — أفعال الردّ الآلي عبر البروكسي (25/26)
+// =============================================================================
+// مرآة خادمية لمنطق aqar-api في ريبو التطبيق
+// (`supabase/functions/aqar-api/_shared/aqar-service.ts`) — نفس القواعد
+// حرفيًا، لا نسخة ثانية من المنطق:
+//
+//   • مطابقة المستأجر برقمه على آخر 8 أرقام (normalizePhone +
+//     phonesMatchLast8 في pure.ts) — تفاديًا لاختلاف صيغ الإدخال.
+//   • المبلغ المستحق = الإيجار × نسبة التحصيل (الافتراضي 100 لا 0).
+//   • بلاغ الدفع يُسجَّل بحالة `detected` فقط — لا يغيّر حالة الإيجار،
+//     ولا تأكيد تلقائي أبدًا: التأكيد قرار المالك من داخل التطبيق.
+//   • `app_access` يُفحص قبل أي عملية (مفعَّل وغير منتهٍ).
+//
+// ما يخرج من هنا مقنَّع: اسم المستأجر ورقم الشقة والمبالغ والملخّص
+// فقط — لا `national_id` ولا هاتف كامل ولا `payload` خام ولا
+// `spouse_name`. الهاتف الكامل يُحفَظ في `payment_records.sender_hint`
+// داخل عقار فقط، كما يفعل aqar-api نفسه — ولا يغادر البروكسي أبدًا.
+//
+// حلّ `PAY_CONFIRM:<outbox_id>`:
+//   صف `automation_outbox` يعطي المالك والحمولة؛ `tenant_phone` من
+//   الحمولة (مفاتيح fieldCatalog في whatsapp-dispatch) يحلّ المستأجر،
+//   وإن غاب وكان `entity_type='tenant'` يُستخدم `entity_id` مباشرةً.
+//   أي غموض (مستأجران على آخر 8 أرقام، شقة مفقودة، حمولة بلا هاتف)
+//   ⇒ خطأ صريح 422 لا تخمين. منع التكرار بـ dedupe_key
+//   `whatsapp:PAY_CONFIRM:<outbox_id>` — ضغطة ثانية تُعيد البلاغ
+//   نفسه (duplicate) ولا تُدرج صفًا ثانيًا.
+// =============================================================================
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  buildRentSummary,
+  maskPhone,
+  normalizePhone,
+  parseButtonPayload,
+  phonesMatchLast8,
+  RENT_STATUS_LABELS,
+} from './pure.ts';
+import { nextDueIso } from './overview.ts';
+
+type Row = Record<string, unknown>;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class AqarFlowError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, status: number, message: string) {
+    super(message);
+    this.name = 'AqarFlowError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** المستحق = الإيجار × نسبة التحصيل؛ صف بلا نسبة يعني تحصيلًا كاملًا (100). */
+export function collectedAmount(apartment: Row): number {
+  const rent = Number(apartment.monthly_rent) || 0;
+  const rate =
+    apartment.collection_rate === null || apartment.collection_rate === undefined
+      ? 100
+      : Number(apartment.collection_rate);
+  return Math.round((rent * rate) / 100 * 100) / 100;
+}
+
+function currentPeriod(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** تطبيق عقار مفعَّل لهذا المالك قبل أي عملية — كما في aqar-api. */
+export async function assertAqarAppAccess(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+): Promise<void> {
+  const { data, error } = await aqar
+    .from('app_access')
+    .select('is_enabled, expires_at')
+    .eq('user_id', ownerId)
+    .maybeSingle();
+  if (error) throw new AqarFlowError('app_access_check_failed', 500, 'تعذّر فحص تفعيل تطبيق عقار');
+  const enabled =
+    (data as Row | null)?.is_enabled === true &&
+    (!(data as Row | null)?.expires_at ||
+      new Date(str((data as Row)?.expires_at)).getTime() > Date.now());
+  if (!enabled) {
+    throw new AqarFlowError('app_not_enabled', 403, 'تطبيق عقار غير مفعّل لهذا الحساب');
+  }
+}
+
+interface TenantRow extends Row {
+  id: string;
+  full_name: string;
+  phone: string;
+  apartment_id: string;
+}
+
+/** مستأجر المالك برقم هاتفه (آخر 8 أرقام). صفر ⇒ 404، وأكثر من واحد ⇒ 422. */
+export async function findTenantByPhone(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  phone: string,
+): Promise<TenantRow> {
+  const normalized = normalizePhone(phone);
+  if (!normalized) {
+    throw new AqarFlowError('invalid_phone', 400, 'رقم الهاتف مطلوب');
+  }
+  const { data, error } = await aqar
+    .from('tenants')
+    .select('id, full_name, phone, apartment_id')
+    .eq('owner_id', ownerId);
+  if (error) throw new AqarFlowError('tenant_lookup_failed', 500, 'تعذّر البحث عن المستأجر');
+  const matches = ((data ?? []) as TenantRow[]).filter((t) => phonesMatchLast8(t.phone, phone));
+  if (matches.length === 0) {
+    throw new AqarFlowError('tenant_not_found', 404, 'لا يوجد مستأجر بهذا الرقم');
+  }
+  if (matches.length > 1) {
+    throw new AqarFlowError(
+      'ambiguous_tenant',
+      422,
+      'الرقم يطابق أكثر من مستأجر — يلزم تحقق يدوي قبل الرد',
+    );
+  }
+  return matches[0];
+}
+
+async function getTenantById(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  tenantId: string,
+): Promise<TenantRow> {
+  const { data, error } = await aqar
+    .from('tenants')
+    .select('id, full_name, phone, apartment_id')
+    .eq('owner_id', ownerId)
+    .eq('id', tenantId)
+    .maybeSingle();
+  if (error) throw new AqarFlowError('tenant_lookup_failed', 500, 'تعذّر البحث عن المستأجر');
+  if (!data) throw new AqarFlowError('tenant_not_found', 404, 'لا يوجد مستأجر بهذا الرقم');
+  return data as TenantRow;
+}
+
+async function getApartment(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  apartmentId: string,
+): Promise<Row> {
+  const { data, error } = await aqar
+    .from('apartments')
+    .select('id, apartment_number, floor, address, monthly_rent, collection_rate, due_day, rent_status')
+    .eq('owner_id', ownerId)
+    .eq('id', apartmentId)
+    .maybeSingle();
+  if (error) throw new AqarFlowError('apartment_lookup_failed', 500, 'تعذّرت قراءة الشقة');
+  if (!data) throw new AqarFlowError('apartment_not_found', 404, 'لا توجد شقة مرتبطة بهذا المستأجر');
+  return data as Row;
+}
+
+/** معرّف مدعوم (platform_user_id) المقابل لمالك عقار — لهدف التدقيق. */
+export async function resolvePlatformUserId(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  aqarOwnerId: string,
+): Promise<string | null> {
+  const { data, error } = await aqar
+    .from('platform_identities')
+    .select('platform_user_id')
+    .eq('app_user_id', aqarOwnerId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return str((data as Row).platform_user_id) || null;
+}
+
+export interface RentStatusResult {
+  tenant_name: string;
+  phone_masked: string;
+  apartment_number: string;
+  address: string;
+  monthly_rent: number;
+  collection_rate: number;
+  collected_amount: number;
+  due_day: number | null;
+  next_due_at: string | null;
+  rent_status: string;
+  rent_status_label: string;
+  is_paid: boolean;
+  amount_due: number;
+  summary: string;
+  reply_text: string;
+}
+
+/**
+ * ملخّص حالة الإيجار لمستأجر — مرآة `getRentStatus` في aqar-api.
+ * `platformUserId` (مدعوم) يحلّ مالك عقار عبر `platform_identities`
+ * (كما في settings.ts)؛ لا يُقبل هاتف وحده بلا مالك حتى لا يطابق
+ * مستأجرًا عند مالك آخر.
+ */
+export async function rentStatusForOwner(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  resolveAqarOwnerId: (platformUserId: string) => Promise<string | null>,
+  platformUserId: string,
+  phone: string,
+): Promise<RentStatusResult> {
+  const ownerId = await resolveAqarOwnerId(platformUserId);
+  if (!ownerId) {
+    throw new AqarFlowError('owner_not_linked', 400, 'العميل غير مربوط بتطبيق عقار بعد');
+  }
+  await assertAqarAppAccess(aqar, ownerId);
+  const tenant = await findTenantByPhone(aqar, ownerId, phone);
+  const apartment = await getApartment(aqar, ownerId, tenant.apartment_id);
+  const due = collectedAmount(apartment);
+  const status = str(apartment.rent_status);
+  const isPaid = status === 'paid';
+  const rate =
+    apartment.collection_rate === null || apartment.collection_rate === undefined
+      ? 100
+      : Number(apartment.collection_rate);
+  const summary = buildRentSummary({
+    apartmentNumber: apartment.apartment_number,
+    amountDue: due,
+    dueDay: apartment.due_day,
+    rentStatus: status,
+  });
+  return {
+    tenant_name: str(tenant.full_name),
+    phone_masked: maskPhone(tenant.phone),
+    apartment_number: str(apartment.apartment_number),
+    address: str(apartment.address),
+    monthly_rent: Number(apartment.monthly_rent) || 0,
+    collection_rate: rate,
+    collected_amount: due,
+    due_day: num(apartment.due_day),
+    next_due_at: nextDueIso(apartment.due_day),
+    rent_status: status,
+    rent_status_label: RENT_STATUS_LABELS[status] ?? status,
+    is_paid: isPaid,
+    amount_due: isPaid ? 0 : due,
+    summary,
+    reply_text: summary,
+  };
+}
+
+export interface PaymentReportResult {
+  duplicate: boolean;
+  payment_record_id: string;
+  aqar_owner_id: string;
+  amount: number;
+  currency: string;
+  period: string;
+  status: 'detected';
+  tenant_name: string;
+  apartment_number: string;
+  phone_masked: string;
+  requires_owner_confirmation: true;
+  reply_text: string;
+}
+
+/**
+ * يسجّل بلاغ دفع من ضغطة زر `PAY_CONFIRM:<outbox_id>`.
+ * الحمولة تُحلّ إلى المستأجر/الدفعة من صف `automation_outbox` وحده
+ * (المالك + `tenant_phone` من الحمولة، أو `entity_id` إن كان الكيان
+ * مستأجرًا) — لا يُقبل هاتف من المتصل بديلًا عن الحمولة حتى لا يسجَّل
+ * بلاغ على مستأجر آخر بضغطة مزوَّرة. المبلغ من الحمولة
+ * (`collected_amount`) وإلا من صيغة التحصيل. الحالة `detected`
+ * دائمًا، ولا يُمسّ `rent_status` ولا `confirmed_at` — التأكيد قرار
+ * المالك وحده من داخل التطبيق.
+ */
+export async function reportPaymentFromButton(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  buttonPayload: string,
+  note?: string,
+): Promise<PaymentReportResult> {
+  let parsed: { kind: string; ref: string };
+  try {
+    parsed = parseButtonPayload(buttonPayload);
+  } catch {
+    throw new AqarFlowError('invalid_button_payload', 400, 'حمولة الزر غير صالحة — الصيغة المتوقعة PAY_CONFIRM:<outbox_id>');
+  }
+  if (parsed.kind !== 'PAY_CONFIRM') {
+    throw new AqarFlowError('unsupported_button_kind', 400, 'نوع الزر غير مدعوم لبلاغ دفع');
+  }
+  const outboxId = parsed.ref;
+  if (!UUID_RE.test(outboxId)) {
+    throw new AqarFlowError('invalid_outbox_id', 400, 'معرّف صف الإرسال غير صالح');
+  }
+
+  const { data: outbox, error: obErr } = await aqar
+    .from('automation_outbox')
+    .select('id, owner_id, event, entity_type, entity_id, payload, status')
+    .eq('id', outboxId)
+    .maybeSingle();
+  if (obErr) throw new AqarFlowError('outbox_lookup_failed', 500, 'تعذّرت قراءة صف الإرسال');
+  if (!outbox) throw new AqarFlowError('outbox_not_found', 404, 'صف الإرسال غير موجود');
+  const row = outbox as Row;
+  const ownerId = str(row.owner_id);
+  if (!ownerId) throw new AqarFlowError('unresolvable_outbox', 422, 'صف الإرسال بلا مالك');
+
+  await assertAqarAppAccess(aqar, ownerId);
+
+  const payload = (row.payload ?? {}) as Row;
+  let tenant: TenantRow;
+  const tenantPhone = str(payload.tenant_phone);
+  if (tenantPhone) {
+    tenant = await findTenantByPhone(aqar, ownerId, tenantPhone);
+  } else if (str(row.entity_type) === 'tenant' && str(row.entity_id)) {
+    tenant = await getTenantById(aqar, ownerId, str(row.entity_id));
+  } else {
+    throw new AqarFlowError(
+      'unresolvable_outbox',
+      422,
+      'حمولة الإرسال بلا رقم مستأجر ولا كيان مستأجر — يلزم تحقق يدوي',
+    );
+  }
+  const apartment = await getApartment(aqar, ownerId, tenant.apartment_id);
+
+  const payloadAmount = num(payload.collected_amount);
+  const amount = payloadAmount !== null && payloadAmount > 0 ? payloadAmount : collectedAmount(apartment);
+  const period = currentPeriod();
+  const reference = `PAY_CONFIRM:${outboxId}`;
+  const dedupeKey = `whatsapp:${reference}`;
+
+  // منع التكرار: ضغطة ثانية على الزر نفسه تُعيد البلاغ نفسه.
+  const { data: existing, error: exErr } = await aqar
+    .from('payment_records')
+    .select('id, amount, period, status')
+    .eq('dedupe_key', dedupeKey)
+    .maybeSingle();
+  if (exErr) throw new AqarFlowError('duplicate_check_failed', 500, 'تعذّر فحص تكرار البلاغ');
+  if (existing) {
+    const ex = existing as Row;
+    return {
+      duplicate: true,
+      payment_record_id: str(ex.id),
+      aqar_owner_id: ownerId,
+      amount: Number(ex.amount) || amount,
+      currency: 'EGP',
+      period: str(ex.period) || period,
+      status: 'detected',
+      tenant_name: str(tenant.full_name),
+      apartment_number: str(apartment.apartment_number),
+      phone_masked: maskPhone(tenant.phone),
+      requires_owner_confirmation: true,
+      reply_text: 'بلاغك مسجَّل بالفعل وسيراجعه المالك ويؤكّده — لا حاجة لإعادة الضغط.',
+    };
+  }
+
+  const now = new Date().toISOString();
+  const { data: inserted, error: insErr } = await aqar
+    .from('payment_records')
+    .insert({
+      owner_id: ownerId,
+      apartment_id: apartment.id,
+      tenant_id: tenant.id,
+      amount,
+      currency: 'EGP',
+      period,
+      status: 'detected',
+      source: 'notification',
+      source_app: 'whatsapp:mad3oom',
+      source_title: 'بلاغ تحويل من المستأجر عبر الواتساب',
+      source_text: note ?? null,
+      sender_hint: tenant.phone,
+      reference,
+      detected_at: now,
+      dedupe_key: dedupeKey,
+    })
+    .select('id, amount, status, period')
+    .single();
+  if (insErr) {
+    // سباق ضغطتين متزامنتين على القيد الفريد (إن وُجد) ⇒ أعد القراءة
+    // بدل فشل البلاغ: الضغطة الثانية تُعامل كمكررة.
+    const { data: raced } = await aqar
+      .from('payment_records')
+      .select('id, amount, period, status')
+      .eq('dedupe_key', dedupeKey)
+      .maybeSingle();
+    if (raced) {
+      const r = raced as Row;
+      return {
+        duplicate: true,
+        payment_record_id: str(r.id),
+        aqar_owner_id: ownerId,
+        amount: Number(r.amount) || amount,
+        currency: 'EGP',
+        period: str(r.period) || period,
+        status: 'detected',
+        tenant_name: str(tenant.full_name),
+        apartment_number: str(apartment.apartment_number),
+        phone_masked: maskPhone(tenant.phone),
+        requires_owner_confirmation: true,
+        reply_text: 'بلاغك مسجَّل بالفعل وسيراجعه المالك ويؤكّده — لا حاجة لإعادة الضغط.',
+      };
+    }
+    throw new AqarFlowError('payment_report_failed', 500, 'تعذّر تسجيل بلاغ الدفع');
+  }
+  const rec = inserted as Row;
+  return {
+    duplicate: false,
+    payment_record_id: str(rec.id),
+    aqar_owner_id: ownerId,
+    amount: Number(rec.amount) || amount,
+    currency: 'EGP',
+    period: str(rec.period) || period,
+    status: 'detected',
+    tenant_name: str(tenant.full_name),
+    apartment_number: str(apartment.apartment_number),
+    phone_masked: maskPhone(tenant.phone),
+    requires_owner_confirmation: true,
+    reply_text: `تم تسجيل بلاغك بتحويل مبلغ ${Number(rec.amount) || amount} ج.م عن شقة ${str(apartment.apartment_number)}، وسيراجعه المالك ويؤكّده. شكرًا لك.`,
+  };
+}
