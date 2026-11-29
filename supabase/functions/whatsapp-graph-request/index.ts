@@ -390,6 +390,16 @@ serve(async (req) => {
         // contact_bsuid, never in the to_number phone column.
         const recipientIsBsuid = isBsuid(requestedRecipient);
 
+        // إرسال ميديا: معرّف ميتا للميديا ليس رابطاً — لا file_url يُبنى
+        // منه. يُحفظ المعرّف في raw_data (واسم الملف في file_name) حتى
+        // لا تنكسر الصورة الصادرة بعد التحديث: بلا مرجع لا يعرف العرض
+        // أي ميديا يعرض. محلّل عند الطلب (resolver) يحوّل media_id إلى
+        // رابط لاحقاً؛ هذه الخطوة تحفظ المرجع فقط.
+        const isMediaSend = operation === "sendMedia";
+        const rawData = isMediaSend && payload.mediaId
+          ? { ...((result as Record<string, unknown> | null) ?? {}), media_id: payload.mediaId }
+          : result;
+
         const { data: inserted, error: insertError } = await adminClient
           .from("messages")
           .insert({
@@ -406,7 +416,8 @@ serve(async (req) => {
             timestamp: new Date().toISOString(),
             wa_message_id: waMessageId,
             client_id: payload.client_id || null,
-            raw_data: result,
+            file_name: isMediaSend ? (payload.fileName || null) : null,
+            raw_data: rawData,
           })
           .select()
           .single();
