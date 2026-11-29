@@ -142,6 +142,98 @@ serve(async (req) => {
 
     let result: unknown;
 
+    // ── Opt-in / opt-out enforcement (Meta Business Policy §1 — م-1 / م-2) ──
+    // Runs BEFORE any call to Meta, for every actual outbound send
+    // (sendText / sendMedia / sendTemplate). Non-send operations
+    // (uploadMedia, template management, billing, profile, verifyContacts)
+    // send no message to anyone, so they are not gated here.
+    //
+    // (1) Suppression — applies to EVERY send, no exceptions: a recipient
+    // who asked to opt out (STOP) must never be messaged again, not even
+    // with a service reply inside the 24h window. Checked via the
+    // SECURITY DEFINER helper public.is_whatsapp_suppressed(), which
+    // matches on the last 9 digits, so the caller's phone format
+    // (+20 / 0 / 20...) does not matter. The RPCs run on adminClient
+    // (service role), which bypasses RLS — the owner-only policies on
+    // whatsapp_suppression_list / whatsapp_contact_consents protect
+    // direct client access only, never this server-side enforcement.
+    //
+    // (2) Marketing consent — only for sendTemplate with category
+    // MARKETING, via public.whatsapp_contact_has_consent() (category
+    // 'marketing' or 'all'). Service replies (sendText / sendMedia) need
+    // NO prior opt-in here: by Meta's own rule they may only be sent
+    // inside the 24-hour customer-service window opened by the customer
+    // themselves, so the window itself is the consent signal — the
+    // customer wrote first. This function does NOT verify that window
+    // (known gap, audit خ-3: no server-side 24h check exists in this
+    // function; Meta itself rejects free-form text outside the window
+    // with 131047). Utility / authentication templates likewise need no
+    // marketing opt-in.
+    //
+    // (3) KNOWN GAP — template category is not in the payload yet: the
+    // client (WhatsApp repo, services/whatsapp-api.js sendTemplate)
+    // receives `category` for billing but does NOT forward it to this
+    // function, so payload.category is absent today and the marketing
+    // check below cannot fire until that client follow-up lands. Until
+    // then, marketing templates pass this gate unchecked — do NOT treat
+    // this function as proof of marketing consent. The WhatsApp-repo
+    // follow-up must forward `category` in the sendTemplate payload.
+    //
+    // Fail-closed: if either RPC errors (e.g. migration
+    // 20261129093000 not applied yet), the send is refused with 503
+    // rather than silently skipping a compliance gate. DEPLOY ORDER:
+    // apply the migration FIRST, then deploy this function version.
+    if (MESSAGE_SEND_OPS.has(operation) && payload.to) {
+      const { data: suppressed, error: suppError } = await adminClient.rpc(
+        "is_whatsapp_suppressed",
+        { p_user_id: userId, p_phone: String(payload.to) },
+      );
+      if (suppError) {
+        console.error(JSON.stringify({
+          event: "whatsapp_graph_request.suppression_check_failed",
+          user_id: userId,
+          operation,
+          error: suppError.message,
+        }));
+        return jsonResponse({
+          error: "suppression_check_failed",
+          message: "تعذّر فحص قائمة الكبح — أُوقف الإرسال احتياطاً. / Suppression-list check failed — send blocked as a precaution.",
+        }, 503);
+      }
+      if (suppressed) {
+        return jsonResponse({
+          error: "recipient_suppressed",
+          message: "الرقم في قائمة الكبح — ألغى الاشتراك في رسائل واتساب. / This number is on the suppression list — the recipient opted out of WhatsApp messages.",
+        }, 403);
+      }
+
+      if (operation === "sendTemplate"
+        && String(payload.category || "").toUpperCase() === "MARKETING") {
+        const { data: hasConsent, error: consentError } = await adminClient.rpc(
+          "whatsapp_contact_has_consent",
+          { p_user_id: userId, p_phone: String(payload.to), p_category: "marketing" },
+        );
+        if (consentError) {
+          console.error(JSON.stringify({
+            event: "whatsapp_graph_request.consent_check_failed",
+            user_id: userId,
+            operation,
+            error: consentError.message,
+          }));
+          return jsonResponse({
+            error: "consent_check_failed",
+            message: "تعذّر فحص الموافقة التسويقية — أُوقف الإرسال احتياطاً. / Marketing-consent check failed — send blocked as a precaution.",
+          }, 503);
+        }
+        if (!hasConsent) {
+          return jsonResponse({
+            error: "missing_marketing_consent",
+            message: "لا توجد موافقة تسويقية موثقة لهذا الرقم — وثّق الموافقة أولاً أو أرسل قالباً غير تسويقي. / No documented marketing opt-in for this number.",
+          }, 403);
+        }
+      }
+    }
+
     switch (operation) {
       case "sendText": {
         result = await graphFetch(`/${targetPhoneId}/messages`, {
