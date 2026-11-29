@@ -836,9 +836,9 @@ export function resolveTemplateText(
 /** باكت مرفقات عقار (خاص) — الاسم الحيّ بشرطات. */
 export const RECEIPT_BUCKET = 'aqar-attachments';
 /** امتدادات الإيصالات المسموحة. */
-export const RECEIPT_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf'] as const;
-/** أنواع MIME المسموحة للإيصالات (تطابق الباكت الحيّ عدا heic — غير مدعوم هنا). */
-export const RECEIPT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+export const RECEIPT_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'pdf'] as const;
+/** أنواع MIME المسموحة للإيصالات (تطابق الباكت الحيّ — ومنه heic). */
+export const RECEIPT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'] as const;
 /** الحد الأقصى لحجم الإيصال: 10MB (أشدّ من حد الباكت الحيّ 15MB). */
 export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
 /** نوع المرفق المسجَّل في `aqar.attachments` للإيصالات. */

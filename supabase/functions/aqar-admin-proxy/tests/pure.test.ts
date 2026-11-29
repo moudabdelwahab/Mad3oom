@@ -379,10 +379,11 @@ Deno.test('receiptExtension: امتداد صغير أو null', () => {
 });
 
 Deno.test('isReceiptExtension / isReceiptMime: المسموح فقط', () => {
-  for (const f of ['a.jpg', 'a.jpeg', 'a.png', 'a.webp', 'a.pdf']) assertEquals(isReceiptExtension(f), true);
-  for (const f of ['a.heic', 'a.exe', 'a.zip', 'a', '']) assertEquals(isReceiptExtension(f), false);
-  for (const m of ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'IMAGE/PNG']) assertEquals(isReceiptMime(m), true);
-  for (const m of ['image/heic', 'image/gif', 'text/plain', '']) assertEquals(isReceiptMime(m), false);
+  for (const f of ['a.jpg', 'a.jpeg', 'a.png', 'a.webp', 'a.heic', 'a.pdf']) assertEquals(isReceiptExtension(f), true);
+  assertEquals(isReceiptExtension('photo.HEIC'), true);
+  for (const f of ['a.exe', 'a.zip', 'a', '']) assertEquals(isReceiptExtension(f), false);
+  for (const m of ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf', 'IMAGE/PNG', 'IMAGE/HEIC']) assertEquals(isReceiptMime(m), true);
+  for (const m of ['image/gif', 'text/plain', '']) assertEquals(isReceiptMime(m), false);
 });
 
 Deno.test('splitReceiptPath: تجزئة سليمة ورفض المشوَّه', () => {
