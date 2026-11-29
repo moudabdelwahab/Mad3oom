@@ -511,12 +511,13 @@ async function h_switch(cfg: any, raw: any, ctx: Ctx) {
 }
 
 /**
- * عقدة aqar-admin-proxy (25/26) — النطاق محصور بالبروكسي وحده.
+ * عقدة aqar-admin-proxy (25/26/27) — النطاق محصور بالبروكسي وحده.
  *
  * لا تعيد تفعيل عقدة `action.api_request` العامة: تلك عقدة بلا handler
  * ولا مصادقة عبر المشاريع، وتبقى معطّلة عمدًا. هذه العقدة تنادي فعلًا
- * واحدًا من فعلَي البروكسي (`payment_report` / `rent_status`) فقط،
- * بسياق المنادي، وتعيد مخرجات `aqar.*` لعقد الرد التالية.
+ * واحدًا من أفعال البروكسي (`payment_report` / `rent_status` /
+ * `verify_code`) فقط، بسياق المنادي، وتعيد مخرجات `aqar.*` لعقد الرد
+ * التالية.
  *
  * سلسلة المصادقة: الـ JWT الذي فوّض هذا التشغيل (جلسة موظف مدعوم)
  * يُمرَّر كما هو إلى البروكسي؛ البروكسي يتحقق من الأدمن خادميًا
@@ -525,22 +526,33 @@ async function h_switch(cfg: any, raw: any, ctx: Ctx) {
  * هنا قبل أي نداء — لا مفتاح خدمة ولا بديل صامت.
  *
  * الإعداد (بعد الاستبدال):
- *   proxy_action: 'payment_report' | 'rent_status'
+ *   proxy_action: 'payment_report' | 'rent_status' | 'verify_code'
  *   button_payload: حمولة الزر (مثال {{message.text}} = PAY_CONFIRM:<outbox_id>)
  *   outbox_id: بديل عن button_payload (يُبنى منه PAY_CONFIRM:<id>)
- *   phone: رقم المستأجر (rent_status؛ الافتراضي {{message.from_number}})
- *   platform_user_id: مالك رقم الواتساب على مدعوم (rent_status)
+ *   phone: رقم المستأجر (rent_status / verify_code؛ الافتراضي {{message.from_number}})
+ *   code: نص الرسالة الخام (verify_code؛ الافتراضي {{message.text}} —
+ *         الاستخراج (أول 6 أرقام) يتم خادميًا في البروكسي، فالعقدة
+ *         تمرّر النص الخام ولا تستخرج شيئًا)
+ *   platform_user_id: مالك رقم الواتساب على مدعوم (rent_status / verify_code)
  *   note: ملاحظة تُحفظ في source_text (payment_report، اختياري)
  */
 async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
   const proxyAction = cfg.proxy_action;
-  if (proxyAction !== "payment_report" && proxyAction !== "rent_status") {
-    throw new Error("aqar_proxy_call: proxy_action يجب أن يكون payment_report أو rent_status");
+  if (proxyAction !== "payment_report" && proxyAction !== "rent_status" && proxyAction !== "verify_code") {
+    throw new Error("aqar_proxy_call: proxy_action يجب أن يكون payment_report أو rent_status أو verify_code");
   }
   if (ctx.dryRun) {
-    return dryRunResult(`[معاينة] كان سيتم استدعاء aqar-admin-proxy (${proxyAction})`, {
+    const preview: Record<string, any> = {
       "aqar.reply_text": null, "aqar.status": null,
-    });
+    };
+    if (proxyAction === "verify_code") {
+      preview["aqar.verified"] = null;
+      preview["aqar.verify_result"] = null;
+      preview["aqar.verify_reason"] = null;
+      preview["aqar.attempts_left"] = null;
+      preview["aqar.tenant_name"] = null;
+    }
+    return dryRunResult(`[معاينة] كان سيتم استدعاء aqar-admin-proxy (${proxyAction})`, preview);
   }
   if (!ctx.callerJwt) {
     throw new Error("aqar_proxy_call: يتطلب تشغيلًا بجلسة موظف مدعوم (JWT) — التشغيل الداخلي بلا جلسة لا يستطيع مناداة البروكسي");
@@ -554,6 +566,16 @@ async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
     else if (outboxId) body.button_payload = `PAY_CONFIRM:${outboxId}`;
     else throw new Error("aqar_proxy_call: button_payload أو outbox_id مطلوب لبلاغ الدفع");
     if (cfg.note) body.note = cfg.note;
+  } else if (proxyAction === "verify_code") {
+    const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
+    if (!phone) throw new Error("aqar_proxy_call: phone مطلوب للتحقق بالرمز (أو {{message.from_number}})");
+    const code = (cfg.code || "").toString() || String(getVar(ctx.vars, "message.text") || "");
+    if (!code.trim()) throw new Error("aqar_proxy_call: code مطلوب للتحقق بالرمز (أو {{message.text}})");
+    const platformUserId = (cfg.platform_user_id || "").toString().trim();
+    if (!platformUserId) throw new Error("aqar_proxy_call: platform_user_id مطلوب للتحقق بالرمز (مالك رقم الواتساب على مدعوم)");
+    body.phone = phone;
+    body.code = code;
+    body.platform_user_id = platformUserId;
   } else {
     const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
     if (!phone) throw new Error("aqar_proxy_call: phone مطلوب لحالة الإيجار (أو {{message.from_number}})");
@@ -585,6 +607,13 @@ async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
     output["aqar.duplicate"] = result.duplicate ?? false;
     output["aqar.tenant_name"] = result.tenant_name ?? null;
     output["aqar.apartment_number"] = result.apartment_number ?? null;
+  } else if (proxyAction === "verify_code") {
+    output["aqar.verified"] = result.verified ?? false;
+    output["aqar.verify_result"] = result.result ?? null;
+    output["aqar.verify_reason"] = result.reason ?? null;
+    output["aqar.attempts_left"] = result.attempts_left ?? null;
+    output["aqar.reply_text"] = result.reply_text ?? null;
+    output["aqar.tenant_name"] = result.tenant_name ?? null;
   } else {
     output["aqar.tenant_name"] = result.tenant_name ?? null;
     output["aqar.apartment_number"] = result.apartment_number ?? null;

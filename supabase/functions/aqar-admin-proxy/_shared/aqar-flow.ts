@@ -36,6 +36,12 @@ import {
   RENT_STATUS_LABELS,
 } from './pure.ts';
 import { nextDueIso } from './overview.ts';
+import {
+  extractVerificationCode,
+  mapVerifyResult,
+  MAX_VERIFICATION_ATTEMPTS,
+  type VerifyResultCode,
+} from './verification-code.ts';
 
 type Row = Record<string, unknown>;
 
@@ -413,5 +419,207 @@ export async function reportPaymentFromButton(
     phone_masked: maskPhone(tenant.phone),
     requires_owner_confirmation: true,
     reply_text: `تم تسجيل بلاغك بتحويل مبلغ ${Number(rec.amount) || amount} ج.م عن شقة ${str(apartment.apartment_number)}، وسيراجعه المالك ويؤكّده. شكرًا لك.`,
+  };
+}
+
+// =============================================================================
+// التحقق من رمز رابط الواتساب (البند 27 — مرآة verifyTenantCode)
+// =============================================================================
+// مرآة `verifyTenantCode` في `aqar-api/_shared/aqar-service.ts` — نفس
+// القواعد حرفيًا، لا نسخة ثانية من المنطق. البروكسي لا ينادي aqar-api
+// بـ HTTP (لا يملك مفتاحه) بل يستخدم مفتاح خدمة عقار المخزّن خادميًا
+// (AQAR_URL + AQAR_SERVICE_ROLE_KEY) وينادي RPC عقار مباشرةً.
+//
+// الترتيب — كما في aqar-api تمامًا:
+//   1. حلّ المستأجر بالرقم (رابط صريح → رقم كامل → آخر-8 وحيد؛
+//      تصادم ⇒ AqarFlowError صريح 422، لا تخمين).
+//   2. قراءة مسبقة لصف الرابط لتمييز أسباب `no_active_code` (منتهٍ /
+//      مستنفَد المحاولات / لم يُطلَب) — انظر mapVerifyResult.
+//   3. نداء `aqar.verify_whatsapp_link_code` (service_role فقط): هو
+//      وحده من يقارن الهاش ويعدّ المحاولات ويضبط verified_at — لا
+//      كتابة مباشرة على أعمدة التحقق هنا أبدًا.
+//
+// ما يخرج من هنا: `{verified, result, reason, attempts_left,
+// tenant_id, tenant_name}` — بلا رمز ولا هاشه في أي رد. `verified=true`
+// تشمل already_verified (موثَّق أصلًا).
+//
+// قيد سباق موثَّق (كما في aqar-api): القراءة المسبقة والـ RPC ليستا
+// ذريتين — رمز ينتهي بينهما (نافذة ثوانٍ) قد يُصنَّف no_pending_code
+// بدل expired. القبول أو الرفض نفسه صحيح دائمًا (الـ RPC يقفل الصف
+// ويعيد الفحص)؛ التصنيف النصي فقط هو ما قد يختلف، وهو نص عرض لا قرار.
+// =============================================================================
+
+/**
+ * حلّ مستأجر المالك برقم هاتفه — مرآة `getTenantByPhone` في aqar-api.
+ *
+ * الترتيب:
+ *   1. الرابط الصريح (`tenant_whatsapp_links.phone_e164`) — مطابقة
+ *      دقيقة بعد التطبيع. هذا هو الرقم الذي يراسل به المستأجر فعلًا.
+ *   2. الرقم الكامل على `tenants.phone` — مطابقة دقيقة بعد التطبيع.
+ *   3. مطابقة آخر 8 أرقام على `tenants.phone` — احتياط لمطابقة وحيدة
+ *      فقط؛ وإن طابق آخر-8 أكثر من مستأجر فهو **تصادم**: لا يُختار
+ *      أحد، ويُعاد خطأ 422 يطلب حسمًا بربط صريح. والرقم الكامل
+ *      المطابق لأكثر من مستأجر تصادم مثله.
+ *
+ * تختلف عن `findTenantByPhone` (مسارا 25/26) بأنها تطبّق الطبقات
+ * الثلاث كما في aqar-api، لا آخر-8 وحده — لأن رقمًا بلا رابط صريح
+ * وبلا مطابقة كاملة لا يجوز أن يوثَّق على آخر-8 وحده.
+ */
+export async function resolveTenantByPhoneForVerify(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  phone: string,
+): Promise<TenantRow> {
+  const normalized = normalizePhone(phone);
+  if (!normalized) {
+    throw new AqarFlowError('invalid_phone', 400, 'رقم الهاتف مطلوب');
+  }
+  const [{ data: tenants, error }, { data: links, error: linksErr }] = await Promise.all([
+    aqar.from('tenants').select('id, full_name, phone, apartment_id').eq('owner_id', ownerId),
+    aqar.from('tenant_whatsapp_links').select('tenant_id, phone_e164').eq('owner_id', ownerId),
+  ]);
+  if (error) throw new AqarFlowError('tenant_lookup_failed', 500, 'تعذّر البحث عن المستأجر');
+  if (linksErr) throw new AqarFlowError('tenant_lookup_failed', 500, 'تعذّر البحث عن المستأجر');
+
+  const tenantRows = ((tenants ?? []) as TenantRow[]);
+  const linkRows = ((links ?? []) as Array<{ tenant_id: string; phone_e164: string }>);
+
+  // 1) الرابط الصريح — مطابقة دقيقة بعد التطبيع.
+  const linkedRow = linkRows.find((l) => normalizePhone(l.phone_e164) === normalized);
+  const linkedTenant = linkedRow ? tenantRows.find((t) => t.id === linkedRow.tenant_id) : undefined;
+  if (linkedTenant) return linkedTenant;
+
+  // 2) الرقم الكامل على حقل الهاتف العام — قبل أي احتياط بآخر-8.
+  const fullMatches = tenantRows.filter((t) => normalizePhone(t.phone) === normalized);
+  if (fullMatches.length > 1) {
+    console.warn(
+      `resolveTenantByPhoneForVerify: الرقم الكامل يطابق ${fullMatches.length} مستأجرين للمالك ${ownerId} — مبهم؛ يلزم ربط صريح`,
+    );
+    throw new AqarFlowError(
+      'ambiguous_tenant',
+      422,
+      'الرقم يطابق أكثر من مستأجر — يلزم ربط صريح برقم الواتساب',
+    );
+  }
+  if (fullMatches.length === 1) return fullMatches[0];
+
+  // 3) آخر-8: احتياط لمطابقة وحيدة فقط، منخفضة الثقة — يُسجَّل كذلك.
+  const suffix = normalized.slice(-8);
+  const matches = tenantRows.filter((t) => normalizePhone(t.phone).slice(-8) === suffix);
+  if (matches.length > 1) {
+    console.warn(
+      `resolveTenantByPhoneForVerify: تصادم آخر-8 أرقام للمالك ${ownerId} على الرقم ${normalized.slice(-4)} — ${matches.length} مستأجرين؛ يلزم ربط صريح`,
+    );
+    throw new AqarFlowError(
+      'ambiguous_tenant',
+      422,
+      'الرقم يطابق أكثر من مستأجر — يلزم ربط صريح برقم الواتساب',
+    );
+  }
+  if (matches[0]) {
+    console.warn(
+      `resolveTenantByPhoneForVerify: مطابقة آخر-8 منخفضة الثقة للمالك ${ownerId} على الرقم ${normalized.slice(-4)} — مستأجر ${matches[0].id}؛ يُفضَّل ربط صريح`,
+    );
+    return matches[0];
+  }
+  throw new AqarFlowError('tenant_not_found', 404, 'لا يوجد مستأجر بهذا الرقم');
+}
+
+export interface VerifyTenantCodeResult {
+  verified: boolean;
+  result: VerifyResultCode;
+  reason: string;
+  attempts_left: number | null;
+  tenant_id: string;
+  tenant_name: string;
+}
+
+export async function verifyTenantCodeForOwner(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  phone: string,
+  code: string,
+): Promise<VerifyTenantCodeResult> {
+  await assertAqarAppAccess(aqar, ownerId);
+
+  const tenant = await resolveTenantByPhoneForVerify(aqar, ownerId, phone);
+  const tenantId = tenant.id;
+  const tenantName = str(tenant.full_name);
+
+  const { data: link, error: linkErr } = await aqar
+    .from('tenant_whatsapp_links')
+    .select('verification_code_hash, verification_code_expires_at, verification_attempts, verified_at')
+    .eq('owner_id', ownerId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+  if (linkErr) throw new AqarFlowError('link_lookup_failed', 500, 'تعذّرت قراءة رابط الواتساب');
+  const linkRow = (link ?? null) as {
+    verification_code_hash?: string | null;
+    verification_code_expires_at?: string | null;
+    verification_attempts?: number | null;
+    verified_at?: string | null;
+  } | null;
+
+  const linkState = {
+    hasCode: linkRow?.verification_code_hash != null,
+    expiresAt: linkRow?.verification_code_expires_at ?? null,
+    attempts: linkRow?.verification_attempts ?? 0,
+  };
+
+  if (linkRow?.verified_at) {
+    return {
+      verified: true,
+      result: 'verified',
+      reason: 'already_verified',
+      attempts_left: null,
+      tenant_id: tenantId,
+      tenant_name: tenantName,
+    };
+  }
+  if (!linkRow) {
+    return {
+      verified: false,
+      result: 'no_pending_code',
+      reason: 'no_link',
+      attempts_left: null,
+      tenant_id: tenantId,
+      tenant_name: tenantName,
+    };
+  }
+
+  // الاستخراج (أول 6 أرقام) خادميًا هنا — العقدة تمرّر النص الخام ولا
+  // تستخرج شيئًا. نص بلا رمز لا ينادي RPC أصلًا — لا تُستهلك محاولة
+  // على «أهلًا» أو صورة.
+  const extracted = extractVerificationCode(code);
+  if (!extracted) {
+    return {
+      verified: false,
+      result: 'wrong_code',
+      reason: 'no_code_in_reply',
+      attempts_left: Math.max(0, MAX_VERIFICATION_ATTEMPTS - linkState.attempts),
+      tenant_id: tenantId,
+      tenant_name: tenantName,
+    };
+  }
+
+  const { data, error } = await aqar.rpc('verify_whatsapp_link_code', {
+    p_owner_id: ownerId,
+    p_tenant_id: tenantId,
+    p_code: extracted,
+  });
+  if (error) throw new AqarFlowError('verify_rpc_failed', 500, 'تعذّر التحقق من الرمز');
+  const rpcRow = (Array.isArray(data) ? data[0] : data) as {
+    verified?: boolean;
+    reason?: string | null;
+    attempts_left?: number | null;
+  } | null;
+  const mapped = mapVerifyResult(rpcRow, linkState);
+  return {
+    verified: mapped.verified,
+    result: mapped.result,
+    reason: mapped.reason,
+    attempts_left: mapped.attemptsLeft,
+    tenant_id: tenantId,
+    tenant_name: tenantName,
   };
 }

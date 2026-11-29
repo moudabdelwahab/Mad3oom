@@ -28,6 +28,16 @@
 //                         بلاغ `detected` — لا تأكيد تلقائي أبدًا.
 //   • `rent_status`     — ملخّص حالة الإيجار لمستأجر برقمه (26):
 //                         يُردّ به الـ flow على المستأجر نصًا.
+//   • `verify_code`     — التحقق من رمز رابط الواتساب الوارد من
+//                         المستأجر (27): مرآة verifyTenantCode في
+//                         aqar-api — حلّ المستأجر بالرقم (رابط صريح →
+//                         رقم كامل → آخر-8 وحيد) ثم RPC
+//                         verify_whatsapp_link_code بمفتاح الخدمة؛
+//                         يُردّ به الـ flow على المستأجر نصًا.
+//   • `request_verification_code` — طلب رمز تحقق لمستأجر من لوحة
+//                         عقار (27، §5): ينادي whatsapp-dispatch
+//                         على مشروع عقار بترويسة x-dispatch-secret
+//                         (السرّ التشغيلي لا يغادر الخادم أبدًا).
 //   • أفعال v2 (عقد docs/aqar-proxy-contract-v2.md — كلها خلف الحارس
 //     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`aging` (البند 5، الجولة 2)
 //     و`apartment_detail` و`apartment_set_rate` (عمولة التحصيل % لكل
@@ -69,6 +79,9 @@
 // الأسرار المطلوبة (على مشروع مدعوم):
 //   AQAR_URL · AQAR_SERVICE_ROLE_KEY  (محقونة تلقائيًا SUPABASE_URL و
 //   SUPABASE_ANON_KEY و SUPABASE_SERVICE_ROLE_KEY)
+//   AQAR_ANON_KEY · DISPATCH_SECRET   (لطلب رمز التحقق فقط — ينادي
+//   whatsapp-dispatch على مشروع عقار؛ غياب DISPATCH_SECRET يفشل
+//   مغلقًا بـ service_not_configured، ولا يُقرأ أي سرّ أبدًا)
 // ============================================================
 // لا استيراد لأنواع Edge Runtime هنا عمدًا: esbuild لا يعرف تحميل
 // ملفات `.d.ts`، والحزم المحلي شرط النشر عبر هذه الأدوات. الكائن
@@ -89,7 +102,9 @@ import {
   rentStatusForOwner,
   reportPaymentFromButton,
   resolvePlatformUserId,
+  verifyTenantCodeForOwner,
 } from './_shared/aqar-flow.ts';
+import { buildVerifyReplyText } from './_shared/verification-code.ts';
 import {
   ProxyActionError,
   runV2Action,
@@ -110,6 +125,8 @@ const ACTIONS = new Set([
   'settings_update',
   'payment_report',
   'rent_status',
+  'verify_code',
+  'request_verification_code',
   ...V2_ACTIONS,
 ]);
 
@@ -313,6 +330,129 @@ Deno.serve(async (req: Request) => {
         }
         throw err;
       }
+    }
+
+    // ── verify_code / request_verification_code (رمز الواتساب 27) ─────
+    // verify_code: المنادي أدمن مدعوم موثَّق فوق؛ المالك يُحلّ من
+    // platform_user_id — لا يُقبل owner_id من المتصل مباشرةً أبدًا.
+    // request_verification_code: المنادي أدمن مدعوم من لوحة عقار؛
+    // السرّ التشغيلي (DISPATCH_SECRET) لا يغادر الخادم، وغيابه يفشل
+    // مغلقًا بـ service_not_configured.
+    if (action === 'verify_code') {
+      try {
+        const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+        if (!phone) {
+          return json({ ok: false, error: 'رقم هاتف المستأجر مطلوب' }, 400);
+        }
+        const code = typeof body.code === 'string' ? body.code : '';
+        if (!code.trim()) {
+          return json({ ok: false, error: 'نص الرد بالرمز مطلوب' }, 400);
+        }
+        const platformUserId = body.platform_user_id;
+        if (!isUuid(platformUserId)) {
+          return json({ ok: false, error: 'معرّف العميل غير صالح' }, 400);
+        }
+        const ownerId = await resolveAqarOwnerId(aqar, platformUserId);
+        if (!ownerId) {
+          return json({ ok: false, error: 'العميل غير مربوط بتطبيق عقار بعد' }, 400);
+        }
+        const result = await verifyTenantCodeForOwner(aqar, ownerId, phone, code);
+        const replyText = buildVerifyReplyText(result.result, result.attempts_left);
+        await writeAudit({
+          actor_user_id: ctx.userId,
+          actor_email: ctx.email,
+          target_user_id: platformUserId,
+          action: result.verified ? 'aqar.flow.code_verified' : 'aqar.flow.code_verify_failed',
+          // بلا رمز ولا هاش ولا رقم كامل — نتيجة التحقق وحدها.
+          new_state: { verify_result: result.result },
+          outcome: 'success',
+        });
+        return json({
+          ok: true,
+          data: {
+            verified: result.verified,
+            result: result.result,
+            reason: result.reason,
+            attempts_left: result.attempts_left,
+            tenant_name: result.tenant_name,
+            reply_text: replyText,
+          },
+        });
+      } catch (err) {
+        if (err instanceof AqarFlowError) {
+          return json({ ok: false, error: err.message, code: err.code }, err.status);
+        }
+        throw err;
+      }
+    }
+
+    if (action === 'request_verification_code') {
+      const platformUserId = body.platform_user_id;
+      if (!isUuid(platformUserId)) {
+        return json({ ok: false, error: 'معرّف العميل غير صالح' }, 400);
+      }
+      const tenantId = body.tenant_id;
+      if (!isUuid(tenantId)) {
+        return json({ ok: false, error: 'معرّف المستأجر غير صالح' }, 400);
+      }
+      const ownerId = await resolveAqarOwnerId(aqar, platformUserId);
+      if (!ownerId) {
+        return json({ ok: false, error: 'العميل غير مربوط بتطبيق عقار بعد' }, 400);
+      }
+      // الأسرار من بيئة Supabase حصرًا — لا تُقرأ قيمها أبدًا خارج هذا
+      // الموضع، ولا تصل المتصفح. غياب أيٍّ منها ⇒ فشل مغلق 503.
+      const aqarUrl = (Deno.env.get('AQAR_URL') ?? '').replace(/\/+$/, '');
+      const dispatchSecret = Deno.env.get('DISPATCH_SECRET') ?? '';
+      const aqarAnonKey = Deno.env.get('AQAR_ANON_KEY') ?? '';
+      if (!aqarUrl || !dispatchSecret || !aqarAnonKey) {
+        throw new Error('إعدادات طلب رمز التحقق غير مكتملة');
+      }
+      const dispatchRes = await fetch(`${aqarUrl}/functions/v1/whatsapp-dispatch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          // الحارس الفعلي — يقرؤه gate.ts في dispatch.
+          'x-dispatch-secret': dispatchSecret,
+          // لاجتياز بوابة Supabase فقط (verify_jwt = true على dispatch).
+          // المفتاح عام، وgate.ts لا يقرؤه، فهو ليس تفويضًا بل تذكرة
+          // دخول للبوابة — كما في aqar-auth تمامًا.
+          Authorization: `Bearer ${aqarAnonKey}`,
+          apikey: aqarAnonKey,
+        },
+        body: JSON.stringify({
+          action: 'send_verification_code',
+          owner_id: ownerId,
+          tenant_id: tenantId,
+        }),
+      });
+      const dispatchData = (await dispatchRes.json().catch(() => ({}))) as Row;
+      if (!dispatchRes.ok || dispatchData?.ok !== true || dispatchData?.sent !== true) {
+        console.error(
+          'aqar-admin-proxy: request_verification_code فشل عند dispatch:',
+          dispatchRes.status,
+          typeof dispatchData?.error === 'string' ? dispatchData.error : '',
+        );
+        return json({ ok: false, error: 'تعذّر طلب رمز التحقق' }, 502);
+      }
+      await writeAudit({
+        actor_user_id: ctx.userId,
+        actor_email: ctx.email,
+        target_user_id: platformUserId,
+        action: 'aqar.flow.code_requested',
+        new_state: { tenant_id: tenantId },
+        outcome: 'success',
+      });
+      return json({
+        ok: true,
+        data: {
+          sent: true,
+          tenant_id: tenantId,
+          code_expires_at: typeof dispatchData.code_expires_at === 'string'
+            ? dispatchData.code_expires_at
+            : null,
+          message_id: typeof dispatchData.message_id === 'string' ? dispatchData.message_id : null,
+        },
+      });
     }
 
     // ── settings_get / settings_update ──────────────────────────
