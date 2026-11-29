@@ -1109,7 +1109,31 @@ test('لا ترحيل جديد بلا قرار صريح', () => {
     //         اشتراكات المتاجر القائمة تُدار كما هي. مقيسٌ في
     //         tests/store-into-super-162.test.mjs و
     //         tests/sql/store-into-super-162.test.sql.
-    assert.equal(migrations[migrations.length - 1], '162_store_into_super.sql',
+    //   20261129040000 — وصول أعضاء مشروع الواتساب لجدول messages
+    //         (2026-11-29، بقرار صريح من صاحب المنتج): دالة SECURITY
+    //         DEFINER هي is_whatsapp_project_member_for_owner + سياستا
+    //         SELECT وUPDATE (read_at) على messages للأعضاء. سياسة EXISTS
+    //         مباشرة على integrations خاطئة بصمت (RLS عليها للمالك فقط)
+    //         فكان لا بد من الدالة. مُتحقَّق على Postgres 16 مؤقت.
+    //         مُطبَّق حيًا 2026-11-29.
+    //   20261129093000 — قائمتا كبت وموافقة واتساب (2026-11-29، إصلاح
+    //         مخالفتَي تدقيق سياسة Meta م-1 وم-2): جدولا
+    //         whatsapp_suppression_list (مطابقة بآخر 9 أرقام، إعادة
+    //         الاشتراك تقلب الحالة ولا تحذف) وwhatsapp_contact_consents
+    //         (لكل فئة marketing/utility/all) + دوال التطبيع والفحص.
+    //         يفرضها whatsapp-graph-request قبل أي اتصال بـ Meta (403
+    //         للمكبوت وبلا موافقة تسويقية). مُطبَّق حيًا 2026-11-29.
+    //   20261129100000 — كلمات إيقاف/بدء واتساب لكل رقم (2026-11-29،
+    //         بأمر صاحب المنتج بصفحة إعدادات للكلمات بدل التثبيت): جدول
+    //         whatsapp_opt_keywords (كلمة لكل مالك/رقم/نوع، RLS للمالك
+    //         فقط). الويبهوك يدمج الافتراضيات + كلمات الرقم. مُطبَّق حيًا
+    //         2026-11-29.
+    //   20261129110000 — إصلاح خطأ 42804 في قائمة أعضاء مشروع الواتساب
+    //         (2026-11-29، بقرار صريح من صاحب المنتج): صبّ u.email::text
+    //         في list_whatsapp_project_members لأن auth.users.email
+    //         varchar(255) لا يطابق text المعلَن. مُتحقَّق على Postgres 16
+    //         مؤقت (6 فحوصات). مُطبَّق حيًا 2026-11-29.
+    assert.equal(migrations[migrations.length - 1], '20261129110000_whatsapp_project_members_email_text.sql',
         'ظهر ترحيل جديد غير مخطَّط له — راجع السبب');
 });
 
