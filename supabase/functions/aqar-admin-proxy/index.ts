@@ -21,6 +21,13 @@
 //   • `revoke`          — إبطال اعتماد Live لقناة (عبر RPC خدمة فقط).
 //   • `settings_get`    — إعدادات عقار لعميل + قنواته.
 //   • `settings_update` — حفظ إعدادات عقار لعميل (تحقق خادميّ).
+//   • أفعال v2 (عقد docs/aqar-proxy-contract-v2.md — كلها خلف الحارس
+//     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`apartment_detail`
+//     و`tenant_detail` و`payments` و`outbox` (+ `outbox_retry` /
+//     `outbox_skip`) و`payment_confirm` / `payment_reject` و
+//     `report_monthly` و`tenant_statement` و`alerts_report` و
+//     `send_test` (يرسل فعلًا عبر whatsapp-graph-request بتوكن المنادي).
+//     `receipt_upload` / `receipt_confirm` (بُني بقرار محمود: النقل signed URL).
 // التفعيل/التعطيل وتبديل القالب لا يمران من هنا: الصفحة تنادي
 // `aqar_set_enabled` و`integration_template_upsert` مباشرةً من
 // المتصفح، وهما يفحصان الأدمن بنفسهما.
@@ -59,6 +66,11 @@ import {
 import { mapProvisionReason } from './_shared/pure.ts';
 import { buildOverview } from './_shared/overview.ts';
 import {
+  ProxyActionError,
+  runV2Action,
+  V2_ACTIONS,
+} from './_shared/actions.ts';
+import {
   customerChannels,
   resolveAqarOwnerId,
   sanitizeSettings,
@@ -71,6 +83,7 @@ const ACTIONS = new Set([
   'revoke',
   'settings_get',
   'settings_update',
+  ...V2_ACTIONS,
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -172,6 +185,30 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, data: { revoked_keys: revoked, phone_number_id: channel } });
     }
 
+    // ── أفعال v2 ──────────────────────────────────────────────────
+    // كلها خلف الحارس نفسه؛ المعرّف الهدف يُترجَم لمالك عقار بعد
+    // التفويض، ولا يُقبل معرّف عقار مباشرةً من المتصفح.
+    if (V2_ACTIONS.has(action)) {
+      const platformUserId = body.platform_user_id;
+      if (!isUuid(platformUserId)) {
+        return json({ ok: false, error: 'معرّف العميل غير صالح' }, 400);
+      }
+      const ownerId = await resolveAqarOwnerId(aqar, platformUserId);
+      if (!ownerId) {
+        return json({ ok: false, error: 'العميل غير مربوط بتطبيق عقار بعد' }, 400);
+      }
+      const data = await runV2Action(action, {
+        aqar,
+        mad3oom,
+        ctx,
+        mad3oomUrl,
+        platformUserId,
+        ownerId,
+        body,
+      });
+      return json({ ok: true, data });
+    }
+
     // ── settings_get / settings_update ──────────────────────────
     const platformUserId = body.platform_user_id;
     if (!isUuid(platformUserId)) {
@@ -215,6 +252,11 @@ Deno.serve(async (req: Request) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'خطأ غير متوقّع';
     console.error(`aqar-admin-proxy: فشل ${action}:`, message);
+    if (err instanceof ProxyActionError) {
+      const body: Record<string, unknown> = { ok: false, error: message };
+      if (err.reason) body.reason = err.reason;
+      return json(body, err.status);
+    }
     if (message.includes('غير مكتملة')) {
       return json({ ok: false, error: 'service_not_configured' }, 503);
     }

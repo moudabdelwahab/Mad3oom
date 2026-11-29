@@ -13,9 +13,14 @@
 //   • `customers[]`: بلوك لكل مالك عقار (شقق/مستأجرون/مدفوعات/صحّة).
 //   • `consumption`: مجمّعات 30 يومًا لكل قناة + إجماليات.
 //   • `billing`: إدخال فوترة لكل قناة (وضع + وسيلة دفع Meta + المتبقي).
-//   • `health`: مؤشر صحة الـ dispatch الحي (عمق الطابور، آخر إرسال
-//     ناجح، آخر خطأ مختصر ومنظَّف، متخطّى/فاشل آخر 30 يومًا) — كل قيمة
-//     متعذّرة ⇒ null مع سبب صريح في `health.notes`.
+//   • `health`: مؤشر صحة الـ dispatch الحي (الحالة الصريحة + عمق
+//     الطابور، آخر إرسال ناجح، آخر خطأ مختصر ومنظَّف، مرسل/متخطّى/
+//     فاشل آخر 30 يومًا، الشقق المستحقة، كلها مدفوعة؟، تاريخ
+//     الاستحقاق القادم) — كل قيمة متعذّرة ⇒ null مع سبب صريح في
+//     `health.notes`. الخريطة: أخضر فقط عند مرسل 30 يومًا بلا فشل؛
+//     أصفر «انتباه» عند 0 مرسل بلا فشل ولا عالق (الصفحة تميّز «لا
+//     شيء مستحق» من due_apartments)؛ أحمر عند فشل أو عالق > 24
+//     ساعة؛ unknown عند تعذّر قراءة أساسية.
 //
 // قواعد التقنيع (إلزامية — الحمولات الخام لا تصل المتصفح أبدًا):
 //   • هواتف المستأجرين آخر 4 أرقام فقط (`maskPhone`)؛ `national_id`
@@ -40,6 +45,8 @@
 // =============================================================================
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  cairoToday,
+  dispatchHealthStatus,
   displayValue,
   failureRateStatus,
   freshnessStatus,
@@ -433,15 +440,90 @@ export async function buildOverview(deps: OverviewDeps): Promise<Record<string, 
   if (lastErrorReadFailed) healthNotes.push('تعذّرت قراءة آخر خطأ كاملًا');
   if (!lastError && !lastErrorReadFailed) healthNotes.push('لا أخطاء مسجَّلة');
 
-  const [skippedLast30d, failedLast30d] = await Promise.all([
+  const [skippedLast30d, failedLast30d, sentLast30d] = await Promise.all([
     countWhere(aqar, 'automation_outbox', (q) => q.eq('status', 'skipped').gte('created_at', windowStartIso)),
     countWhere(aqar, 'automation_outbox', (q) => q.eq('status', 'failed').gte('created_at', windowStartIso)),
+    countWhere(aqar, 'automation_outbox', (q) => q.eq('status', 'sent').gte('created_at', windowStartIso)),
   ]);
-  if (skippedLast30d === null || failedLast30d === null) {
-    healthNotes.push('تعذّرت قراءة متخطّى/فاشل آخر 30 يومًا');
+  if (skippedLast30d === null || failedLast30d === null || sentLast30d === null) {
+    healthNotes.push('تعذّرت قراءة متخطّى/فاشل/مرسل آخر 30 يومًا');
   }
 
+  // ── المستحقّات وتاريخ الاستحقاق القادم (البند 34) ───────────────
+  // due_apartments = شقق rent_status <> 'paid' (حيًا 0 — كلها paid)؛
+  // all_paid = كل الشقق paid ولا شقة مستحقة (null إن تعذّرت القراءة
+  // أو لا شقق أصلًا)؛ next_due_date = أقرب استحقاق قادم بتقويم القاهرة.
+  let dueApartments: number | null = null;
+  let allPaid: boolean | null = null;
+  let nextDueDate: string | null = null;
+  let dueReadFailed = false;
+  try {
+    const { data, error } = await aqar
+      .from('apartments')
+      .select('rent_status, due_day')
+      .limit(1000);
+    if (error) {
+      dueReadFailed = true;
+    } else {
+      const rows = asRows(data);
+      dueApartments = rows.filter((r) => str(r.rent_status) !== 'paid').length;
+      allPaid = rows.length > 0 ? dueApartments === 0 : null;
+      const todayCairo = cairoToday();
+      const candidates = rows
+        .map((r) => nextDueIso(r.due_day, todayCairo))
+        .filter((d): d is string => d !== null);
+      candidates.sort();
+      nextDueDate = candidates[0] ?? null;
+      if (rows.length === 0) healthNotes.push('لا شقق مسجلة في عقار');
+      else if (nextDueDate === null) healthNotes.push('تعذّر حساب تاريخ الاستحقاق القادم');
+    }
+  } catch {
+    dueReadFailed = true;
+  }
+  if (dueReadFailed) healthNotes.push('تعذّرت قراءة الشقق المستحقة');
+
+  // ── أقدم صف عالق في الطابور (لعتبة > 24 ساعة) ──────────────────
+  // تعذّر القراءة ⇒ ملاحظة فقط (لا يُفرَض unknown): عمق الطابور نفسه
+  // ظاهر للصفحة، فلا شيء مخفي عن الأدمن.
+  let stuckOver24h = false;
+  try {
+    const { data, error } = await aqar
+      .from('automation_outbox')
+      .select('created_at')
+      .in('status', ['queued', 'processing'])
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      healthNotes.push('تعذّرت قراءة عمر أقدم صف عالق');
+    } else if (data) {
+      const ageMs = Date.now() - Date.parse(str((data as Row).created_at));
+      stuckOver24h = Number.isFinite(ageMs) && ageMs > 24 * 60 * 60 * 1000;
+    }
+  } catch {
+    healthNotes.push('تعذّرت قراءة عمر أقدم صف عالق');
+  }
+
+  // ── الحالة الصريحة (خريطة صادقة — البند 34) ────────────────────
+  // أخضر فقط عند إرسال ناجح في 30 يومًا بلا فشل؛ أصفر «انتباه» عند
+  // 0 مرسل بلا فشل ولا طابور عالق (الصفحة تميّز «لا شيء مستحق» عن
+  // «مستحق بلا إرسال» من due_apartments)؛ أحمر عند فشل أو طابور
+  // عالق > 24 ساعة؛ unknown عند تعذّر أي قراءة أساسية.
+  const healthReadFailed =
+    queueQueued === null || queueProcessing === null ||
+    lastSendReadFailed || lastErrorReadFailed ||
+    skippedLast30d === null || failedLast30d === null || sentLast30d === null ||
+    dueReadFailed;
+  const healthStatus = dispatchHealthStatus({
+    readFailed: healthReadFailed,
+    failed30d: failedLast30d,
+    hasLastError: lastError !== null,
+    stuckOver24h,
+    sent30d: sentLast30d,
+  });
+
   const health = {
+    status: healthStatus,
     queue_depth: queueQueued !== null && queueProcessing !== null
       ? queueQueued + queueProcessing
       : null,
@@ -452,6 +534,10 @@ export async function buildOverview(deps: OverviewDeps): Promise<Record<string, 
     last_error_at: lastError ? lastError.at : null,
     skipped_30d: skippedLast30d,
     failed_30d: failedLast30d,
+    sent_30d: sentLast30d,
+    due_apartments: dueApartments,
+    all_paid: allPaid,
+    next_due_date: nextDueDate,
     notes: healthNotes,
   };
 

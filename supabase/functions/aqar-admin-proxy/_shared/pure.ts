@@ -111,6 +111,59 @@ export function sendModeStatus(sendMode: unknown): HealthStatus {
 }
 
 /**
+ * خريطة حالة صحة الـ dispatch الصادقة (البند 34):
+ * - أي قراءة أساسية متعذرة ⇒ 'unknown' (لا تخمين).
+ * - فشل في آخر 30 يومًا أو آخر خطأ حاضر أو طابور عالق > 24 ساعة ⇒ 'down'.
+ * - إرسال ناجح في آخر 30 يومًا بلا فشل ⇒ 'operational' (أخضر).
+ * - غير ذلك (0 مرسل بلا فشل ولا طابور عالق) ⇒ 'degraded' — «انتباه» لا
+ *   «معطّل»: الصفحة تميّز «لا شيء مستحق» (due_apartments === 0) عن
+ *   «مستحق بلا إرسال» (due_apartments > 0) من حقول البلوك نفسها.
+ */
+export function dispatchHealthStatus(input: {
+  readFailed: boolean;
+  failed30d: number | null;
+  hasLastError: boolean;
+  stuckOver24h: boolean;
+  sent30d: number | null;
+}): HealthStatus {
+  if (input.readFailed) return 'unknown';
+  if (
+    (typeof input.failed30d === 'number' && input.failed30d > 0) ||
+    input.hasLastError ||
+    input.stuckOver24h
+  ) return 'down';
+  if (typeof input.sent30d === 'number' && input.sent30d > 0) return 'operational';
+  return 'degraded';
+}
+
+/**
+ * تاريخ اليوم بتقويم القاهرة كـ Date عند منتصف الليل UTC — لحساب
+ * `next_due_date` بالتقويم الذي يراه الأدمن لا UTC. (مصر EET/EEST
+ * عبر Intl؛ بلا Intl ⇒ UTC كاحتياط.)
+ */
+export function cairoToday(now: Date = new Date()): Date {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const get = (t: string): number =>
+      Number(parts.find((p) => p.type === t)?.value);
+    const y = get('year');
+    const m = get('month');
+    const d = get('day');
+    if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
+      return new Date(Date.UTC(y, m - 1, d));
+    }
+  } catch {
+    // احتياط أدناه
+  }
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/**
  * يقنّع رقمًا أو معرّفًا طويلًا للعرض (كما في admin-api): يُبقي آخر
  * أربعة محارف. نصّ أقصر من 5 محارف يُستَر كاملًا.
  */
@@ -281,4 +334,300 @@ export function buildButtonPayload(kind: unknown, refId: unknown): string {
     throw new Error('مرجع الحمولة غير صالح — غير فارغ وبلا نقطتين');
   }
   return `${k}:${ref}`;
+}
+
+// ─── أفعال البروكسي v2 (عقد docs/aqar-proxy-contract-v2.md) ───────────
+// دوال خالصة لأفعال `kpis` و`payments` و`outbox` و`report_monthly` و
+// `tenant_statement` و`alerts_report` و`send_test` — بلا شبكة ولا Deno.
+
+/** فترات التقارير المسموحة — العقد لا يقبل `12m`/`all` بعد (قرار مفتوح). */
+export const REPORT_PERIODS = ['7d', '30d', '90d'] as const;
+export type ReportPeriod = (typeof REPORT_PERIODS)[number];
+
+const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
+
+/** يحلّل `period` — صالح ⇒ القيمة، غائب ⇒ الافتراضي، مخالف ⇒ null. */
+export function parsePeriod(value: unknown, fallback: ReportPeriod = '30d'): ReportPeriod | null {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'string' && (REPORT_PERIODS as readonly string[]).includes(value)) {
+    return value as ReportPeriod;
+  }
+  return null;
+}
+
+/** بداية نافذة فترة كـ ISO (للمقارنة مع `created_at`/`confirmed_at`). */
+export function periodWindowStart(period: ReportPeriod, nowMs: number = Date.now()): string {
+  return new Date(nowMs - PERIOD_DAYS[period] * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** ترقيم خادمي: `page` ≥ 1 (افتراضي 1)، و`per_page` 1–100 (افتراضي 20). */
+export function parsePageParams(body: unknown): { page: number; per_page: number } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const rawPage = Number(b.page);
+  const rawPer = Number(b.per_page);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  let perPage = Number.isFinite(rawPer) ? Math.floor(rawPer) : 20;
+  if (perPage < 1) perPage = 20;
+  if (perPage > 100) perPage = 100;
+  return { page, per_page: perPage };
+}
+
+/** شهر `YYYY-MM` صالح — غائب ⇒ null (لا افتراضي هنا؛ المتصل يقرره). */
+export function parseMonth(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = value.trim().match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
+/** الشهر الحالي بتقويم القاهرة `YYYY-MM` (لافتراضي `tenant_statement`). */
+export function currentMonthCairo(now: Date = new Date()): string {
+  return cairoToday(now).toISOString().slice(0, 7);
+}
+
+/** أرقام فقط — لمطابقة `bot_user_states.phone_number` (أرقام بلا `+` ولا مسافات). */
+export function digitsOnly(value: unknown): string {
+  return String(value ?? '').replace(/\D/g, '');
+}
+
+/**
+ * نافذة المحادثة مفتوحة؟ آخر تفاعل وارد خلال 24 ساعة حرفيًا — مرآة
+ * `checkConversationWindow` في ريبو الواتساب (أقل من 24 ساعة؛ غائب أو
+ * غير صالح ⇒ مغلقة).
+ */
+export function isWindowOpen(lastInteraction: unknown, now: Date = new Date()): boolean {
+  if (typeof lastInteraction !== 'string' || !lastInteraction.trim()) return false;
+  const t = new Date(lastInteraction).getTime();
+  if (!Number.isFinite(t)) return false;
+  return now.getTime() - t < 24 * 60 * 60 * 1000;
+}
+
+/** حد الشريحة المجانية من Meta: أول 1,000 رسالة خدمة شهريًا لكل رقم أعمال. */
+export const FREE_TIER_LIMIT = 1000;
+
+function cairoOffsetMsAt(utcMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs));
+  const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUtc - utcMs;
+}
+
+/**
+ * بداية الشهر الحالي بتقويم القاهرة كـ ISO — مرآة
+ * `WalletPricing.getCairoMonthStartIso()` في ريبو الواتساب: أول الشهر
+ * 00:00 بتوقيت القاهرة (EET/EEST عبر Intl). تُستخدم لعدّاد الشريحة
+ * المجانية (أول 1,000 رسالة خدمة شهريًا لكل رقم).
+ */
+export function cairoMonthStartIso(now: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit',
+    }).formatToParts(now);
+    const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const y = get('year'), m = get('month');
+    if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) throw new Error('bad parts');
+    const offsetMs = cairoOffsetMsAt(Date.UTC(y, m - 1, 15, 12, 0, 0));
+    return new Date(Date.UTC(y, m - 1, 1, 0, 0, 0) - offsetMs).toISOString();
+  } catch {
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  }
+}
+
+/**
+ * هل تجاوزت شقة تاريخ استحقاق هذا الشهر؟ `todayCairo` من `cairoToday`
+ * (منتصف ليل UTC لتاريخ القاهرة). يوم استحقاق غير صالح ⇒ false.
+ */
+export function isOverdue(dueDay: unknown, todayCairo: Date): boolean {
+  const d = typeof dueDay === 'number' ? dueDay : Number(dueDay);
+  if (!Number.isFinite(d) || d < 1 || d > 31) return false;
+  const y = todayCairo.getUTCFullYear();
+  const m = todayCairo.getUTCMonth();
+  const daysIn = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const due = new Date(Date.UTC(y, m, Math.min(d, daysIn)));
+  return todayCairo.getTime() > due.getTime();
+}
+
+/** حالات صفوف `automation_outbox` الحيّة (لا `pending` في القيد). */
+export const OUTBOX_STATUSES = ['queued', 'processing', 'sent', 'failed', 'skipped'] as const;
+/** ما تقبل إعادة المحاولة اليدوية: فاشل أو متخطّى فقط. */
+export const OUTBOX_RETRYABLE = ['failed', 'skipped'] as const;
+/** ما يقبل التخطّي اليدوي: كل شيء عدا المرسَل والمتخطّى أصلًا. */
+export const OUTBOX_SKIPPABLE = ['queued', 'processing', 'failed'] as const;
+/** حالات `payment_records` الحيّة (لا `partial` قبل تطبيق ترحيلها). */
+export const PAYMENT_STATUSES = ['detected', 'confirmed', 'rejected'] as const;
+
+/**
+ * يحلّل مرشّح حالة الطابور: غائب ⇒ كل الحالات (`statuses: null`)؛
+ * `pending` اسم مستعار لـ `queued`+`processing` (العقد يستخدمه
+ * والقيد الحيّ لا يعرفه)؛ حالة صالحة ⇒ نفسها؛ مخالف ⇒ `ok: false`.
+ */
+export function parseOutboxStatusFilter(value: unknown): { ok: boolean; statuses: string[] | null } {
+  if (value === undefined || value === null || value === '') return { ok: true, statuses: null };
+  if (value === 'pending') return { ok: true, statuses: ['queued', 'processing'] };
+  if (typeof value === 'string' && (OUTBOX_STATUSES as readonly string[]).includes(value)) {
+    return { ok: true, statuses: [value] };
+  }
+  return { ok: false, statuses: null };
+}
+
+/** يتحقق من حالة دفعة في المرشّح — غائب ⇒ كل الحالات؛ مخالف ⇒ `ok: false`. */
+export function parsePaymentStatusFilter(value: unknown): { ok: boolean; status: string | null } {
+  if (value === undefined || value === null || value === '') return { ok: true, status: null };
+  if (typeof value === 'string' && (PAYMENT_STATUSES as readonly string[]).includes(value)) {
+    return { ok: true, status: value };
+  }
+  return { ok: false, status: null };
+}
+
+/**
+ * يطبّع هاتفًا إلى E.164 (السياق مصري): `+` يُبقى كما هو؛ `00` ⇒ `+`؛
+ * محلي `01…` (11 رقمًا) ⇒ `+20…`؛ `1…` (10 أرقام) ⇒ `+20…`؛
+ * `20…` (12 رقمًا) ⇒ `+20…`. غير ذلك ⇒ null — لا تخمين.
+ */
+export function normalizeEgyptPhone(value: unknown): string | null {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('+')) {
+    const digits = raw.slice(1).replace(/\D/g, '');
+    return digits.length >= 6 && digits.length <= 20 ? `+${digits}` : null;
+  }
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) return `+20${digits.slice(1)}`;
+  if (digits.length === 10 && digits.startsWith('1')) return `+20${digits}`;
+  if (digits.startsWith('20') && digits.length === 12) return `+${digits}`;
+  return null;
+}
+
+/**
+ * يستخرج مستلمًا مقنّعًا من حمولة طابور خام — خادميًا فقط، ولا يُرجَع
+ * أي حقل حمولة آخر. بلا هاتف ⇒ null.
+ */
+export function maskRecipientFromPayload(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  for (const key of ['tenant_phone', 'recipient', 'phone', 'to']) {
+    const v = p[key];
+    if (typeof v === 'string' && v.trim()) {
+      const masked = maskPhone(v);
+      return masked === '—' ? null : masked;
+    }
+  }
+  return null;
+}
+
+/**
+ * يبني مكوّنات `body` لقالب Meta من ترتيب المتغيّرات وقيمها — القيم
+ * الغائبة تُسقَط (للمتغيّرات الاختيارية)؛ بلا قيم ⇒ `[]`.
+ */
+export function buildTemplateComponents(
+  order: readonly string[],
+  values: Record<string, unknown>,
+): Array<{ type: string; parameters: Array<{ type: string; text: string }> }> {
+  const parameters: Array<{ type: string; text: string }> = [];
+  for (const name of order) {
+    const v = values[name];
+    if (v === null || v === undefined || v === '') continue;
+    parameters.push({ type: 'text', text: String(v) });
+  }
+  if (parameters.length === 0) return [];
+  return [{ type: 'body', parameters }];
+}
+
+/**
+ * يحلّ متغيّرات `{{name}}` (وصيغة `{name}` أيضًا) في نصّ بقيم —
+ * مرآة `resolveTemplateVariables` في `utils/aqar-admin.js`. المتغيّر
+ * بلا قيمة يُترك كما هو ويُسجَّل في `unresolved`.
+ */
+export function resolveTemplateText(
+  text: unknown,
+  values: Record<string, unknown>,
+): { text: string; unresolved: string[]; resolved: string[] } {
+  const source = String(text ?? '');
+  const unresolved: string[] = [];
+  const resolved: string[] = [];
+  const out = source.replace(/\{\{?([A-Za-z0-9_]+)\}?\}/g, (match, name: string) => {
+    const v = values[name];
+    if (v === null || v === undefined || v === '') {
+      if (!unresolved.includes(name)) unresolved.push(name);
+      return match;
+    }
+    if (!resolved.includes(name)) resolved.push(name);
+    return String(v);
+  });
+  return { text: out, unresolved, resolved };
+}
+
+// ─── إيصالات الدفع (receipt_upload / receipt_confirm) ────────────────────
+// النقل بقرار محمود signed URL — لا base64. الباكت الخاص
+// `aqar-attachments` (الاسم الحيّ بشرطات — لا `aqar_attachments`)، والمسار
+// المعتمد هو ما تولّده `aqar.build_attachment_path` الحيّة:
+// `<owner>/<entity>/<id>/<uuid>-<name>` — لا صيغة `receipts/…` المختصرة.
+
+/** باكت مرفقات عقار (خاص) — الاسم الحيّ بشرطات. */
+export const RECEIPT_BUCKET = 'aqar-attachments';
+/** امتدادات الإيصالات المسموحة. */
+export const RECEIPT_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf'] as const;
+/** أنواع MIME المسموحة للإيصالات (تطابق الباكت الحيّ عدا heic — غير مدعوم هنا). */
+export const RECEIPT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+/** الحد الأقصى لحجم الإيصال: 10MB (أشدّ من حد الباكت الحيّ 15MB). */
+export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
+/** نوع المرفق المسجَّل في `aqar.attachments` للإيصالات. */
+export const RECEIPT_KIND = 'receipt';
+
+/** امتداد اسم ملف (صغيرًا) أو null — بلا نقطة/بلا امتداد/اسم خفي ⇒ null. */
+export function receiptExtension(fileName: unknown): string | null {
+  if (typeof fileName !== 'string') return null;
+  const name = fileName.trim();
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return null;
+  return name.slice(dot + 1).toLowerCase();
+}
+
+/** هل امتداد اسم الملف مسموح للإيصالات؟ */
+export function isReceiptExtension(fileName: unknown): boolean {
+  const ext = receiptExtension(fileName);
+  return ext !== null && (RECEIPT_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+/** هل نوع MIME مسموح للإيصالات؟ (بلا اعتبار لحالة الأحرف). */
+export function isReceiptMime(mime: unknown): boolean {
+  return typeof mime === 'string' &&
+    (RECEIPT_MIME_TYPES as readonly string[]).includes(mime.trim().toLowerCase());
+}
+
+/** يجزّئ مسار مرفق إلى دليله واسم ملفه — شرطة أولى/أخيرة أو بلا شرطة ⇒ null. */
+export function splitReceiptPath(path: unknown): { dir: string; fileName: string } | null {
+  if (typeof path !== 'string') return null;
+  const clean = path.trim();
+  if (!clean || clean.startsWith('/') || clean.endsWith('/')) return null;
+  const slash = clean.lastIndexOf('/');
+  if (slash <= 0) return null;
+  return { dir: clean.slice(0, slash), fileName: clean.slice(slash + 1) };
+}
+
+/**
+ * هل هذا المسار مسار إيصال صالح لهذا المالك وهذه الدفعة؟ الشكل المعتمد
+ * `<owner>/payment/<payment>/…` — أي بادئة أخرى أو `..` أو `\` ⇒ false.
+ */
+export function isReceiptPathFor(path: unknown, ownerId: string, paymentId: string): boolean {
+  if (typeof path !== 'string' || !ownerId || !paymentId) return false;
+  const clean = path.trim();
+  if (!clean || clean.includes('..') || clean.includes('\\')) return false;
+  const prefix = `${ownerId}/payment/${paymentId}/`;
+  return clean.startsWith(prefix) && clean.length > prefix.length;
+}
+
+/**
+ * اسم الملف الظاهر من مسار مرفق — يحذف بادئة `<uuid>-` التي تولّدها
+ * `build_attachment_path`، فيبقى الاسم الأصلي المنقّى. بلا بادئة ⇒ الاسم كما هو.
+ */
+export function receiptDisplayName(path: unknown): string | null {
+  const split = splitReceiptPath(path);
+  if (!split) return null;
+  const m = split.fileName.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-(.+)$/i);
+  return m ? m[1] : split.fileName;
 }
