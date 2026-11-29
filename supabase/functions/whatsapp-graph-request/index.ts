@@ -193,14 +193,14 @@ serve(async (req) => {
     // with 131047). Utility / authentication templates likewise need no
     // marketing opt-in.
     //
-    // (3) KNOWN GAP — template category is not in the payload yet: the
-    // client (WhatsApp repo, services/whatsapp-api.js sendTemplate)
-    // receives `category` for billing but does NOT forward it to this
-    // function, so payload.category is absent today and the marketing
-    // check below cannot fire until that client follow-up lands. Until
-    // then, marketing templates pass this gate unchecked — do NOT treat
-    // this function as proof of marketing consent. The WhatsApp-repo
-    // follow-up must forward `category` in the sendTemplate payload.
+    // (3) Template category DOES arrive in the payload now: the client
+    // (WhatsApp repo, services/whatsapp-api.js sendTemplate →
+    // buildSendTemplatePayload) forwards `category`, so the marketing
+    // check below fires on payload.category === 'MARKETING'. A missing
+    // category (old caller) still skips the check — this gate cannot
+    // prove consent for a send that carries no category. (Corrected
+    // 2026-11-29: the earlier KNOWN GAP claiming the client does NOT
+    // forward category is stale — the WhatsApp-repo follow-up landed.)
     //
     // Fail-closed: if either RPC errors (e.g. migration
     // 20261129093000 not applied yet), the send is refused with 503
