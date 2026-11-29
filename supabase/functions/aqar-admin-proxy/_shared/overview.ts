@@ -666,6 +666,7 @@ export async function buildOverview(deps: OverviewDeps): Promise<Record<string, 
       const aPayments = paymentsByApartment.get(str(a.id)) ?? [];
       const lastPayment = aPayments[0]?.confirmed_at ?? aPayments[0]?.detected_at ?? null;
       return {
+        id: str(a.id),
         name: apartmentName(a),
         label: apartmentName(a),
         apartment: apartmentName(a),
@@ -684,6 +685,7 @@ export async function buildOverview(deps: OverviewDeps): Promise<Record<string, 
       const tPayments = paymentsByTenant.get(str(t.id)) ?? [];
       const lastPayment = tPayments[0]?.confirmed_at ?? tPayments[0]?.detected_at ?? null;
       return {
+        id: str(t.id),
         name: displayValue(t.full_name),
         tenant: displayValue(t.full_name),
         apartment: apt ? apartmentName(apt) : '—',

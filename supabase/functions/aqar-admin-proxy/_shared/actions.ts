@@ -6,8 +6,11 @@
 //   • لا `national_id` ولا هواتف مستأجرين كاملة ولا `payload` خام
 //     يصل المتصفح أبدًا — التقنيع خادميّ (آخر 4 أرقام)؛ وحمولة الطابور
 //     يُستخرج منها المستلم المقنَّع وحده.
-//   • `collection_rate` لا يُقرأ ولا يُكتب ولا يُعاد حسابه هنا إطلاقًا
-//     (قرار مفتوح لمحمود — البند 7)؛ أي فعل يرجع `collection_rate: null`.
+//   • `collection_rate` عمولة تحصيل مئوية من الإيجار (قرار البند 7،
+//     2026-11-29: إيجار 2000 × 10% = 200؛ والمستحق نفسه هو الإيجار).
+//     هي قيمة لكل شقة: `apartment_detail` يرجعها، و`apartment_set_rate`
+//     يكتبها بعد تحقق 0–100 وتدقيق؛ أما `kpis` فيرجعها `null` لأن
+//     الإجمالي المجمَّع غير معرَّف — لا يُحسب متوسط عمولات.
 //   • النقر على رابط دفع ليس إثبات دفع أبدًا — التأكيد الوحيد هو
 //     `payment_confirm` عبر trigger `on_payment_confirmed` الحيّ.
 //   • `send_test` يرسل فعلًا عبر `whatsapp-graph-request` بتوكن المنادي
@@ -29,9 +32,11 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { writeAudit, type AdminContext } from './guard.ts';
 import { nextDueIso } from './overview.ts';
 import {
+  aggregateAging,
   buildTemplateComponents,
   cairoMonthStartIso,
   cairoToday,
+  commissionAmount,
   currentMonthCairo,
   digitsOnly,
   displayValue,
@@ -43,6 +48,7 @@ import {
   maskPhone,
   maskRecipientFromPayload,
   normalizeEgyptPhone,
+  parseCollectionRate,
   parseMonth,
   parseOutboxStatusFilter,
   parsePageParams,
@@ -51,6 +57,7 @@ import {
   periodWindowStart,
   receiptDisplayName,
   resolveTemplateText,
+  safeRate,
   scrubErrorText,
   splitReceiptPath,
   FREE_TIER_LIMIT,
@@ -141,7 +148,7 @@ async function loadApartment(
 ): Promise<Row> {
   const { data, error } = await aqar
     .from('apartments')
-    .select('id, apartment_number, floor, monthly_rent, due_day, rent_status, address')
+    .select('id, apartment_number, floor, monthly_rent, due_day, rent_status, address, collection_rate')
     .eq('owner_id', ownerId)
     .eq('id', apartmentId)
     .maybeSingle();
@@ -196,17 +203,28 @@ async function kpis(deps: V2Deps): Promise<Record<string, unknown>> {
   const { aqar, ownerId, body } = deps;
   const period = parsePeriod(body.period);
   if (!period) {
-    throw new ProxyActionError('validation', 400, 'الفترة غير صالحة — القيم المسموحة: 7d أو 30d أو 90d');
+    throw new ProxyActionError('validation', 400, 'الفترة غير صالحة — القيم المسموحة: 7d أو 30d أو 90d أو 12m أو all');
   }
+  // البند 1: `all` ⇒ بلا نافذة زمنية (كل الفترات)؛ `12m` ⇒ 365 يومًا.
   const windowStart = periodWindowStart(period);
   const todayCairo = cairoToday();
 
+  let confirmedQuery = aqar.from('payment_records').select('amount').eq('owner_id', ownerId).eq('status', 'confirmed').limit(1000);
+  if (windowStart) confirmedQuery = confirmedQuery.gte('confirmed_at', windowStart);
   const [apartmentRows, tenantRows, confirmedRows, sent30, failed30] = await Promise.all([
     aqar.from('apartments').select('id, monthly_rent, rent_status, due_day').eq('owner_id', ownerId).limit(1000),
     aqar.from('tenants').select('id, apartment_id').eq('owner_id', ownerId).limit(1000),
-    aqar.from('payment_records').select('amount').eq('owner_id', ownerId).eq('status', 'confirmed').gte('confirmed_at', windowStart).limit(1000),
-    countWhere(aqar, 'automation_outbox', (q) => q.eq('owner_id', ownerId).eq('status', 'sent').gte('created_at', windowStart)),
-    countWhere(aqar, 'automation_outbox', (q) => q.eq('owner_id', ownerId).eq('status', 'failed').gte('created_at', windowStart)),
+    confirmedQuery,
+    countWhere(aqar, 'automation_outbox', (q) => {
+      let query = q.eq('owner_id', ownerId).eq('status', 'sent');
+      if (windowStart) query = query.gte('created_at', windowStart);
+      return query;
+    }),
+    countWhere(aqar, 'automation_outbox', (q) => {
+      let query = q.eq('owner_id', ownerId).eq('status', 'failed');
+      if (windowStart) query = query.gte('created_at', windowStart);
+      return query;
+    }),
   ]);
   if (apartmentRows.error || tenantRows.error || confirmedRows.error) {
     throw new ProxyActionError('kpis_read_failed', 500, 'تعذّرت قراءة مؤشرات اللوحة');
@@ -228,10 +246,43 @@ async function kpis(deps: V2Deps): Promise<Record<string, unknown>> {
     collected_amount: Math.round(collectedAmount * 100) / 100,
     due_amount: Math.round(dueAmount * 100) / 100,
     overdue_count: overdueCount,
-    // البند 7: يُرجَع null حتى يُحسم قرار معنى collection_rate.
+    // البند 7: إجمالي عمولة التحصيل غير معرَّف (عمولة لكل شقة على
+    // حدة في `apartment_detail`) — يبقى null ولا يُحسب متوسط.
     collection_rate: null,
+    // البند 7(د): معدل الإنجاز حقل منفصل — المحصَّل ÷ المستحق (نسبة
+    // مئوية بمنزلة عشرية واحدة؛ null عند المستحق صفر). لا يمسّ عمود
+    // العمولة إطلاقًا.
+    achievement_rate: safeRate(collectedAmount, dueAmount),
+    // أسماء الحقلين تاريخية من العقد (30d) — العدّادان يغطيان نافذة
+    // الفترة المطلوبة نفسها، كما كان الحال مع 7d/90d.
     sent_30d: sent30,
     failed_30d: failed30,
+  };
+}
+
+// ─── aging ───────────────────────────────────────────────────────────────
+// البند 5 (الجولة 2): حزم تقادم المستحق — عدد الشقق المتأخرة وإجمالي
+// إيجارها في كل حزمة، بأيام مضت منذ أحدث يوم استحقاق (بتقويم القاهرة).
+// تعريف «متأخر» هنا أوسع من `overdue_count` في kpis (ذاك يحسب يوم
+// استحقاق هذا الشهر فقط) — الأحدث هنا قد يكون الشهر الماضي. وحدّ
+// موثّق: مع يوم استحقاق شهري لا تتجاوز المسافة 30 يومًا، فحزمة
+// `over_30` تبقى صفرًا حتى تُضاف مرساة «متأخر منذ» (انظر pure.ts).
+
+async function aging(deps: V2Deps): Promise<Record<string, unknown>> {
+  const { aqar, ownerId } = deps;
+  const todayCairo = cairoToday();
+  const { data, error } = await aqar
+    .from('apartments')
+    .select('monthly_rent, rent_status, due_day')
+    .eq('owner_id', ownerId)
+    .limit(1000);
+  if (error) throw new ProxyActionError('aging_read_failed', 500, 'تعذّرت قراءة تقادم المستحق');
+  const result = aggregateAging(asRows(data), todayCairo);
+  return {
+    as_of: todayCairo.toISOString().slice(0, 10),
+    buckets: result.buckets,
+    total_overdue: result.total_overdue,
+    total_amount_due: result.total_amount_due,
   };
 }
 
@@ -265,6 +316,8 @@ async function apartmentDetail(deps: V2Deps): Promise<Record<string, unknown>> {
     monthly_rent: num(apartment.monthly_rent),
     rent_status: displayValue(apartment.rent_status),
     status: displayValue(apartment.rent_status),
+    // البند 7: عمولة التحصيل % لهذه الشقة (قرار محمود: العمود عمولة).
+    collection_rate: num(apartment.collection_rate),
     tenants_count: tenants.length,
     next_due_at: nextDueIso(apartment.due_day),
     last_payment_at: payments[0]?.confirmed_at ?? payments[0]?.detected_at
@@ -324,6 +377,47 @@ async function tenantDetail(deps: V2Deps): Promise<Record<string, unknown>> {
     contract_start_date: tenant.contract_start_date ? str(tenant.contract_start_date) : null,
     contract_end_date: tenant.contract_end_date ? str(tenant.contract_end_date) : null,
     payments: payments.map((p) => paymentRowOut(p, apartmentsById, tenantsById)),
+  };
+}
+
+// ─── apartment_set_rate (عمولة التحصيل لكل شقة — البند 7(ج)، الجولة 2) ───
+// يكتب `aqar.apartments.collection_rate` للشقة (مالكها فقط — يثبتها
+// `loadApartment` قبله) بعد تحقق 0–100 خالص؛ ويدقَّق في
+// `aqar_admin_audit_log` بالقيمة السابقة والجديدة. العمود حيّ
+// `numeric(5,2) NOT NULL` (القيد 0–100 في قاعدة البيانات أيضًا).
+
+async function apartmentSetRate(deps: V2Deps): Promise<Record<string, unknown>> {
+  const { aqar, ownerId, body } = deps;
+  const apartmentId = str(body.apartment_id).trim();
+  if (!apartmentId) throw new ProxyActionError('validation', 400, 'معرّف الشقة مفقود');
+  const apartment = await loadApartment(aqar, ownerId, apartmentId);
+  const check = parseCollectionRate(body.collection_rate ?? body.rate);
+  if (!check.ok) throw new ProxyActionError('validation', 400, check.error);
+  const previousRate = num(apartment.collection_rate);
+  const { data: updated, error } = await aqar
+    .from('apartments')
+    .update({ collection_rate: check.rate })
+    .eq('id', apartmentId)
+    .eq('owner_id', ownerId)
+    .select('id, monthly_rent, collection_rate')
+    .maybeSingle();
+  if (error) throw new ProxyActionError('apartment_rate_failed', 500, 'تعذّر حفظ عمولة التحصيل');
+  if (!updated) throw new ProxyActionError('apartment_not_found', 404, 'الشقة غير موجودة لهذا المالك');
+  const row = updated as Row;
+  const monthlyRent = num(row.monthly_rent);
+  await auditMutation(
+    deps,
+    'aqar.apartment.rate_updated',
+    { apartment_id: apartmentId, previous_rate: previousRate, collection_rate: check.rate },
+    'success',
+  );
+  return {
+    id: str(row.id),
+    apartment_id: apartmentId,
+    collection_rate: check.rate,
+    monthly_rent: monthlyRent,
+    // قيمة العمولة للعرض فقط: إيجار × نسبة ÷ 100 (2000 × 10% = 200).
+    commission_amount: commissionAmount(monthlyRent, check.rate),
   };
 }
 
@@ -660,7 +754,7 @@ async function reportMonthly(deps: V2Deps): Promise<Record<string, unknown>> {
     due_amount: Math.round(dueAmount * 100) / 100,
     collected_count: confirmed.length,
     due_count: apartments.length,
-    // collection_rate لا يُحسب هنا حتى يُحسم قرار البند 7.
+    // collection_rate عمولة لكل شقة — لا إجمالي هنا (انظر kpis).
     overdue: apartments
       .filter((a) => str(a.rent_status) !== 'paid')
       .map((a) => ({
@@ -720,16 +814,17 @@ async function alertsReport(deps: V2Deps): Promise<Record<string, unknown>> {
   const { aqar, ownerId, body } = deps;
   const period = parsePeriod(body.period);
   if (!period) {
-    throw new ProxyActionError('validation', 400, 'الفترة غير صالحة — القيم المسموحة: 7d أو 30d أو 90d');
+    throw new ProxyActionError('validation', 400, 'الفترة غير صالحة — القيم المسموحة: 7d أو 30d أو 90d أو 12m أو all');
   }
   const windowStart = periodWindowStart(period);
-  const { data, error } = await aqar
+  let logQuery = aqar
     .from('automation_logs')
     .select('event, status, error, created_at, request_payload')
     .eq('owner_id', ownerId)
-    .gte('created_at', windowStart)
     .order('created_at', { ascending: false })
     .limit(2000);
+  if (windowStart) logQuery = logQuery.gte('created_at', windowStart);
+  const { data, error } = await logQuery;
   if (error) throw new ProxyActionError('alerts_read_failed', 500, 'تعذّر قراءة تقرير التنبيهات');
   const logs = asRows(data);
   const byEvent = new Map<string, { sent: number; failed: number; skipped: number }>();
@@ -944,11 +1039,13 @@ async function sendTest(deps: V2Deps): Promise<Record<string, unknown>> {
   ) {
     throw new ProxyActionError('validation', 400, 'رقم المستلم التجريبي غير صالح');
   }
-  if (!recipient) recipient = normalizeEgyptPhone(settings.collection_phone);
+  // البند 14: لا مستلم افتراضي من الإعدادات — غياب test_recipient ⇒
+  // تخطٍّ صريح يسمّي المستلم المفقود، لا إرسال. (`collection_phone`
+  // يبقى متغيّر قالب فقط في resolveTemplateValues، لا مستلمًا.)
   if (!recipient) {
     return {
       sent: false,
-      skipped_reason: 'لا يوجد مستلم تجريبي ولا رقم تحصيل في الإعدادات',
+      skipped_reason: 'لا يوجد مستلم تجريبي — مرّر test_recipient في الطلب (لا مستلم افتراضي من الإعدادات بعد البند 14)',
     };
   }
 
@@ -1264,7 +1361,9 @@ async function receiptConfirm(deps: V2Deps): Promise<Record<string, unknown>> {
 
 export const V2_ACTIONS = new Set([
   'kpis',
+  'aging',
   'apartment_detail',
+  'apartment_set_rate',
   'tenant_detail',
   'payments',
   'outbox',
@@ -1284,8 +1383,12 @@ export async function runV2Action(action: string, deps: V2Deps): Promise<Record<
   switch (action) {
     case 'kpis':
       return kpis(deps);
+    case 'aging':
+      return aging(deps);
     case 'apartment_detail':
       return apartmentDetail(deps);
+    case 'apartment_set_rate':
+      return apartmentSetRate(deps);
     case 'tenant_detail':
       return tenantDetail(deps);
     case 'payments':

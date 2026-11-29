@@ -16,6 +16,8 @@
 //     `is_main_admin()` أو `is_support_user()` (دالتا SECURITY DEFINER
 //     تستخدمان auth.uid() للمنادي) — وهو نفس شريط aqar_set_enabled.
 //     لا يوجد مفهوم ADMIN_EMAIL على مدعوم، فلا سرّ إضافي يُضبط.
+//     استثناء (البند 30، الجولة 2): `provision` و`revoke` أدمن رئيسي
+//     فقط — `is_main_admin()` وحدها، والدعم لا يكفي لهما.
 //   • التدقيق يُكتب في `public.aqar_admin_audit_log` على مشروع مدعوم
 //     (لا `aqar.admin_audit_log` على عقار): الإجراءات المُدقَّقة هنا
 //     إجراءات إدارية على مدعوم، والـ RPCs نفسها (التزويد/الإبطال/
@@ -144,10 +146,15 @@ async function auditDenial(
  * وحده. ثم يُفحص الأدمن باستدعاء `is_main_admin()` / `is_support_user()`
  * بعميل المنادي نفسه (auth.uid() = المنادي) — فلا يملك المنادي انتحال
  * هوية أدمن بتمرير معرّف في الجسم: كل معرّف هدف يأتي بعد التفويض.
+ *
+ * البند 30 (الجولة 2): مع `mainAdminOnly: true` لا يكفي الدعم —
+ * التزويد/الإبطال أدمن رئيسي فقط (`is_main_admin()` وحدها)؛ بقية
+ * الأفعال تقبل الأدمن الرئيسي أو الدعم كما قبل.
  */
 export async function requireMad3oomAdmin(
   req: Request,
   action: string,
+  opts: { mainAdminOnly?: boolean } = {},
 ): Promise<AdminContext | Response> {
   const authorization = req.headers.get('Authorization');
   const ip = clientIp(req);
@@ -179,11 +186,20 @@ export async function requireMad3oomAdmin(
     userId = data.user.id;
 
     const { data: isMain, error: mainErr } = await anon.rpc('is_main_admin');
-    const { data: isSupport, error: supportErr } = await anon.rpc('is_support_user');
-    if (mainErr || supportErr) throw new Error('تعذّر فحص صلاحية الأدمن');
-    if (isMain !== true && isSupport !== true) {
+    if (mainErr) throw new Error('تعذّر فحص صلاحية الأدمن');
+    if (isMain === true) {
+      // أدمن رئيسي — يمرّ لكل الأفعال.
+    } else if (opts.mainAdminOnly) {
+      // البند 30: التزويد/الإبطال أدمن رئيسي فقط — الدعم لا يكفي.
       await auditDenial('not_admin', email, userId, action);
       return json({ ok: false, error: 'forbidden' }, 403);
+    } else {
+      const { data: isSupport, error: supportErr } = await anon.rpc('is_support_user');
+      if (supportErr) throw new Error('تعذّر فحص صلاحية الأدمن');
+      if (isSupport !== true) {
+        await auditDenial('not_admin', email, userId, action);
+        return json({ ok: false, error: 'forbidden' }, 403);
+      }
     }
   } catch (err) {
     console.error(

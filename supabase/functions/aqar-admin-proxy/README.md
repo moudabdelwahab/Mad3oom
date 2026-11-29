@@ -12,8 +12,8 @@
 | الإجراء | المعاملات | الردّ (`data`) |
 |---|---|---|
 | `overview` | — | شكل admin-api (`system_status`/`services`/`rates`/`tables`…) + `customers[]` (الشقق/المستأجرون/المدفوعات/الصحّة لكل مالك) + `consumption` (30 يومًا لكل قناة) + `billing` (وضع الفوترة + وسيلة دفع Meta لكل قناة) + `health` (مؤشر صحة الـ dispatch: `status` الصريحة (operational/degraded/down/unknown) + عمق الطابور + آخر إرسال ناجح + آخر خطأ مختصر ومنظَّف + مرسل/متخطّى/فاشل آخر 30 يومًا + `due_apartments` + `all_paid` + `next_due_date` — المتعذّر ⇒ `null` مع سبب صريح في `health.notes`) |
-| `provision` | `platform_user_id`, `phone_number_id` | `{result: provisioned\|already_active\|not_owned\|store_failed\|error, key_last4, client_id, phone_number_id}` — مفتاح التزويد الكامل لا يُرجَع أبدًا |
-| `revoke` | `platform_user_id`, `phone_number_id` | `{revoked_keys, phone_number_id}` |
+| `provision` | `platform_user_id`, `phone_number_id` | `{result: provisioned\|already_active\|not_owned\|store_failed\|error, key_last4, client_id, phone_number_id}` — مفتاح التزويد الكامل لا يُرجَع أبدًا — **أدمن رئيسي فقط** (البند 30، الجولة 2: `is_main_admin()` وحدها، والدعم لا يكفي) |
+| `revoke` | `platform_user_id`, `phone_number_id` | `{revoked_keys, phone_number_id}` — **أدمن رئيسي فقط** (البند 30، الجولة 2) |
 | `settings_get` | `platform_user_id` | `{settings, channels}` — الإعدادات مقتصرة على الحقول التي تقرؤها الصفحة |
 | `settings_update` | `platform_user_id`, `patch` | `{settings}` — تحقق خادميّ قبل الحفظ، وتدقيق في `aqar_admin_audit_log` |
 
@@ -23,13 +23,14 @@
 
 ## أفعال v2 (عقد `docs/aqar-proxy-contract-v2.md` في ريبو الواتساب)
 
-كلها خلف حارس v1 نفسه (أدمن مدعوم فقط)؛ لا نموذج صلاحيات جديد
-(البند 30: من يزوّد/يبطل Live — سؤال مفتوح لمحمود، لا يقرره البروكسي).
+كلها خلف حارس v1 نفسه (أدمن مدعوم فقط)؛ الاستثناء الوحيد (البند 30،
+الجولة 2): `provision` و`revoke` أدمن رئيسي فقط.
 
 | الإجراء | المعاملات | الردّ (`data`) |
 |---|---|---|
-| `kpis` | `platform_user_id`, `period` (7d/30d/90d — افتراضي 30d) | `{total_apartments, occupied_apartments, total_tenants, collected_amount, due_amount, overdue_count, collection_rate: null, sent_30d, failed_30d}` — `due_amount` = إيجار الشقق غير المدفوعة؛ `overdue_count` = غير مدفوعة وتجاوزت يوم استحقاق هذا الشهر (بتقويم القاهرة) |
-| `apartment_detail` | `platform_user_id`, `apartment_id` | الشقة + `tenants[]` (مقنّعة) + `payments[]` (آخر 10) |
+| `kpis` | `platform_user_id`, `period` (7d/30d/90d/12m/all — افتراضي 30d) | `{total_apartments, occupied_apartments, total_tenants, collected_amount, due_amount, overdue_count, collection_rate: null, achievement_rate, sent_30d, failed_30d}` — `due_amount` = إيجار الشقق غير المدفوعة؛ `overdue_count` = غير مدفوعة وتجاوزت يوم استحقاق هذا الشهر (بتقويم القاهرة)؛ `achievement_rate` = المحصَّل ÷ المستحق (نسبة مئوية بمنزلة عشرية واحدة؛ `null` عند المستحق صفر — البند 7(د))؛ `collection_rate` يبقى `null` لأن العمولة قيمة لكل شقة (في `apartment_detail`) لا إجماليًا مجمَّعًا؛ `sent_30d`/`failed_30d` يغطيان نافذة الفترة المطلوبة (الاسمان تاريخيان من العقد)؛ `12m` = 365 يومًا و`all` = كل الفترات بلا نافذة |
+| `apartment_detail` | `platform_user_id`, `apartment_id` | الشقة + `collection_rate` (عمولة التحصيل % لهذه الشقة — البند 7) + `tenants[]` (مقنّعة) + `payments[]` (آخر 10) — **لا حالة ربط واتساب في `tenants[]` بعد**: الفعل لا يقرأ ربطًا (لا جدول `tenant_whatsapp_links` حيًا في مشروع عقار) فالصفحة تعرض «—» حتى متابعة منفصلة |
+| `apartment_set_rate` | `platform_user_id`, `apartment_id`, `collection_rate` (0–100، رقم أو نصّ رقمي) | `{id, apartment_id, collection_rate, monthly_rent, commission_amount}` — يكتب عمولة التحصيل % للشقة (مالكها فقط) في `aqar.apartments.collection_rate` (`numeric(5,2)`، قيد 0–100)؛ `commission_amount` = الإيجار × النسبة ÷ 100 للعرض فقط؛ التغيير يُدقَّق (`aqar.apartment.rate_updated` بالقيمة السابقة والجديدة) — البند 7(ج)، الجولة 2 |
 | `tenant_detail` | `platform_user_id`, `tenant_id` | المستأجر + الشقة + `payments[]` (آخر 10) — بلا هاتف كامل ولا `national_id` |
 | `payments` | `platform_user_id`, `page`, `per_page` (≤100)، `status` (اختياري) | `{rows, total, page, per_page}` |
 | `outbox` | `platform_user_id`, `page`, `per_page`، `status` (اختياري: `pending` اسم مستعار لـ `queued`+`processing`) | `{rows, total, page, per_page, totals: {pending, sent, failed, skipped}}` — الصفوف بحالتها الحقيقية؛ المستلم مقنَّع من الحمولة خادميًا فقط |
@@ -39,8 +40,9 @@
 | `payment_reject` | `platform_user_id`, `payment_id`، `note` (اختياري) | `{id, status: 'rejected', rent_status}` — لا يغيّر `rent_status` |
 | `report_monthly` | `platform_user_id`, `month` (YYYY-MM) | `{month, collected_amount, due_amount, collected_count, due_count, overdue[]}` — المحصَّل من المدفوعات المؤكدة بفترة الشهر؛ المستحق = إيجار كل الشقق |
 | `tenant_statement` | `platform_user_id`, `tenant_id`، `month` (اختياري — الحالي بتقويم القاهرة) | `{tenant, apartment, month, opening_due, payments[], closing_due}` |
-| `alerts_report` | `platform_user_id`, `period` (7d/30d/90d) | `{by_event[], by_channel[], last_error}` — القناة من `request_payload.channel` لصفوف sent/failed (كما في الاستهلاك) |
-| `send_test` | `platform_user_id`, `template_key`، `test_recipient` (اختياري) | `{sent, message_id, channel, template_key, recipient_masked, resolved_text, free_tier_used, free_tier_limit}` أو `{sent: false, skipped_reason}` — يرسل فقط لرقمٍ محادثتُه مفتوحة (24 ساعة) وضمن الـ 1,000 رسالة خدمة المجانية الشهرية للرقم |
+| `alerts_report` | `platform_user_id`, `period` (7d/30d/90d/12m/all — افتراضي 30d، نفس تحقق `kpis`) | `{by_event[], by_channel[], last_error}` — القناة من `request_payload.channel` لصفوف sent/failed (كما في الاستهلاك) |
+| `aging` | `platform_user_id` | `{as_of, buckets: {'1_7': {count, amount_due}, '8_30': {…}, 'over_30': {…}}, total_overdue, total_amount_due}` — حزم تقادم الشقق غير المدفوعة بأيام مضت منذ أحدث يوم استحقاق (بتقويم القاهرة — البند 5): يوم الاستحقاق هذا الشهر إن مضى وإلا الشهر الماضي (31 يُثبَّت على أيام الشهر)؛ `amount_due` = إيجار الشقق المتأخرة في الحزمة. تعريف «متأخر» هنا أوسع من `overdue_count` في `kpis` (ذاك هذا الشهر فقط). **حدّ موثّق:** مع يوم استحقاق شهري لا تتجاوز المسافة من أحدث يوم استحقاق 30 يومًا أبدًا، فحزمة `over_30` تبقى صفرًا حتى تُضاف مرساة «متأخر منذ» (أول شهر غير مدفوع من سجل المدفوعات) — الحزمة في العقد لذلك الغرض |
+| `send_test` | `platform_user_id`, `template_key`، `test_recipient` (اختياري) | `{sent, message_id, channel, template_key, recipient_masked, resolved_text, free_tier_used, free_tier_limit}` أو `{sent: false, skipped_reason}` — يرسل فقط لرقمٍ محادثتُه مفتوحة (24 ساعة) وضمن الـ 1,000 رسالة خدمة المجانية الشهرية للرقم؛ **لا مستلم افتراضي** (البند 14): غياب `test_recipient` ⇒ `skipped` صريح يسمّي المستلم المفقود، لا إرسال |
 | `receipt_upload` | `platform_user_id`, `payment_id`، `file_name`، `content_type` (اختياري) | `{payment_id, upload_url, token, path, bucket, file_name, content_type, expires_in}` — يرفع المتصفح الملف مباشرة إلى `upload_url` (PUT) أو عبر `uploadToSignedUrl(path, token, file)`؛ `expires_in` هو `null` (الصلاحية افتراضية من التخزين) |
 | `receipt_confirm` | `platform_user_id`, `payment_id`، `path` | `{payment_id, attachment_id, path, file_name, mime_type, size_bytes, stored: true}` — يتحقق أن الكائن رُفع فعلًا (موجود، ≤10MB، نوع مسموح) ثم يربطه بالدفعة؛ تأكيد ثانٍ يرجع الصف الموجود (`already_linked: true`) |
 
@@ -55,8 +57,12 @@
   (غير ذلك ⇒ `skipped` صريح لا إرسال من رقم آخر)؛ و`send_mode =
   disabled` ⇒ `skipped` صريح؛ و`resolved_text` محاولة best-effort
   (نص القالب غير مخزَّن في `integration_templates` — يُقرأ من Meta
-  عبر `getTemplates`، و`null` عند التعذّر). المستلم الافتراضي
-  `collection_phone` (اختيار مؤقت بانتظار تأكيد محمود).
+  عبر `getTemplates`، و`null` عند التعذّر). **لا مستلم افتراضي
+  (البند 14، الجولة 2):** غياب `test_recipient` ⇒ `skipped` صريح
+  يسمّي المستلم المفقود («لا يوجد مستلم تجريبي — مرّر test_recipient
+  في الطلب»)، ولا يُستخدم `collection_phone` مستلمًا أبدًا؛
+  `collection_phone` يبقى متغيّر قالب فقط (يُحلّ في نص القالب إن
+  وُجد في الإعدادات).
 - `send_test` — حارسا محمود (2026-11-29): لا إرسال إلا (أ) لرقمٍ له
   محادثة مفتوحة مع الرقم المرسِل — آخر تفاعل وارد خلال 24 ساعة
   من `bot_user_states` (مرآة `checkConversationWindow` في ريبو
@@ -95,6 +101,9 @@
    `is_support_user()` عبر عميل المنادي نفسه (نفس شريط
    `aqar_set_enabled`)، لا ببريد أدمن واحد ولا بسرّ إضافي.
    الاستثناء الوحيد الموثّق: إدراج صفّ تدقيق عند الرفض.
+   **واستثناء الصلاحية (البند 30، الجولة 2):** `provision` و`revoke`
+   أدمن رئيسي فقط — `is_main_admin()` وحدها؛ الدعم يُرفَض عليهما
+   بـ403 ويُدقَّق كأي رفض.
 2. الرفض 403 مقتضب (`{ok:false, error:'forbidden'}`) بلا تفاصيل.
 3. كل رفض يُدقَّق في `public.aqar_admin_audit_log` على مدعوم
    (لا `aqar.admin_audit_log` على عقار — لأن الإجراءات المُدقَّقة
@@ -138,15 +147,13 @@
 
 ## التحقق (قبل التسليم)
 
-- `deno check` نظيف (عبر نسخة في `/tmp` مع `deno.json` مؤقت
-  `nodeModulesDir: auto` — لأن `deno check` داخل الريبو يفشل
-  على كل الدوال التي تستورد أنواع Edge Runtime، ومنها `aqar-auth`
-  نفسه؛ قيد أدوات سابق، لا خطأ في هذه الدالة).
-- `deno test`: 26/26 على الدوال الخالصة (16 من v1 + 10 جديدة لأفعال v2).
+- `deno check index.ts` نظيف مباشرة في مجلد الدالة (لا تستورد أنواع
+  Edge Runtime، فلا حاجة لنسخة `/tmp` هنا).
+- `deno test`: 42/42 على الدوال الخالصة (40 أساس + 2 جديدة للجولة 2:
+  `parseCollectionRate` و`commissionAmount`).
 - لا سرّ في الـ diff ولا في الحزمة (أسماء متغيرات البيئة فقط).
-- اختبارات Node الثابتة على الشجرة: 58/59 — الفشل الوحيد هو
-  اختبار عدّاد الترحيلات BY DESIGN (4 ترحيلات غير مسجلة)،
-  مطابق للأساس.
+- اختبارات Node الثابتة على الشجرة: 59/59 على الفرع، مطابقة للأساس
+  59/59 (لا فشل؛ عدّاد الترحيلات يمرّ على هذا الأساس).
 
 ## ما يبقى بعد النشر (اختبار حي في متصفح محمود)
 

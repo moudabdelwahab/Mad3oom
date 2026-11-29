@@ -18,16 +18,20 @@
 //   • `overview`        — شكل admin-api + `customers[]` + `consumption`
 //                         + `billing` (الأقسام الأربعة والاستهلاك والفوترة).
 //   • `provision`       — تزويد اعتماد Live لقناة (عبر RPC خدمة فقط).
+//                         أدمن رئيسي فقط (البند 30، الجولة 2).
 //   • `revoke`          — إبطال اعتماد Live لقناة (عبر RPC خدمة فقط).
+//                         أدمن رئيسي فقط (البند 30، الجولة 2).
 //   • `settings_get`    — إعدادات عقار لعميل + قنواته.
 //   • `settings_update` — حفظ إعدادات عقار لعميل (تحقق خادميّ).
 //   • أفعال v2 (عقد docs/aqar-proxy-contract-v2.md — كلها خلف الحارس
-//     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`apartment_detail`
-//     و`tenant_detail` و`payments` و`outbox` (+ `outbox_retry` /
-//     `outbox_skip`) و`payment_confirm` / `payment_reject` و
-//     `report_monthly` و`tenant_statement` و`alerts_report` و
-//     `send_test` (يرسل فعلًا عبر whatsapp-graph-request بتوكن المنادي).
-//     `receipt_upload` / `receipt_confirm` (بُني بقرار محمود: النقل signed URL).
+//     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`aging` (البند 5، الجولة 2)
+//     و`apartment_detail` و`apartment_set_rate` (عمولة التحصيل % لكل
+//     شقة — البند 7(ج)، الجولة 2) و`tenant_detail` و`payments` و`outbox`
+//     (+ `outbox_retry` / `outbox_skip`) و`payment_confirm` /
+//     `payment_reject` و`report_monthly` و`tenant_statement` و
+//     `alerts_report` و`send_test` (يرسل فعلًا عبر whatsapp-graph-request
+//     بتوكن المنادي). `receipt_upload` / `receipt_confirm` (بُني بقرار
+//     محمود: النقل signed URL).
 // التفعيل/التعطيل وتبديل القالب لا يمران من هنا: الصفحة تنادي
 // `aqar_set_enabled` و`integration_template_upsert` مباشرةً من
 // المتصفح، وهما يفحصان الأدمن بنفسهما.
@@ -119,7 +123,11 @@ Deno.serve(async (req: Request) => {
   }
 
   // البوابة أولًا — قبل قراءة أي معرّف بمعنى، وقبل أي عميل خدمة.
-  const ctx = await requireMad3oomAdmin(req, action);
+  // البند 30 (الجولة 2): التزويد/الإبطال أدمن رئيسي فقط؛ بقية الأفعال
+  // تقبل الدعم أيضًا كما قبل.
+  const ctx = await requireMad3oomAdmin(req, action, {
+    mainAdminOnly: action === 'provision' || action === 'revoke',
+  });
   if (ctx instanceof Response) return ctx;
 
   try {

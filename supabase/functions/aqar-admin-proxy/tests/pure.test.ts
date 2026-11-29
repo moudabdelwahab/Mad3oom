@@ -5,11 +5,15 @@
 // ============================================================
 import { assertEquals, assertThrows } from 'jsr:@std/assert@1';
 import {
+  aggregateAging,
+  agingBucket,
   buildButtonPayload,
   buildTemplateComponents,
   cairoMonthStartIso,
   cairoToday,
+  commissionAmount,
   currentMonthCairo,
+  daysPastDueDay,
   digitsOnly,
   dispatchHealthStatus,
   failureRateStatus,
@@ -25,11 +29,13 @@ import {
   metaPaymentMethodFromBillingCheck,
   normalizeEgyptPhone,
   normalizeMetaPaymentMethod,
+  parseCollectionRate,
   parseMonth,
   parseOutboxStatusFilter,
   parsePageParams,
   parsePaymentStatusFilter,
   parsePeriod,
+  periodWindowStart,
   receiptDisplayName,
   receiptExtension,
   resolveBillingMode,
@@ -211,12 +217,21 @@ Deno.test('cairoToday: تقويم القاهرة لا UTC', () => {
 
 // ─── أفعال v2 ────────────────────────────────────────────────────────────
 
-Deno.test('parsePeriod: الغائب ⇒ 30d، والمخالف ⇒ null', () => {
+Deno.test('parsePeriod: الغائب ⇒ 30d، والمخالف ⇒ null (و12m/all صالحتان — البند 1)', () => {
   assertEquals(parsePeriod(undefined), '30d');
   assertEquals(parsePeriod('7d'), '7d');
   assertEquals(parsePeriod('90d'), '90d');
-  assertEquals(parsePeriod('12m'), null);
+  assertEquals(parsePeriod('12m'), '12m');
+  assertEquals(parsePeriod('all'), 'all');
   assertEquals(parsePeriod('bogus'), null);
+});
+
+Deno.test('periodWindowStart: 12m ⇒ 365 يومًا، وall ⇒ null (بلا نافذة)', () => {
+  const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+  assertEquals(periodWindowStart('7d', now), '2026-11-22T12:00:00.000Z');
+  assertEquals(periodWindowStart('30d', now), '2026-10-30T12:00:00.000Z');
+  assertEquals(periodWindowStart('12m', now), '2025-11-29T12:00:00.000Z');
+  assertEquals(periodWindowStart('all', now), null);
 });
 
 Deno.test('parsePageParams: حدود الترقيم', () => {
@@ -403,4 +418,101 @@ Deno.test('ثوابت الإيصالات: الباكت والنوع والحد',
   assertEquals(RECEIPT_BUCKET, 'aqar-attachments');
   assertEquals(RECEIPT_KIND, 'receipt');
   assertEquals(RECEIPT_MAX_BYTES, 10 * 1024 * 1024);
+});
+
+// ─── تقادم المستحق (aging — البند 5، الجولة 2) ────────────────────────
+
+Deno.test('daysPastDueDay: أيام منذ أحدث يوم استحقاق (هذا الشهر أو الماضي)', () => {
+  const today = new Date(Date.UTC(2026, 10, 29)); // 29 نوفمبر
+  assertEquals(daysPastDueDay(1, today), 28);
+  assertEquals(daysPastDueDay(29, today), 0); // يوم الاستحقاق نفسه ليس متأخرًا
+  assertEquals(daysPastDueDay(30, today), 30); // الأحدث 30 أكتوبر
+  assertEquals(daysPastDueDay(15, today), 14); // الأحدث 15 نوفمبر (مضى هذا الشهر)
+  assertEquals(daysPastDueDay(31, today), 29); // الأحدث 31 أكتوبر (30 نوفمبر لم يمضِ)
+  assertEquals(daysPastDueDay('bogus', today), null);
+  assertEquals(daysPastDueDay(0, today), null);
+  assertEquals(daysPastDueDay(32, today), null);
+  // أكثر من 30 يومًا من أحدث يوم استحقاق مستحيلة رياضيًا مع يوم شهري
+  // (الحد 30 — انظر تعليق daysPastDueDay)؛ حزمة over_30 تُختبَر عبر
+  // agingBucket مباشرةً أدناه لا عبر التاريخ.
+  assertEquals(daysPastDueDay(1, new Date(Date.UTC(2026, 10, 5))), 4); // الأحدث 1 نوفمبر
+  assertEquals(daysPastDueDay(15, new Date(Date.UTC(2026, 10, 5))), 21); // الأحدث 15 أكتوبر
+  assertEquals(daysPastDueDay('bogus', today), null);
+  assertEquals(daysPastDueDay(0, today), null);
+  assertEquals(daysPastDueDay(32, today), null);
+  // تثبيت 31 على أيام فبراير (2026 ليست كبيسة — 28 يومًا)
+  assertEquals(daysPastDueDay(31, new Date(Date.UTC(2026, 1, 28))), 0);
+  assertEquals(daysPastDueDay(31, new Date(Date.UTC(2026, 2, 5))), 5);
+  // عبور السنة: 5 يناير 2027 ويوم 20 ⇒ الأحدث 20 ديسمبر 2026
+  assertEquals(daysPastDueDay(20, new Date(Date.UTC(2027, 0, 5))), 16);
+});
+
+Deno.test('agingBucket: حدود الحزم 1–7 / 8–30 / أكثر من 30', () => {
+  assertEquals(agingBucket(0), null);
+  assertEquals(agingBucket(-3), null);
+  assertEquals(agingBucket(1), '1_7');
+  assertEquals(agingBucket(7), '1_7');
+  assertEquals(agingBucket(8), '8_30');
+  assertEquals(agingBucket(30), '8_30');
+  assertEquals(agingBucket(31), 'over_30');
+  assertEquals(agingBucket(90), 'over_30');
+});
+
+Deno.test('aggregateAging: يجمّع العدد والمبلغ لكل حزمة ويستبعد المدفوعة وغير المتأخرة', () => {
+  const today = new Date(Date.UTC(2026, 10, 5)); // 5 نوفمبر
+  const result = aggregateAging([
+    { due_day: 1, monthly_rent: 7000, rent_status: 'unpaid' }, // 4 أيام ⇒ 1_7
+    { due_day: 25, monthly_rent: 3000, rent_status: 'due' }, // 11 يومًا ⇒ 8_30
+    { due_day: 3, monthly_rent: 5000, rent_status: 'unpaid' }, // يومان ⇒ 1_7
+    { due_day: 1, monthly_rent: 4000, rent_status: 'paid' }, // مستبعدة — مدفوعة
+    { due_day: 5, monthly_rent: 9000, rent_status: 'unpaid' }, // 0 أيام — مستبعدة
+    { due_day: 'x', monthly_rent: 1000, rent_status: 'unpaid' }, // بلا يوم صالح — مستبعدة
+    { due_day: 10, monthly_rent: null, rent_status: 'unpaid' }, // 26 يومًا ⇒ 8_30 بمبلغ 0
+  ], today);
+  assertEquals(result.buckets, {
+    '1_7': { count: 2, amount_due: 12000 },
+    '8_30': { count: 2, amount_due: 3000 },
+    // over_30 صفر هنا بالضرورة: المسافة من أحدث يوم استحقاق شهري لا
+    // تتجاوز 30 يومًا (انظر تعليق daysPastDueDay) — الحزمة موجودة في
+    // العقد لمرساة «متأخر منذ» مستقبلية.
+    'over_30': { count: 0, amount_due: 0 },
+  });
+  assertEquals(result.total_overdue, 4);
+  assertEquals(result.total_amount_due, 15000);
+  assertEquals(aggregateAging([], today), {
+    buckets: {
+      '1_7': { count: 0, amount_due: 0 },
+      '8_30': { count: 0, amount_due: 0 },
+      'over_30': { count: 0, amount_due: 0 },
+    },
+    total_overdue: 0,
+    total_amount_due: 0,
+  });
+});
+
+// ─── عمولة التحصيل لكل شقة (البند 7(ج)، الجولة 2) ─────────────────────
+
+Deno.test('parseCollectionRate: 0–100 رقمًا أو نصًا، وتقريب لمنزلتين', () => {
+  assertEquals(parseCollectionRate(10), { ok: true, rate: 10 });
+  assertEquals(parseCollectionRate(0), { ok: true, rate: 0 });
+  assertEquals(parseCollectionRate(100), { ok: true, rate: 100 });
+  assertEquals(parseCollectionRate('10'), { ok: true, rate: 10 });
+  assertEquals(parseCollectionRate(' 12.5 '), { ok: true, rate: 12.5 });
+  assertEquals(parseCollectionRate(10.555), { ok: true, rate: 10.56 });
+  assertEquals(parseCollectionRate(-1).ok, false);
+  assertEquals(parseCollectionRate(100.01).ok, false);
+  assertEquals(parseCollectionRate('x').ok, false);
+  assertEquals(parseCollectionRate('').ok, false);
+  assertEquals(parseCollectionRate(null).ok, false);
+  assertEquals(parseCollectionRate(undefined).ok, false);
+  assertEquals(parseCollectionRate(NaN).ok, false);
+});
+
+Deno.test('commissionAmount: إيجار × نسبة ÷ 100 — 2000 × 10% = 200', () => {
+  assertEquals(commissionAmount(2000, 10), 200);
+  assertEquals(commissionAmount(5000, 12.5), 625);
+  assertEquals(commissionAmount(3333, 10), 333.3);
+  assertEquals(commissionAmount(null, 10), null);
+  assertEquals(commissionAmount(2000, null), null);
+  assertEquals(commissionAmount('2000', 10), null);
 });

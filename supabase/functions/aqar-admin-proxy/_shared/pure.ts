@@ -340,11 +340,16 @@ export function buildButtonPayload(kind: unknown, refId: unknown): string {
 // دوال خالصة لأفعال `kpis` و`payments` و`outbox` و`report_monthly` و
 // `tenant_statement` و`alerts_report` و`send_test` — بلا شبكة ولا Deno.
 
-/** فترات التقارير المسموحة — العقد لا يقبل `12m`/`all` بعد (قرار مفتوح). */
-export const REPORT_PERIODS = ['7d', '30d', '90d'] as const;
+/** فترات التقارير المسموحة — البند 1 (الجولة 2): `12m` و`all` مقبولتان إلى جانب 7d/30d/90d. */
+export const REPORT_PERIODS = ['7d', '30d', '90d', '12m', 'all'] as const;
 export type ReportPeriod = (typeof REPORT_PERIODS)[number];
 
-const PERIOD_DAYS: Record<ReportPeriod, number> = { '7d': 7, '30d': 30, '90d': 90 };
+const PERIOD_DAYS: Record<Exclude<ReportPeriod, 'all'>, number> = {
+  '7d': 7,
+  '30d': 30,
+  '90d': 90,
+  '12m': 365,
+};
 
 /** يحلّل `period` — صالح ⇒ القيمة، غائب ⇒ الافتراضي، مخالف ⇒ null. */
 export function parsePeriod(value: unknown, fallback: ReportPeriod = '30d'): ReportPeriod | null {
@@ -355,8 +360,12 @@ export function parsePeriod(value: unknown, fallback: ReportPeriod = '30d'): Rep
   return null;
 }
 
-/** بداية نافذة فترة كـ ISO (للمقارنة مع `created_at`/`confirmed_at`). */
-export function periodWindowStart(period: ReportPeriod, nowMs: number = Date.now()): string {
+/**
+ * بداية نافذة فترة كـ ISO (للمقارنة مع `created_at`/`confirmed_at`) —
+ * و`all` ⇒ null (بلا نافذة: كل الفترات).
+ */
+export function periodWindowStart(period: ReportPeriod, nowMs: number = Date.now()): string | null {
+  if (period === 'all') return null;
   return new Date(nowMs - PERIOD_DAYS[period] * 24 * 60 * 60 * 1000).toISOString();
 }
 
@@ -399,6 +408,39 @@ export function isWindowOpen(lastInteraction: unknown, now: Date = new Date()): 
   const t = new Date(lastInteraction).getTime();
   if (!Number.isFinite(t)) return false;
   return now.getTime() - t < 24 * 60 * 60 * 1000;
+}
+
+/**
+ * يحلّل نسبة عمولة تحصيل (البند 7 — القرار: `collection_rate` عمولة
+ * مئوية من الإيجار، لا نسبة تحصيل): رقم أو نصّ رقمي 0–100، يُقرَّب
+ * لمنزلتين عشريتين (عمود `aqar.apartments.collection_rate`
+ * `numeric(5,2)`) — غير ذلك ⇒ `{ok:false}` برسالة عربية.
+ */
+export function parseCollectionRate(
+  value: unknown,
+): { ok: true; rate: number } | { ok: false; error: string } {
+  const n = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== ''
+    ? Number(value.trim())
+    : NaN;
+  if (!Number.isFinite(n)) {
+    return { ok: false, error: 'عمولة التحصيل غير صالحة — أدخل رقمًا بين 0 و100' };
+  }
+  if (n < 0 || n > 100) {
+    return { ok: false, error: 'عمولة التحصيل بين 0 و100 — أدخل نسبة مئوية ضمن الحد' };
+  }
+  return { ok: true, rate: Math.round(n * 100) / 100 };
+}
+
+/**
+ * قيمة عمولة التحصيل لشقة: الإيجار الشهري × النسبة ÷ 100، بمنزلتين
+ * عشريتين (إيجار 2000 × 10% = 200 — القرار #7). غائب ⇒ null.
+ */
+export function commissionAmount(monthlyRent: unknown, rate: unknown): number | null {
+  if (typeof monthlyRent !== 'number' || !Number.isFinite(monthlyRent)) return null;
+  if (typeof rate !== 'number' || !Number.isFinite(rate)) return null;
+  return Math.round(monthlyRent * rate) / 100;
 }
 
 /** حد الشريحة المجانية من Meta: أول 1,000 رسالة خدمة شهريًا لكل رقم أعمال. */
@@ -448,6 +490,92 @@ export function isOverdue(dueDay: unknown, todayCairo: Date): boolean {
   const daysIn = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   const due = new Date(Date.UTC(y, m, Math.min(d, daysIn)));
   return todayCairo.getTime() > due.getTime();
+}
+
+// ─── تقادم المستحق (aging — البند 5، الجولة 2) ────────────────────────
+
+/** حزم تقادم المستحق: 1–7 أيام / 8–30 يومًا / أكثر من 30 يومًا. */
+export type AgingBucket = '1_7' | '8_30' | 'over_30';
+export const AGING_BUCKETS = ['1_7', '8_30', 'over_30'] as const;
+
+/**
+ * أيام مضت منذ أحدث يوم استحقاق للشقة (بتقويم القاهرة): يوم الاستحقاق
+ * هذا الشهر إن مضى، وإلا يوم الاستحقاق نفسه في الشهر الماضي (مثبَّتًا
+ * على أيام ذلك الشهر — فـ 31 في فبراير ⇒ 28). يوم الاستحقاق نفسه ⇒ 0
+ * (ليس متأخرًا بعد)؛ يوم غير صالح ⇒ null. يختلف عن `isOverdue` (ذاك
+ * هذا الشهر فقط) — وهنا الأحدث قد يكون الشهر الماضي.
+ *
+ * حدّ رياضي موثّق: مع يوم استحقاق شهري (1–31) لا تتجاوز المسافة من
+ * أحدث يوم استحقاق 30 يومًا أبدًا، فحزمة `over_30` في `aggregateAging`
+ * تبقى صفرًا — لا لأن التأخر لا يتجاوز شهرًا، بل لأن الصف لا يحمل
+ * مرساة «متأخر منذ» (أول شهر غير مدفوع). إن أراد محمود أن تمتلئ
+ * الحزمة، المرساة تُشتق من سجل المدفوعات (آخر دفعة مؤكدة `period`)،
+ * لا من `due_day` وحده.
+ */
+export function daysPastDueDay(dueDay: unknown, todayCairo: Date): number | null {
+  const d = typeof dueDay === 'number' ? dueDay : Number(dueDay);
+  if (!Number.isFinite(d) || d < 1 || d > 31) return null;
+  const y = todayCairo.getUTCFullYear();
+  const m = todayCairo.getUTCMonth();
+  const todayMs = Date.UTC(y, m, todayCairo.getUTCDate());
+  const daysInThis = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const thisDue = Date.UTC(y, m, Math.min(d, daysInThis));
+  if (todayMs >= thisDue) return Math.floor((todayMs - thisDue) / 86400000);
+  const prevY = m === 0 ? y - 1 : y;
+  const prevM = m === 0 ? 11 : m - 1;
+  const daysInPrev = new Date(Date.UTC(prevY, prevM + 1, 0)).getUTCDate();
+  const prevDue = Date.UTC(prevY, prevM, Math.min(d, daysInPrev));
+  return Math.floor((todayMs - prevDue) / 86400000);
+}
+
+/** حزمة التقادم لعدد أيام تأخر: 1–7 / 8–30 / أكثر من 30؛ غير متأخر ⇒ null. */
+export function agingBucket(daysOverdue: number): AgingBucket | null {
+  if (!Number.isFinite(daysOverdue) || daysOverdue < 1) return null;
+  if (daysOverdue <= 7) return '1_7';
+  if (daysOverdue <= 30) return '8_30';
+  return 'over_30';
+}
+
+export interface AgingInput {
+  due_day?: unknown;
+  monthly_rent?: unknown;
+  rent_status?: unknown;
+}
+
+/**
+ * يجمّع تقادم الشقق غير المدفوعة: كل حزمة `{count, amount_due}` +
+ * الإجمالي. تُستبعد المدفوعة (`rent_status = 'paid'`) ومن لم يمضِ يوم
+ * استحقاقها بعد (0 أيام) ومن بلا يوم استحقاق صالح. المبالغ من
+ * `monthly_rent` (إيجار الشقق المتأخرة في الحزمة).
+ */
+export function aggregateAging(
+  apartments: readonly AgingInput[],
+  todayCairo: Date,
+): {
+  buckets: Record<AgingBucket, { count: number; amount_due: number }>;
+  total_overdue: number;
+  total_amount_due: number;
+} {
+  const buckets: Record<AgingBucket, { count: number; amount_due: number }> = {
+    '1_7': { count: 0, amount_due: 0 },
+    '8_30': { count: 0, amount_due: 0 },
+    'over_30': { count: 0, amount_due: 0 },
+  };
+  let totalOverdue = 0;
+  let totalAmount = 0;
+  for (const a of apartments) {
+    if (String(a.rent_status ?? '') === 'paid') continue;
+    const bucket = agingBucket(daysPastDueDay(a.due_day, todayCairo) ?? 0);
+    if (!bucket) continue;
+    const rent = typeof a.monthly_rent === 'number' && Number.isFinite(a.monthly_rent)
+      ? a.monthly_rent
+      : 0;
+    buckets[bucket].count += 1;
+    buckets[bucket].amount_due = Math.round((buckets[bucket].amount_due + rent) * 100) / 100;
+    totalOverdue += 1;
+    totalAmount = Math.round((totalAmount + rent) * 100) / 100;
+  }
+  return { buckets, total_overdue: totalOverdue, total_amount_due: totalAmount };
 }
 
 /** حالات صفوف `automation_outbox` الحيّة (لا `pending` في القيد). */
