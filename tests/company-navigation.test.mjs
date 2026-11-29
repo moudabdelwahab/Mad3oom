@@ -1109,6 +1109,25 @@ test('لا ترحيل جديد بلا قرار صريح', () => {
     //         اشتراكات المتاجر القائمة تُدار كما هي. مقيسٌ في
     //         tests/store-into-super-162.test.mjs و
     //         tests/sql/store-into-super-162.test.sql.
+    //   163 — أزرار عقد القوالب + عقدة بروكسي عقار في الـ flow
+    //         (2026-11-29، بقرار صريح من صاحب المنتج — دمج فرع
+    //         wa-aqar-flow): عمود `buttons jsonb` على
+    //         `integration_templates` + حارس يرفض `payment_url` في
+    //         `variable_map` عند الحفظ (الرابط يعيش في
+    //         `template_contract.payment_url_template` فقط)؛ والدوال
+    //         الثلاث (upsert/for_client/resolve) تُدوَّن حرفيًا من
+    //         اللقطة الحيّة مع إضافة `buttons` وحدها (انحراف موثّق)؛
+    //         وصف `wf_node_types` جديد `action.aqar_proxy_call`
+    //         (فئة action، نشط) ينادي aqar-admin-proxy بجلسة
+    //         المنادي، وحقلا `fallback_template` /
+    //         `fallback_template_language` في config_schema لعقدة
+    //         `action.send_whatsapp` (قالب البديل عند إغلاق نافذة
+    //         الـ 24 ساعة). لا يمكن أن يكون تغيير واجهة: العمود
+    //         والحارس والعقدة في القاعدة. مقيسٌ في
+    //         tests/aqar-flow.test.mjs. التطبيق الحيّ بكلمة محمود
+    //         بعد هذا التسجيل، ويُسجَّل في schema_migrations.
+    //         ملاحظة: 163 لا يغيّر آخر ملف مرتّب (يسبق ملفات
+    //         2026… أبجديًا) فالـ assert أدناه يبقى كما هو.
     //   20261129040000 — وصول أعضاء مشروع الواتساب لجدول messages
     //         (2026-11-29، بقرار صريح من صاحب المنتج): دالة SECURITY
     //         DEFINER هي is_whatsapp_project_member_for_owner + سياستا
