@@ -897,3 +897,305 @@ export function receiptDisplayName(path: unknown): string | null {
   const m = split.fileName.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-(.+)$/i);
   return m ? m[1] : split.fileName;
 }
+
+// ─── لوحة تحكم إشعارات الدفع (push-control — 2026-12-01) ──────────────
+// أحداث الدفع المسموحة = قيد CHECK الحيّ على
+// `aqar.notification_preferences` و`aqar.push_notifications_log`
+// (مُتحقَّق حيًا 2026-12-01 عبر pg_constraint): الأحداث العشرة
+// الأصلية + `morning_digest` + `test_push` + `custom_push`.
+// ⚠️ `custom_push` دخل القيد بترحيل `20261201120000_custom_push_event.sql`
+// — يجب تطبيقه حيًا قبل نشر البروكسي (ترتيب النشر: الترحيل ←
+// الـ dispatch ← البروكسي)، وإلا رفض القيد الحيّ (23514) الـ upsert
+// في `set_push_preference` وإدراج `custom_push` في السجلّ.
+
+/** أحداث الدفع المسموحة في قيد CHECK الحيّ — بالترتيب الحيّ نفسه. */
+export const PUSH_EVENTS = [
+  'payment_detected',
+  'payment_confirmed',
+  'rent_overdue',
+  'rent_due_today',
+  'dispatch_failed',
+  'queue_stuck',
+  'payment_awaiting_confirmation',
+  'template_binding_missing',
+  'credential_revoked',
+  'verification_expired',
+  'morning_digest',
+  'test_push',
+  'custom_push',
+] as const;
+export type PushEvent = (typeof PUSH_EVENTS)[number];
+
+/** التسميات العربية لأحداث الدفع كما تظهر في اللوحة. */
+export const PUSH_EVENT_LABELS_AR: Record<string, string> = {
+  payment_detected: 'اكتشاف دفعة جديدة',
+  payment_confirmed: 'تأكيد دفعة',
+  rent_overdue: 'إيجار متأخر',
+  rent_due_today: 'إيجار مستحق اليوم',
+  dispatch_failed: 'فشل في الإرسال',
+  queue_stuck: 'طابور عالق',
+  payment_awaiting_confirmation: 'دفعة بانتظار التأكيد',
+  template_binding_missing: 'قالب غير مربوط',
+  credential_revoked: 'إبطال اعتماد',
+  verification_expired: 'انتهاء تحقق',
+  morning_digest: 'الملخص الصباحي',
+  test_push: 'إشعار تجريبي',
+  custom_push: 'إشعار مخصص',
+};
+
+/** جدول الملخص الصباحي الحيّ (كرون aqar-morning-digest) — بتوقيت UTC. */
+export const DIGEST_SCHEDULE = '0 7 * * *';
+export const DIGEST_TIMEZONE = 'UTC';
+/** حدود الإرسال المخصص (عقد الـ dispatch): العنوان ≤ 80، النص ≤ 400. */
+export const CUSTOM_PUSH_TITLE_MAX = 80;
+export const CUSTOM_PUSH_BODY_MAX = 400;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** هل القيمة حدث دفع معروف (من قيد CHECK الحيّ)؟ */
+export function isPushEvent(value: unknown): value is PushEvent {
+  return typeof value === 'string' && (PUSH_EVENTS as readonly string[]).includes(value);
+}
+
+/** هل القيمة UUID صالحًا؟ */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_RE.test(value);
+}
+
+/**
+ * يتحقق من جسم `send_custom_push` — مرآة عقد الـ dispatch حرفيًا:
+ * عنوان ونصّ مقصوصا الفراغات غير فارغين، العنوان ≤ 80 حرفًا، النصّ
+ * ≤ 400 حرفًا. `owner_id`: غائب/null ⇒ null (كل الملاك)؛ نصّ غير
+ * فارغ ⇒ يجب أن يكون UUID. يردّ القيم المُنظَّفة الجاهزة للتمرير.
+ */
+export function validateCustomPush(
+  body: unknown,
+): { ok: true; title: string; body: string; owner_id: string | null } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, errors: ['بيانات الإرسال مفقودة'] };
+  }
+  const b = body as Record<string, unknown>;
+  const title = typeof b.title === 'string' ? b.title.trim() : '';
+  const text = typeof b.body === 'string' ? b.body.trim() : '';
+  if (!title) errors.push('عنوان الإشعار مطلوب');
+  else if (title.length > CUSTOM_PUSH_TITLE_MAX) {
+    errors.push(`عنوان الإشعار أطول من ${CUSTOM_PUSH_TITLE_MAX} حرفًا`);
+  }
+  if (!text) errors.push('نص الإشعار مطلوب');
+  else if (text.length > CUSTOM_PUSH_BODY_MAX) {
+    errors.push(`نص الإشعار أطول من ${CUSTOM_PUSH_BODY_MAX} حرفًا`);
+  }
+  let ownerId: string | null = null;
+  const rawOwner = b.owner_id;
+  if (rawOwner !== undefined && rawOwner !== null && String(rawOwner).trim() !== '') {
+    if (typeof rawOwner === 'string' && isUuid(rawOwner.trim())) {
+      ownerId = rawOwner.trim();
+    } else {
+      errors.push('معرّف المالك المستلم غير صالح — UUID أو فارغ (كل الملاك)');
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, title, body: text, owner_id: ownerId };
+}
+
+/**
+ * يتحقق من جسم `set_push_preference`: الحدث من قائمة CHECK الحيّ،
+ * و`enabled` منطقي صراحةً (لا نصّ ولا رقم). `custom_push` مقبول هنا
+ * منذ ترحيل `20261201120000_custom_push_event.sql` — يجب تطبيقه حيًا
+ * قبل نشر البروكسي (ترتيب النشر: الترحيل ← الـ dispatch ←
+ * البروكسي)، وإلا رفض القيد الحيّ (23514) الـ upsert.
+ */
+export function validatePushPreference(
+  body: unknown,
+): { ok: true; event: PushEvent; enabled: boolean } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, errors: ['بيانات التفضيل مفقودة'] };
+  }
+  const b = body as Record<string, unknown>;
+  const event = typeof b.event === 'string' ? b.event.trim() : '';
+  if (!isPushEvent(event)) {
+    errors.push('حدث الإشعار غير صالح');
+  }
+  if (typeof b.enabled !== 'boolean') {
+    errors.push('حقل التفعيل يجب أن يكون صحيحًا أو خاطئًا');
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, event: event as PushEvent, enabled: b.enabled as boolean };
+}
+
+/**
+ * يطبّع وقتًا `HH:MM` أو `HH:MM:SS` إلى `HH:MM:SS` (عمود `time` في
+ * قاعدة البيانات) — مخالف ⇒ null. لا يقبل ثواني 60+ ولا ساعة 24+.
+ */
+export function parseTimeOfDay(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = value.trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const sec = m[3] !== undefined ? Number(m[3]) : 0;
+  if (h > 23 || min > 59 || sec > 59) return null;
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(h)}:${pad(min)}:${pad(sec)}`;
+}
+
+/**
+ * يتحقق من patch إعدادات الأتمتة `set_automation_settings` على القيم
+ * المدموجة (المُرسَلة فوق الصفّ الحالي) — لأن قيد قاعدة البيانات
+ * `automation_settings_quiet_hours_pair_check` يفرض أن تكون بداية
+ * ساعات الهدوء ونهايتها معًا مضبوطتين أو معًا null، فالتحقق على
+ * المُرسَل وحده لا يكفي (إرسال البداية وحدها فوق صفّ بلا نهاية
+ * يرفضه القيد). القيد الآخر: السقف عدد صحيح 0–1000 (`smallint`).
+ * يردّ القيم المُطبَّعة المدموجة؛ والمتصل يكتب منها الحقول المُرسَلة
+ * فقط. حقول غير هذه الأربعة تُسقَط.
+ */
+export function validateAutomationSettingsPatch(
+  patch: unknown,
+  existing: Record<string, unknown> = {},
+): {
+  ok: true;
+  values: { quiet_hours_start: string | null; quiet_hours_end: string | null; monthly_reminder_cap: number | null; reminder_time: string | null };
+} | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return { ok: false, errors: ['بيانات الإعدادات مفقودة'] };
+  }
+  const p = patch as Record<string, unknown>;
+  const merged: Record<string, unknown> = {
+    quiet_hours_start: p.quiet_hours_start !== undefined ? p.quiet_hours_start : existing.quiet_hours_start ?? null,
+    quiet_hours_end: p.quiet_hours_end !== undefined ? p.quiet_hours_end : existing.quiet_hours_end ?? null,
+    monthly_reminder_cap: p.monthly_reminder_cap !== undefined ? p.monthly_reminder_cap : existing.monthly_reminder_cap ?? null,
+    reminder_time: p.reminder_time !== undefined ? p.reminder_time : existing.reminder_time ?? null,
+  };
+  const parseOrNull = (key: string, label: string): string | null => {
+    const v = merged[key];
+    if (v === null || v === undefined || v === '') return null;
+    const parsed = parseTimeOfDay(v);
+    if (parsed === null) errors.push(`${label} غير صالح — الصيغة HH:MM أو HH:MM:SS`);
+    return parsed;
+  };
+  const start = parseOrNull('quiet_hours_start', 'بداية ساعات الهدوء');
+  const end = parseOrNull('quiet_hours_end', 'نهاية ساعات الهدوء');
+  if ((start === null) !== (end === null)) {
+    errors.push('ساعات الهدوء تُضبط معًا: بداية ونهاية، أو تُمسحان معًا');
+  }
+  let cap: number | null = null;
+  const rawCap = merged.monthly_reminder_cap;
+  if (rawCap !== null && rawCap !== undefined && rawCap !== '') {
+    if (typeof rawCap !== 'number' || !Number.isInteger(rawCap) || rawCap < 0 || rawCap > 1000) {
+      errors.push('السقف الشهري عدد صحيح بين 0 و1000');
+    } else {
+      cap = rawCap;
+    }
+  }
+  let reminder: string | null = null;
+  const rawReminder = merged.reminder_time;
+  if (rawReminder !== null && rawReminder !== undefined && rawReminder !== '') {
+    reminder = parseTimeOfDay(rawReminder);
+    if (reminder === null) errors.push('ساعة التذكير غير صالحة — الصيغة HH:MM أو HH:MM:SS');
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, values: { quiet_hours_start: start, quiet_hours_end: end, monthly_reminder_cap: cap, reminder_time: reminder } };
+}
+
+/**
+ * مقتطف قالب واتساب للعرض: أول ~80 محرفًا بعد طيّ الفراغات؛
+ * يُضاف `…` عند القصّ. فارغ ⇒ `—`.
+ */
+export function templateSnippet(template: unknown, maxChars = 80): string {
+  const text = String(template ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return '—';
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}…`;
+}
+
+export interface PushEventLastSent {
+  last_sent_at: string | null;
+  last_status: string | null;
+}
+
+/**
+ * يبني صفوف `push_events` للوحة: حدث لكل عنصر في قيد CHECK الحيّ
+ * بالترتيب نفسه، مفعَّل افتراضيًا (بلا صفّ تفضيل ⇒ مفعَّل — opt-out
+ * كما في `sendOwnerPush`)، وآخر إرسال/حالة من السجلّ (بلا سجلّ ⇒ null).
+ */
+export function buildPushEventRows(
+  prefs: ReadonlyArray<{ event: unknown; enabled: unknown }>,
+  lastSent: Readonly<Record<string, PushEventLastSent | null | undefined>>,
+): Array<{ event: string; label_ar: string; channel: 'push'; enabled: boolean; last_sent_at: string | null; last_status: string | null }> {
+  const byEvent = new Map<string, boolean>();
+  for (const p of prefs) {
+    if (typeof p.event === 'string' && typeof p.enabled === 'boolean') {
+      byEvent.set(p.event, p.enabled);
+    }
+  }
+  return PUSH_EVENTS.map((event) => {
+    const last = lastSent[event] ?? null;
+    return {
+      event,
+      label_ar: PUSH_EVENT_LABELS_AR[event] ?? event,
+      channel: 'push' as const,
+      enabled: byEvent.get(event) ?? true,
+      last_sent_at: last?.last_sent_at ?? null,
+      last_status: last?.last_status ?? null,
+    };
+  });
+}
+
+/**
+ * يدمج مصادر الجمهور (مالكو `push_tokens` ثم `automation_settings`
+ * ثم `app_access` المفعَّل) في قائمة مالكين بلا تكرار — الترتيب هو
+ * ترتيب أول ظهور، فيبقى مستقرًا عبر النداءات.
+ */
+export function mergeAudienceIds(...lists: ReadonlyArray<readonly string[]>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    for (const id of list) {
+      if (typeof id === 'string' && id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+  }
+  return out;
+}
+
+export interface AudienceDevice {
+  device_label: string | null;
+  last_seen_at: string | null;
+  is_active: boolean;
+}
+
+/**
+ * يبني صفّ مالك في `audience`: `token_count` يعدّ التوكنات الفعّالة
+ * وحدها (القابلة للإرسال)، و`has_tokens` صحيحة عند وجود فعّال واحد
+ * على الأقل؛ و`devices` تسرد كل التوكنات (بما فيها غير الفعّالة)
+ * مع حالتها، فيرى الأدمن الجهاز المعطَّل ولا يُحسب مرسَلًا.
+ */
+export function buildAudienceRow(input: {
+  owner_id: string;
+  display_name: string | null;
+  email: string | null;
+  devices: readonly AudienceDevice[];
+}): {
+  owner_id: string;
+  display_name: string | null;
+  email: string | null;
+  devices: AudienceDevice[];
+  token_count: number;
+  has_tokens: boolean;
+} {
+  const devices = [...input.devices];
+  const active = devices.filter((d) => d.is_active).length;
+  return {
+    owner_id: input.owner_id,
+    display_name: input.display_name,
+    email: input.email,
+    devices,
+    token_count: active,
+    has_tokens: active > 0,
+  };
+}

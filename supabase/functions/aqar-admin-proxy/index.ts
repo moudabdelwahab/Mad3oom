@@ -47,6 +47,11 @@
 //     `alerts_report` و`send_test` (يرسل فعلًا عبر whatsapp-graph-request
 //     بتوكن المنادي). `receipt_upload` / `receipt_confirm` (بُني بقرار
 //     محمود: النقل signed URL).
+//   • أفعال لوحة تحكم إشعارات الدفع (عقد push-control، 2026-12-01 —
+//     مالك الجلسة نفسه، بلا `platform_user_id` في الجسم):
+//     `get_notification_overview` و`send_custom_push` (تمرير فقط إلى
+//     whatsapp-dispatch — الردّ كما هو، ومنه 429) و`set_push_preference`
+//     و`set_rule_enabled` و`set_automation_settings`.
 // التفعيل/التعطيل وتبديل القالب لا يمران من هنا: الصفحة تنادي
 // `aqar_set_enabled` و`integration_template_upsert` مباشرةً من
 // المتصفح، وهما يفحصان الأدمن بنفسهما.
@@ -111,6 +116,11 @@ import {
   V2_ACTIONS,
 } from './_shared/actions.ts';
 import {
+  PUSH_CONTROL_ACTIONS,
+  resolveSessionOwnerId,
+  runPushControlAction,
+} from './_shared/push-control.ts';
+import {
   customerChannels,
   resolveAqarOwnerId,
   sanitizeSettings,
@@ -128,6 +138,7 @@ const ACTIONS = new Set([
   'verify_code',
   'request_verification_code',
   ...V2_ACTIONS,
+  ...PUSH_CONTROL_ACTIONS,
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -231,6 +242,18 @@ Deno.serve(async (req: Request) => {
       }
       const revoked = typeof data === 'number' ? data : 0;
       return json({ ok: true, data: { revoked_keys: revoked, phone_number_id: channel } });
+    }
+
+    // ── أفعال لوحة تحكم إشعارات الدفع ─────────────────────────────
+    // مالك الجلسة نفسه (بلا platform_user_id في الجسم): يُحلّ من
+    // `ctx.userId` قبل أي قراءة/كتابة. `send_custom_push` يُمرَّر رده
+    // كما هو (الحالة والجسم — ومنه 429) بلا تغليف `{ok, data}`؛ بقية
+    // الأفعال تُغلَّف كما هي عادة البروكسي.
+    if (PUSH_CONTROL_ACTIONS.has(action)) {
+      const ownerId = await resolveSessionOwnerId(aqar, ctx);
+      const result = await runPushControlAction(action, { aqar, ctx, ownerId, body });
+      if (action === 'send_custom_push') return json(result.body, result.status);
+      return json({ ok: true, data: result.body }, result.status);
     }
 
     // ── أفعال v2 ──────────────────────────────────────────────────

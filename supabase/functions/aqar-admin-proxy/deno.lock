@@ -1,0 +1,36 @@
+{
+  "version": "5",
+  "specifiers": {
+    "jsr:@std/assert@1": "1.0.19",
+    "jsr:@std/internal@^1.0.12": "1.0.14"
+  },
+  "jsr": {
+    "@std/assert@1.0.19": {
+      "integrity": "eaada96ee120cb980bc47e040f82814d786fe8162ecc53c91d8df60b8755991e",
+      "dependencies": [
+        "jsr:@std/internal"
+      ]
+    },
+    "@std/internal@1.0.14": {
+      "integrity": "291516b3d4c35024d6ffbc0a9df5bf4c64116e05b50012cf846710152d2ffdf7"
+    }
+  },
+  "redirects": {
+    "https://esm.sh/@supabase/supabase-js@2": "https://esm.sh/@supabase/supabase-js@2.119.2",
+    "https://esm.sh/iceberg-js@^0.8.1?target=denonext": "https://esm.sh/iceberg-js@0.8.1?target=denonext"
+  },
+  "remote": {
+    "https://esm.sh/@supabase/auth-js@2.119.2/denonext/auth-js.mjs": "0732bb8902c05fd8b72fd72dc6676b45b54b0daf6e6fb683c68858176a112e66",
+    "https://esm.sh/@supabase/functions-js@2.119.2/denonext/functions-js.mjs": "75548f6b2c2017ba566fae400831fd181b2df2408d2c02502de3cc034c70c95a",
+    "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb",
+    "https://esm.sh/@supabase/postgrest-js@2.119.2/denonext/postgrest-js.mjs": "a895ab4672102edc04cfa084460cdeb5f5e0bdf67847eafd9f493ce95e0b3756",
+    "https://esm.sh/@supabase/realtime-js@2.119.2/denonext/realtime-js.mjs": "c22aa641972b170e3eb8cb24f651d3a67b8a455e224df6385ae4f376a29ddcbe",
+    "https://esm.sh/@supabase/storage-js@2.119.2/denonext/storage-js.mjs": "c990980d22c66435e6cb76f00e453ce53ff6b608d32612e28b42eee8be9a8e2f",
+    "https://esm.sh/@supabase/supabase-js@2.119.2": "e7729dec88af13b1d17953717407c06705450383f619c26efa6d542b8f73f8c3",
+    "https://esm.sh/@supabase/supabase-js@2.119.2/denonext/dist/tracingRegistry.mjs": "529e146bb4d00e2bb8817718291608903aa9c23eacf3b13e14c9d7a0cd4d1949",
+    "https://esm.sh/@supabase/supabase-js@2.119.2/denonext/supabase-js.mjs": "014da52afdf1ae9ff710c94bba49a209946a7dfe2aa8cbd0868dd5237e4a1843",
+    "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f",
+    "https://esm.sh/iceberg-js@0.8.1?target=denonext": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633",
+    "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs": "ebce3cd5facb654623020337f867b426ba95f71596ba87acc9e6c6f4e55905ca"
+  }
+}

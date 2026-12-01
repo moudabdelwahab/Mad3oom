@@ -88,11 +88,28 @@ export function aqarServiceClient(): SupabaseClient<any, 'aqar', any> {
 }
 
 /**
+ * إعدادات نداء whatsapp-dispatch على مشروع عقار — تُقرأ هنا فقط، في
+ * الملف الذي يملك قاعدة الأسرار، ويُمرَّر الناتج جاهزًا لمن يحتاجه.
+ * السابقة في المشروع نفسه: `aqar-auth` يقرأ `AQAR_URL` و`AQAR_ANON_KEY`
+ * من بيئة مدعوم للنداء نفسه؛ و`DISPATCH_SECRET` هو سرّ المشغّل العام
+ * في الـ dispatch (كل المسارات) لا سرّ التزويد المحدود. غياب أيّ
+ * منها ⇒ null، والمتصل يفشل مغلقًا بـ 503 بلا أي إرسال.
+ * (البوابة على الـ dispatch `verify_jwt = true`، فالـ bearer مطلوب
+ * مع `x-dispatch-secret` — كما يفعل `aqar-auth`.)
+ */
+export function dispatchCallConfig(): { url: string; secret: string; anonKey: string } | null {
+  const base = (Deno.env.get('AQAR_URL') ?? '').replace(/\/+$/, '');
+  const secret = Deno.env.get('DISPATCH_SECRET') ?? '';
+  const anonKey = Deno.env.get('AQAR_ANON_KEY') ?? '';
+  if (!base || !secret || !anonKey) return null;
+  return { url: `${base}/functions/v1/whatsapp-dispatch`, secret, anonKey };
+}
+
+/**
  * يكتب صفًّا في سجلّ التدقيق على مدعوم. لا يرمي أبدًا: فشل التسجيل
  * يجب ألّا يحوّل رفضًا سليمًا إلى خطأ 500 يخفي ما جرى.
  */
-export async function writeAudit(entry: {
-  actor_user_id?: string | null;
+export async function writeAudit(entry: {  actor_user_id?: string | null;
   actor_email?: string | null;
   target_user_id?: string | null;
   action: string;

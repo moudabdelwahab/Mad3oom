@@ -52,6 +52,22 @@ import {
   validateSettingsPatch,
   validateTemplateButtons,
   worstStatus,
+  buildAudienceRow,
+  buildPushEventRows,
+  isPushEvent,
+  isUuid,
+  mergeAudienceIds,
+  parseTimeOfDay,
+  templateSnippet,
+  validateAutomationSettingsPatch,
+  validateCustomPush,
+  validatePushPreference,
+  CUSTOM_PUSH_BODY_MAX,
+  CUSTOM_PUSH_TITLE_MAX,
+  DIGEST_SCHEDULE,
+  DIGEST_TIMEZONE,
+  PUSH_EVENTS,
+  PUSH_EVENT_LABELS_AR,
   FREE_TIER_LIMIT,
   RECEIPT_BUCKET,
   RECEIPT_KIND,
@@ -605,4 +621,219 @@ Deno.test('validateTemplateButtons: يقبل الصحيح ويرفض المخا�
   );
   assertEquals(validateTemplateButtons('not-an-array').ok, false);
   assertEquals(validateTemplateButtons([{ type: 'call', text: 'اتصل' }]).ok, false);
+});
+
+// ─── لوحة تحكم إشعارات الدفع (push-control — 2026-12-01) ────────────────
+
+Deno.test('PUSH_EVENTS: 13 حدثًا من قيد CHECK الحيّ — ومنه morning_digest وtest_push وcustom_push آخرًا', () => {
+  assertEquals(PUSH_EVENTS.length, 13);
+  assertEquals(isPushEvent('morning_digest'), true);
+  assertEquals(isPushEvent('test_push'), true);
+  assertEquals(isPushEvent('payment_detected'), true);
+  assertEquals(isPushEvent('custom_push'), true);
+  assertEquals(isPushEvent('rent_due_today'), true);
+  assertEquals(isPushEvent(''), false);
+  assertEquals(isPushEvent(null), false);
+  assertEquals(PUSH_EVENTS[PUSH_EVENTS.length - 1], 'custom_push');
+  assertEquals(PUSH_EVENT_LABELS_AR['custom_push'], 'إشعار مخصص');
+  for (const e of PUSH_EVENTS) {
+    assertEquals(typeof PUSH_EVENT_LABELS_AR[e], 'string');
+  }
+  assertEquals(DIGEST_SCHEDULE, '0 7 * * *');
+  assertEquals(DIGEST_TIMEZONE, 'UTC');
+  assertEquals(CUSTOM_PUSH_TITLE_MAX, 80);
+  assertEquals(CUSTOM_PUSH_BODY_MAX, 400);
+});
+
+Deno.test('custom_push: الحدث الـ13 في اللوحة — آخر الترتيب، تسميته «إشعار مخصص»، ويُقبل في set_push_preference', () => {
+  assertEquals(PUSH_EVENTS.length, 13);
+  assertEquals(PUSH_EVENTS[PUSH_EVENTS.length - 1], 'custom_push');
+  assertEquals(PUSH_EVENT_LABELS_AR['custom_push'], 'إشعار مخصص');
+  assertEquals(isPushEvent('custom_push'), true);
+  assertEquals(validatePushPreference({ event: 'custom_push', enabled: true }).ok, true);
+  assertEquals(validatePushPreference({ event: 'custom_push', enabled: false }).ok, true);
+  const rows = buildPushEventRows([], {});
+  const custom = rows.find((r) => r.event === 'custom_push')!;
+  assertEquals(custom.label_ar, 'إشعار مخصص');
+  assertEquals(custom.enabled, true);
+  assertEquals(custom.last_sent_at, null);
+  assertEquals(custom.last_status, null);
+});
+
+Deno.test('validateCustomPush: يقصّ الفراغات، ويقبل الحدود 80/400 حرفًا، ويرفض الفارغ والطويل ومالكًا غير UUID', () => {
+  const ok = validateCustomPush({ owner_id: null, title: '  تنبيه  ', body: ' نص ' });
+  assertEquals(ok.ok, true);
+  if (ok.ok) {
+    assertEquals(ok.title, 'تنبيه');
+    assertEquals(ok.body, 'نص');
+    assertEquals(ok.owner_id, null);
+  }
+  const all = validateCustomPush({ title: 't', body: 'b' });
+  assertEquals(all.ok, true);
+  if (all.ok) assertEquals(all.owner_id, null);
+  const one = validateCustomPush({
+    owner_id: '577a8785-3eed-48b4-b996-c6fa43736293',
+    title: 't',
+    body: 'b',
+  });
+  assertEquals(one.ok, true);
+  if (one.ok) assertEquals(one.owner_id, '577a8785-3eed-48b4-b996-c6fa43736293');
+  assertEquals(validateCustomPush({ title: 'x'.repeat(80), body: 'y'.repeat(400) }).ok, true);
+  assertEquals(validateCustomPush({ title: 'x'.repeat(81), body: 'b' }).ok, false);
+  assertEquals(validateCustomPush({ title: 't', body: 'y'.repeat(401) }).ok, false);
+  assertEquals(validateCustomPush({ title: '   ', body: 'b' }).ok, false);
+  assertEquals(validateCustomPush({ title: 't', body: '' }).ok, false);
+  assertEquals(validateCustomPush({ title: 't', body: 'b', owner_id: 'not-a-uuid' }).ok, false);
+  assertEquals(validateCustomPush(null).ok, false);
+});
+
+Deno.test('validatePushPreference: يقبل حدثًا معروفًا ومنطقيًا — ومنه custom_push — ويرفض غير المنطقي والمجهول', () => {
+  assertEquals(validatePushPreference({ event: 'rent_due_today', enabled: false }), {
+    ok: true,
+    event: 'rent_due_today',
+    enabled: false,
+  });
+  assertEquals(validatePushPreference({ event: 'morning_digest', enabled: true }).ok, true);
+  assertEquals(validatePushPreference({ event: 'custom_push', enabled: true }), {
+    ok: true,
+    event: 'custom_push',
+    enabled: true,
+  });
+  assertEquals(validatePushPreference({ event: 'custom_push', enabled: false }).ok, true);
+  assertEquals(validatePushPreference({ event: 'no_such_event', enabled: true }).ok, false);
+  assertEquals(validatePushPreference({ event: 'rent_due_today', enabled: 'false' }).ok, false);
+  assertEquals(validatePushPreference({ event: 'rent_due_today' }).ok, false);
+  assertEquals(validatePushPreference(null).ok, false);
+});
+
+Deno.test('parseTimeOfDay: HH:MM وHH:MM:SS إلى HH:MM:SS، ويرفض 24:00 و8:00 وثواني 60', () => {
+  assertEquals(parseTimeOfDay('08:00'), '08:00:00');
+  assertEquals(parseTimeOfDay('09:30:15'), '09:30:15');
+  assertEquals(parseTimeOfDay('23:59'), '23:59:00');
+  assertEquals(parseTimeOfDay('24:00'), null);
+  assertEquals(parseTimeOfDay('8:00'), null);
+  assertEquals(parseTimeOfDay('08:60'), null);
+  assertEquals(parseTimeOfDay('08:00:60'), null);
+  assertEquals(parseTimeOfDay(''), null);
+  assertEquals(parseTimeOfDay(null), null);
+});
+
+Deno.test('validateAutomationSettingsPatch: زوج ساعات الهدوء معًا أو معًا null، والسقف 0–1000، والتطبيع HH:MM:SS', () => {
+  const ok = validateAutomationSettingsPatch(
+    { quiet_hours_start: '22:00', quiet_hours_end: '07:00', monthly_reminder_cap: 5, reminder_time: '08:00' },
+    {},
+  );
+  assertEquals(ok.ok, true);
+  if (ok.ok) {
+    assertEquals(ok.values.quiet_hours_start, '22:00:00');
+    assertEquals(ok.values.quiet_hours_end, '07:00:00');
+    assertEquals(ok.values.monthly_reminder_cap, 5);
+    assertEquals(ok.values.reminder_time, '08:00:00');
+  }
+  // بداية وحدها فوق صفّ بلا نهاية ⇒ مرفوض (قيد الزوج في قاعدة البيانات).
+  assertEquals(
+    validateAutomationSettingsPatch({ quiet_hours_start: '22:00' }, { quiet_hours_end: null }).ok,
+    false,
+  );
+  // بداية وحدها فوق صفّ له نهاية ⇒ مقبول (المدموج زوج كامل).
+  assertEquals(
+    validateAutomationSettingsPatch({ quiet_hours_start: '23:00' }, { quiet_hours_end: '07:00:00' }).ok,
+    true,
+  );
+  // مسح الزوج معًا (null/null) مقبول.
+  const cleared = validateAutomationSettingsPatch(
+    { quiet_hours_start: null, quiet_hours_end: null },
+    { quiet_hours_start: '22:00:00', quiet_hours_end: '07:00:00' },
+  );
+  assertEquals(cleared.ok, true);
+  if (cleared.ok) {
+    assertEquals(cleared.values.quiet_hours_start, null);
+    assertEquals(cleared.values.quiet_hours_end, null);
+  }
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: 0 }, {}).ok, true);
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: 1000 }, {}).ok, true);
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: 1001 }, {}).ok, false);
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: -1 }, {}).ok, false);
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: 1.5 }, {}).ok, false);
+  assertEquals(validateAutomationSettingsPatch({ monthly_reminder_cap: '5' }, {}).ok, false);
+  assertEquals(validateAutomationSettingsPatch({ reminder_time: '25:00' }, {}).ok, false);
+  assertEquals(validateAutomationSettingsPatch({ reminder_time: '09:30:00' }, {}).ok, true);
+  assertEquals(validateAutomationSettingsPatch(null, {}).ok, false);
+});
+
+Deno.test('templateSnippet: يطوي الفراغات ويقصّ عند 80 حرفًا مع …، والفارغ ⇒ —', () => {
+  assertEquals(templateSnippet('نص قصير'), 'نص قصير');
+  assertEquals(templateSnippet(''), '—');
+  assertEquals(templateSnippet(null), '—');
+  assertEquals(templateSnippet('  نص   بفراغات  '), 'نص بفراغات');
+  const long = 'x'.repeat(100);
+  const snipped = templateSnippet(long);
+  assertEquals(snipped.length, 81);
+  assertEquals(snipped.endsWith('…'), true);
+  assertEquals(templateSnippet('x'.repeat(80)).endsWith('…'), false);
+});
+
+Deno.test('buildPushEventRows: بلا تفضيل ⇒ الكل مفعَّل، والتفضيل false يوقف حدثه، وآخر إرسال يُطابَق بالحدث', () => {
+  const rows = buildPushEventRows(
+    [{ event: 'rent_due_today', enabled: false }],
+    {
+      rent_due_today: { last_sent_at: '2026-12-01T07:00:00Z', last_status: 'sent' },
+      morning_digest: { last_sent_at: '2026-12-01T07:00:00Z', last_status: 'sent' },
+    },
+  );
+  assertEquals(rows.length, 13);
+  assertEquals(rows[0].event, 'payment_detected');
+  assertEquals(rows[0].channel, 'push');
+  assertEquals(rows[0].enabled, true);
+  assertEquals(rows[0].last_sent_at, null);
+  assertEquals(rows[rows.length - 1].event, 'custom_push');
+  assertEquals(rows[rows.length - 1].label_ar, 'إشعار مخصص');
+  assertEquals(rows[rows.length - 1].enabled, true);
+  assertEquals(rows[rows.length - 1].last_sent_at, null);
+  assertEquals(rows[rows.length - 1].last_status, null);
+  const due = rows.find((r) => r.event === 'rent_due_today')!;
+  assertEquals(due.enabled, false);
+  assertEquals(due.last_sent_at, '2026-12-01T07:00:00Z');
+  assertEquals(due.last_status, 'sent');
+  assertEquals(due.label_ar, 'إيجار مستحق اليوم');
+  const digest = rows.find((r) => r.event === 'morning_digest')!;
+  assertEquals(digest.enabled, true);
+  assertEquals(digest.last_sent_at, '2026-12-01T07:00:00Z');
+});
+
+Deno.test('mergeAudienceIds + buildAudienceRow: اتحاد بلا تكرار، وtoken_count للفعّالة فقط', () => {
+  assertEquals(
+    mergeAudienceIds(['a', 'b'], ['b', 'c'], ['c', 'd']),
+    ['a', 'b', 'c', 'd'],
+  );
+  assertEquals(mergeAudienceIds([], []), []);
+  const withToken = buildAudienceRow({
+    owner_id: 'o1',
+    display_name: 'محمود',
+    email: 'm@example.com',
+    devices: [
+      { device_label: 'أندرويد — CPH2699', last_seen_at: '2026-11-30T19:59:00Z', is_active: true },
+      { device_label: 'قديم', last_seen_at: null, is_active: false },
+    ],
+  });
+  assertEquals(withToken.token_count, 1);
+  assertEquals(withToken.has_tokens, true);
+  assertEquals(withToken.devices.length, 2);
+  const noToken = buildAudienceRow({
+    owner_id: 'o2',
+    display_name: null,
+    email: null,
+    devices: [{ device_label: 'قديم', last_seen_at: null, is_active: false }],
+  });
+  assertEquals(noToken.token_count, 0);
+  assertEquals(noToken.has_tokens, false);
+  assertEquals(noToken.display_name, null);
+});
+
+Deno.test('isUuid: يقبل UUID ويردّ غيره', () => {
+  assertEquals(isUuid('577a8785-3eed-48b4-b996-c6fa43736293'), true);
+  assertEquals(isUuid('577A8785-3EED-48B4-B996-C6FA43736293'), true);
+  assertEquals(isUuid('not-a-uuid'), false);
+  assertEquals(isUuid(''), false);
+  assertEquals(isUuid(null), false);
 });
