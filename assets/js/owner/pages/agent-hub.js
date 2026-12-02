@@ -14,6 +14,7 @@
 import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock } from '/assets/js/owner/owner-page.js';
 
 const $ = (id) => document.getElementById(id);
+const say = (text, tone = 'info') => announce($('pageStatus'), text, tone);
 const LS = {
     tasks: 'mad3oom-agent-hub-tasks-v1',
     memory: 'mad3oom-agent-hub-memory-v1',
@@ -181,7 +182,7 @@ function renderAgents() {
         const agent = AGENTS.find((a) => a.id === b.dataset.agentOpen);
         $('composerAgent').value = agent.id;
         showSection('workspace');
-        announce(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
+        say(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
     }));
 }
 function openAgentDetails(id) {
@@ -277,7 +278,7 @@ function pushMessage(from, type, text, taskId = '') {
 function sendComposer(e) {
     e.preventDefault();
     const text = $('composerText').value.trim();
-    if (!text) { announce('اكتب رسالة أولاً.', 'error'); return; }
+    if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
     pushMessage('human', 'normal', (replyTo ? '↩ رد على رسالة سابقة: ' : '') + text);
     $('composerText').value = '';
@@ -356,7 +357,7 @@ function openTaskDetails(id) {
         saveLS(LS.tasks, tasks);
         renderTasks();
         renderAnalyticsBars();
-        announce(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
+        say(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
         document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
     });
 }
@@ -399,7 +400,7 @@ function openNewTask() {
         saveLS(LS.tasks, tasks);
         renderTasks();
         renderAnalyticsBars();
-        announce(`أُنشئت المهمة ${id} (محلياً).`);
+        say(`أُنشئت المهمة ${id} (محلياً).`);
         document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
     });
 }
@@ -436,7 +437,7 @@ function renderMemory() {
             memory = memory.filter((x) => x.id !== b.dataset.memDel);
             saveLS(LS.memory, memory);
             renderMemory();
-            announce('حُذف العنصر من الذاكرة المحلية.');
+            say('حُذف العنصر من الذاكرة المحلية.');
             document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
         });
     }));
@@ -478,7 +479,7 @@ function openMemoryForm(id) {
         }
         saveLS(LS.memory, memory);
         renderMemory();
-        announce(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
+        say(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
         document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
     });
 }
@@ -520,7 +521,7 @@ function renderIntegrations() {
     $('integrationCards').querySelectorAll('[data-integration-setup]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.integrationSetup)));
     $('integrationCards').querySelectorAll('[data-integration-test]').forEach((b) => b.addEventListener('click', () => {
         // لا ندّعي نجاحاً وهمياً: الاختبار الحقيقي يتطلب واجهة خادم غير موجودة بعد.
-        announce('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
+        say('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
     }));
 }
 function openIntegrationWizard(integrationId) {
@@ -597,7 +598,7 @@ function openIntegrationWizard(integrationId) {
             drafts[integrationId] = draft;
             saveLS(LS.drafts, drafts);
             renderIntegrations();
-            announce(`حُفظت مسودة إعداد ${name} محلياً (بلا أسرار). الحالة: غير مُكوَّن حتى الحفظ على الخادم.`);
+            say(`حُفظت مسودة إعداد ${name} محلياً (بلا أسرار). الحالة: غير مُكوَّن حتى الحفظ على الخادم.`);
             modal.close();
         });
         const back = body.querySelector('#wzBack');
@@ -629,7 +630,7 @@ function renderApprovals() {
         renderApprovals();
         renderAudit();
         $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
-        announce(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
+        say(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
     }));
     $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
 }
@@ -662,7 +663,7 @@ function applyMode(m, { silent = false } = {}) {
     $('modeSelectedNote').innerHTML = `النمط الافتراضي الحالي: <strong>${esc(MODE_LABEL[m] || m)}</strong>. يُحفظ اختيارك محلياً في هذه النسخة التجريبية.`;
     const sel = $('defaultModeSelect');
     if (sel) sel.value = m;
-    if (!silent) announce(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
+    if (!silent) say(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
 }
 function openNewAgent() {
     openModal({
@@ -694,7 +695,7 @@ function openNewAgent() {
         const key = `draft-agent-${Date.now()}`;
         drafts[key] = { name, provider: $('naProvider').value.trim(), type: $('naType').value, kind: 'agent-draft' };
         saveLS(LS.drafts, drafts);
-        announce(`حُفظت مسودة الوكيل «${name}» محلياً. التسجيل الحي يتطلب agent-manager.`);
+        say(`حُفظت مسودة الوكيل «${name}» محلياً. التسجيل الحي يتطلب agent-manager.`);
         document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
     });
 }
@@ -731,7 +732,7 @@ function openNewCollab() {
         $('sessionSummary').textContent = `جلسة جديدة (تجريبي): الهدف «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'لا أحد'}.`;
         messages = [{ id: 'm1', from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون جديدة (تجريبي): «${goal}» — النمط: ${MODE_LABEL[mode]}. لا يوجد وكيل متصل فعلياً؛ الرسائل هنا محلية فقط.` }];
         renderTimeline();
-        announce('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
+        say('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
         document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
         showSection('workspace');
     });
@@ -761,7 +762,7 @@ async function init() {
         c.addEventListener('change', () => {
             settings[c.dataset.setting] = c.checked;
             saveLS(LS.settings, settings);
-            announce('حُفظ الإعداد محلياً.');
+            say('حُفظ الإعداد محلياً.');
         });
     });
     $('defaultModeSelect').value = mode;
@@ -804,7 +805,7 @@ async function init() {
         $('composerText').value += name;
         $('composerText').focus();
     });
-    $('attachBtn').addEventListener('click', () => announce('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
+    $('attachBtn').addEventListener('click', () => say('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
 
     // إعادة تعيين بيانات العرض
     $('resetDemoBtn').addEventListener('click', () => {
@@ -816,11 +817,11 @@ async function init() {
         messages = SEED_MESSAGES.slice();
         renderTasks(); renderMemory(); renderApprovals(); renderAudit(); renderTimeline(); renderAnalyticsBars();
         applyMode('direct', { silent: true });
-        announce('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
+        say('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
     });
 }
 
 init().catch((err) => {
     console.error('[AgentHub]', err);
-    announce(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
+    say(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
 });
