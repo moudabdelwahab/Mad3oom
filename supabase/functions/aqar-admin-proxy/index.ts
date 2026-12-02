@@ -38,6 +38,13 @@
 //                         عقار (27، §5): ينادي whatsapp-dispatch
 //                         على مشروع عقار بترويسة x-dispatch-secret
 //                         (السرّ التشغيلي لا يغادر الخادم أبدًا).
+//   • `inbox_forward`   — توجيه رسالة واتساب واردة من مستأجر إلى
+//                         `aqar.tenant_messages` (1.1.1): يُدرج الصف
+//                         أو يعيد المعرّف الموجود عند التكرار؛ رقم غير
+//                         مربوط ⇒ `tenant_id = null` (محادثة «غير معروف»).
+//   • `self_service`    — الخدمة الذاتية للمستأجر (1.1.1): نيّة الرصيد
+//                         / الموعد / الحالة من النص، وردّ عربي من حالة
+//                         الإيجار؛ بلا نيّة أو بلا مستأجر ⇒ لا رد.
 //   • أفعال v2 (عقد docs/aqar-proxy-contract-v2.md — كلها خلف الحارس
 //     نفسه، بلا نموذج صلاحيات جديد): `kpis` و`aging` (البند 5، الجولة 2)
 //     و`apartment_detail` و`apartment_set_rate` (عمولة التحصيل % لكل
@@ -104,11 +111,19 @@ import { mapProvisionReason } from './_shared/pure.ts';
 import { buildOverview } from './_shared/overview.ts';
 import {
   AqarFlowError,
+  forwardInboxMessage,
   rentStatusForOwner,
   reportPaymentFromButton,
   resolvePlatformUserId,
+  resolveTenantByPhoneSoft,
+  selfServiceForOwner,
   verifyTenantCodeForOwner,
 } from './_shared/aqar-flow.ts';
+import {
+  convertInboxMessageText,
+  normalizeInboxMessageType,
+  parseWaTimestamp,
+} from './_shared/inbox.ts';
 import { buildVerifyReplyText } from './_shared/verification-code.ts';
 import {
   ProxyActionError,
@@ -137,6 +152,8 @@ const ACTIONS = new Set([
   'rent_status',
   'verify_code',
   'request_verification_code',
+  'inbox_forward',
+  'self_service',
   ...V2_ACTIONS,
   ...PUSH_CONTROL_ACTIONS,
 ]);
@@ -399,6 +416,94 @@ Deno.serve(async (req: Request) => {
             attempts_left: result.attempts_left,
             tenant_name: result.tenant_name,
             reply_text: replyText,
+          },
+        });
+      } catch (err) {
+        if (err instanceof AqarFlowError) {
+          return json({ ok: false, error: err.message, code: err.code }, err.status);
+        }
+        throw err;
+      }
+    }
+
+    // ── inbox_forward / self_service (صندوق ردود المستأجرين 1.1.1) ──
+    // المنادي أدمن مدعوم موثَّق فوق؛ المالك يُحلّ من platform_user_id —
+    // لا يُقبل owner_id من المتصل مباشرةً أبدًا. التوجيه كتابة فقط
+    // (لا رد للمستأجر من هنا)؛ والخدمة الذاتية تُعيد نص الرد فيرسله
+    // الـ flow بعقدة send_whatsapp.
+    if (action === 'inbox_forward' || action === 'self_service') {
+      try {
+        const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+        if (!phone) {
+          return json({ ok: false, error: 'رقم هاتف المستأجر مطلوب' }, 400);
+        }
+        const platformUserId = body.platform_user_id;
+        if (!isUuid(platformUserId)) {
+          return json({ ok: false, error: 'معرّف العميل غير صالح' }, 400);
+        }
+        const ownerId = await resolveAqarOwnerId(aqar, platformUserId);
+        if (!ownerId) {
+          return json({ ok: false, error: 'العميل غير مربوط بتطبيق عقار بعد' }, 400);
+        }
+
+        if (action === 'inbox_forward') {
+          const waMessageId = typeof body.wa_message_id === 'string' ? body.wa_message_id.trim() : '';
+          if (!waMessageId) {
+            return json({ ok: false, error: 'معرّف رسالة واتساب مطلوب' }, 400);
+          }
+          const messageType = normalizeInboxMessageType(body.message_type);
+          const messageText = convertInboxMessageText(
+            messageType,
+            typeof body.message_text === 'string' ? body.message_text : null,
+          );
+          const waTimestamp = parseWaTimestamp(body.wa_timestamp);
+          const tenant = await resolveTenantByPhoneSoft(aqar, ownerId, phone);
+          const result = await forwardInboxMessage(aqar, ownerId, {
+            tenantId: tenant ? tenant.id : null,
+            waMessageId,
+            messageType,
+            messageText,
+            fromNumber: phone,
+            waTimestamp,
+          });
+          await writeAudit({
+            actor_user_id: ctx.userId,
+            actor_email: ctx.email,
+            target_user_id: platformUserId,
+            action: 'aqar.flow.inbox_forwarded',
+            // بلا نص رسالة ولا رقم كامل — المستأجر والنوع وحدها.
+            new_state: { tenant_id: tenant ? tenant.id : null, message_type: messageType },
+            outcome: 'success',
+          });
+          return json({
+            ok: true,
+            data: {
+              forwarded: result.forwarded,
+              message_id: result.message_id,
+              tenant_id: tenant ? tenant.id : null,
+            },
+          });
+        }
+
+        // self_service
+        const text = typeof body.text === 'string' ? body.text : '';
+        const result = await selfServiceForOwner(aqar, ownerId, phone, text);
+        await writeAudit({
+          actor_user_id: ctx.userId,
+          actor_email: ctx.email,
+          target_user_id: platformUserId,
+          action: 'aqar.flow.self_service_reply',
+          // النيّة وحدها — بلا نص رسالة ولا مبلغ.
+          new_state: { intent: result.intent },
+          outcome: 'success',
+        });
+        return json({
+          ok: true,
+          data: {
+            intent: result.intent,
+            reply_text: result.reply_text,
+            tenant_name: result.tenant_name,
+            tenant_id: result.tenant_id,
           },
         });
       } catch (err) {

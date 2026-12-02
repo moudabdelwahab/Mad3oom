@@ -511,12 +511,12 @@ async function h_switch(cfg: any, raw: any, ctx: Ctx) {
 }
 
 /**
- * عقدة aqar-admin-proxy (25/26/27) — النطاق محصور بالبروكسي وحده.
+ * عقدة aqar-admin-proxy (25/26/27 + صندوق المستأجرين 1.1.1) — النطاق محصور بالبروكسي وحده.
  *
  * لا تعيد تفعيل عقدة `action.api_request` العامة: تلك عقدة بلا handler
  * ولا مصادقة عبر المشاريع، وتبقى معطّلة عمدًا. هذه العقدة تنادي فعلًا
  * واحدًا من أفعال البروكسي (`payment_report` / `rent_status` /
- * `verify_code`) فقط، بسياق المنادي، وتعيد مخرجات `aqar.*` لعقد الرد
+ * `verify_code` / `inbox_forward` / `self_service`) فقط، بسياق المنادي، وتعيد مخرجات `aqar.*` لعقد الرد
  * التالية.
  *
  * سلسلة المصادقة: الـ JWT الذي فوّض هذا التشغيل (جلسة موظف مدعوم)
@@ -526,20 +526,24 @@ async function h_switch(cfg: any, raw: any, ctx: Ctx) {
  * هنا قبل أي نداء — لا مفتاح خدمة ولا بديل صامت.
  *
  * الإعداد (بعد الاستبدال):
- *   proxy_action: 'payment_report' | 'rent_status' | 'verify_code'
+ *   proxy_action: 'payment_report' | 'rent_status' | 'verify_code' | 'inbox_forward' | 'self_service'
  *   button_payload: حمولة الزر (مثال {{message.text}} = PAY_CONFIRM:<outbox_id>)
  *   outbox_id: بديل عن button_payload (يُبنى منه PAY_CONFIRM:<id>)
- *   phone: رقم المستأجر (rent_status / verify_code؛ الافتراضي {{message.from_number}})
+ *   phone: رقم المستأجر (rent_status / verify_code / inbox_forward / self_service؛ الافتراضي {{message.from_number}})
  *   code: نص الرسالة الخام (verify_code؛ الافتراضي {{message.text}} —
  *         الاستخراج (أول 6 أرقام) يتم خادميًا في البروكسي، فالعقدة
  *         تمرّر النص الخام ولا تستخرج شيئًا)
- *   platform_user_id: مالك رقم الواتساب على مدعوم (rent_status / verify_code)
+ *   wa_message_id: معرّف رسالة ميتا (inbox_forward؛ الافتراضي {{message.id}})
+ *   message_type: نوع الرسالة (inbox_forward؛ الافتراضي {{message.type}})
+ *   message_text: نص الرسالة الخام (inbox_forward / self_service؛ الافتراضي {{message.text}})
+ *   wa_timestamp: وقت الرسالة عند ميتا (inbox_forward؛ الافتراضي {{message.timestamp}})
+ *   platform_user_id: مالك رقم الواتساب على مدعوم (rent_status / verify_code / inbox_forward / self_service)
  *   note: ملاحظة تُحفظ في source_text (payment_report، اختياري)
  */
 async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
   const proxyAction = cfg.proxy_action;
-  if (proxyAction !== "payment_report" && proxyAction !== "rent_status" && proxyAction !== "verify_code") {
-    throw new Error("aqar_proxy_call: proxy_action يجب أن يكون payment_report أو rent_status أو verify_code");
+  if (proxyAction !== "payment_report" && proxyAction !== "rent_status" && proxyAction !== "verify_code" && proxyAction !== "inbox_forward" && proxyAction !== "self_service") {
+    throw new Error("aqar_proxy_call: proxy_action يجب أن يكون payment_report أو rent_status أو verify_code أو inbox_forward أو self_service");
   }
   if (ctx.dryRun) {
     const preview: Record<string, any> = {
@@ -551,6 +555,16 @@ async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
       preview["aqar.verify_reason"] = null;
       preview["aqar.attempts_left"] = null;
       preview["aqar.tenant_name"] = null;
+    }
+    if (proxyAction === "inbox_forward") {
+      preview["aqar.inbox_forwarded"] = null;
+      preview["aqar.inbox_message_id"] = null;
+      preview["aqar.tenant_id"] = null;
+    }
+    if (proxyAction === "self_service") {
+      preview["aqar.self_service_intent"] = null;
+      preview["aqar.tenant_name"] = null;
+      preview["aqar.tenant_id"] = null;
     }
     return dryRunResult(`[معاينة] كان سيتم استدعاء aqar-admin-proxy (${proxyAction})`, preview);
   }
@@ -575,6 +589,27 @@ async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
     if (!platformUserId) throw new Error("aqar_proxy_call: platform_user_id مطلوب للتحقق بالرمز (مالك رقم الواتساب على مدعوم)");
     body.phone = phone;
     body.code = code;
+    body.platform_user_id = platformUserId;
+  } else if (proxyAction === "inbox_forward") {
+    const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
+    if (!phone) throw new Error("aqar_proxy_call: phone مطلوب لتوجيه الرسالة (أو {{message.from_number}})");
+    const waMessageId = (cfg.wa_message_id || "").toString().trim() || String(getVar(ctx.vars, "message.id") || "").trim();
+    if (!waMessageId) throw new Error("aqar_proxy_call: wa_message_id مطلوب لتوجيه الرسالة (أو {{message.id}})");
+    const platformUserId = (cfg.platform_user_id || "").toString().trim();
+    if (!platformUserId) throw new Error("aqar_proxy_call: platform_user_id مطلوب لتوجيه الرسالة (مالك رقم الواتساب على مدعوم)");
+    body.phone = phone;
+    body.wa_message_id = waMessageId;
+    body.message_type = (cfg.message_type || "").toString() || String(getVar(ctx.vars, "message.type") || "");
+    body.message_text = (cfg.message_text || "").toString() || String(getVar(ctx.vars, "message.text") || "");
+    body.wa_timestamp = (cfg.wa_timestamp || "").toString() || String(getVar(ctx.vars, "message.timestamp") || "");
+    body.platform_user_id = platformUserId;
+  } else if (proxyAction === "self_service") {
+    const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
+    if (!phone) throw new Error("aqar_proxy_call: phone مطلوب للخدمة الذاتية (أو {{message.from_number}})");
+    const platformUserId = (cfg.platform_user_id || "").toString().trim();
+    if (!platformUserId) throw new Error("aqar_proxy_call: platform_user_id مطلوب للخدمة الذاتية (مالك رقم الواتساب على مدعوم)");
+    body.phone = phone;
+    body.text = (cfg.text || "").toString() || String(getVar(ctx.vars, "message.text") || "");
     body.platform_user_id = platformUserId;
   } else {
     const phone = (cfg.phone || "").toString().trim() || String(getVar(ctx.vars, "message.from_number") || "").trim();
@@ -614,6 +649,15 @@ async function h_aqar_proxy_call(cfg: any, raw: any, ctx: Ctx) {
     output["aqar.attempts_left"] = result.attempts_left ?? null;
     output["aqar.reply_text"] = result.reply_text ?? null;
     output["aqar.tenant_name"] = result.tenant_name ?? null;
+  } else if (proxyAction === "inbox_forward") {
+    output["aqar.inbox_forwarded"] = result.forwarded ?? false;
+    output["aqar.inbox_message_id"] = result.message_id ?? null;
+    output["aqar.tenant_id"] = result.tenant_id ?? null;
+  } else if (proxyAction === "self_service") {
+    output["aqar.self_service_intent"] = result.intent ?? null;
+    output["aqar.reply_text"] = result.reply_text ?? null;
+    output["aqar.tenant_name"] = result.tenant_name ?? null;
+    output["aqar.tenant_id"] = result.tenant_id ?? null;
   } else {
     output["aqar.tenant_name"] = result.tenant_name ?? null;
     output["aqar.apartment_number"] = result.apartment_number ?? null;
