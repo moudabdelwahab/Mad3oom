@@ -1,5 +1,8 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+// ملاحظة حزم: supabase-js من esm.sh (كما في aqar-admin-proxy) لا من jsr: —
+// حزّام esbuild المحلي لا يحلّ إعادة تصدير npm: داخل مصدر jsr:،
+// فيفشل الحزم. سطر الأنواع edge-runtime.d.ts أُزيل للسبب نفسه
+// (أنواع فقط، بلا أثر تشغيلي). السلوك كما هو: نفس المكتبة v2.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assertWorkflowTicketAllowed } from "./ticket-guard.js";
 import { emailConfig, senderFor, sendEmail } from "../_shared/email.js";
 import { esc as escapeHtml, ticketEmail } from "../_shared/ticket-email.js";
