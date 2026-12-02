@@ -42,6 +42,12 @@ import {
   MAX_VERIFICATION_ATTEMPTS,
   type VerifyResultCode,
 } from './verification-code.ts';
+import {
+  buildSelfServiceReply,
+  detectSelfServiceIntent,
+  type SelfServiceIntent,
+  type SelfServiceRentStatus,
+} from './self-service.ts';
 
 type Row = Record<string, unknown>;
 
@@ -621,5 +627,179 @@ export async function verifyTenantCodeForOwner(
     attempts_left: mapped.attemptsLeft,
     tenant_id: tenantId,
     tenant_name: tenantName,
+  };
+}
+
+// =============================================================================
+// توجيه ردود المستأجرين + الخدمة الذاتية (البند 1.1.1 — مرآة aqar-api)
+// =============================================================================
+// مرآة `getTenantByPhone` / `getRentStatus` في
+// `aqar-api/_shared/aqar-service.ts` + قواعد `selfService.ts` في
+// dispatch — نفس القواعد حرفيًا، لا نسخة ثانية من المنطق. البروكسي
+// لا ينادي aqar-api بـ HTTP (لا يملك مفتاحه) بل يستخدم مفتاح خدمة
+// عقار المخزّن خادميًا وينادي RPC عقار مباشرةً.
+//
+// حلّ الرقم ← مستأجر هنا «ناعم» عمدًا (يختلف عن `verify_code`):
+// رقم غير مربوط أو مبهم لا يرمي خطأً — التوجيه يحفظ الرسالة بلا
+// مستأجر (`tenant_id = null`، محادثة «غير معروف»)، والخدمة الذاتية
+// ترد بـ `{intent: null, reply_text: null}` بلا رد (لا يُكشَف
+// للمرسِل أن الرقم غير معروف).
+// =============================================================================
+
+/**
+ * حلّ مستأجر المالك برقم هاتفه — بلا رمي: غير موجود أو مبهم ⇒ null.
+ * الطبقات الثلاث كما في `resolveTenantByPhoneForVerify` (رابط صريح →
+ * رقم كامل → آخر-8 وحيد)؛ التصادم يُسجَّل تحذيرًا ولا يُختار أحد.
+ */
+export async function resolveTenantByPhoneSoft(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  phone: string,
+): Promise<TenantRow | null> {
+  try {
+    return await resolveTenantByPhoneForVerify(aqar, ownerId, phone);
+  } catch (err) {
+    if (err instanceof AqarFlowError && (err.code === 'tenant_not_found' || err.code === 'ambiguous_tenant')) {
+      if (err.code === 'ambiguous_tenant') {
+        console.warn(
+          `resolveTenantByPhoneSoft: الرقم مبهم للمالك ${ownerId} — بلا مستأجر؛ يُحفَظ كغير معروف`,
+        );
+      }
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * حالة الإيجار الحالية لمستأجر — مرآة `getRentStatus` في aqar-api.
+ * المستحق هو الإيجار الشهري كاملًا (القرار #7)؛ العمولة داخلية ولا
+ * تصل للمستأجر أبدًا، فلا تُستخدم `collectedAmount` (إيجار × نسبة)
+ * هنا. المدفوع = ما جُمع من الفترة الحالية بحالات confirmed/partial.
+ */
+export async function getSelfServiceRentStatus(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  tenantId: string,
+): Promise<SelfServiceRentStatus> {
+  await assertAqarAppAccess(aqar, ownerId);
+  const tenant = await getTenantById(aqar, ownerId, tenantId);
+  const apartment = await getApartment(aqar, ownerId, tenant.apartment_id);
+  const due = Number(apartment.monthly_rent) || 0;
+  const status = str(apartment.rent_status);
+  const isPaid = status === 'paid';
+  const period = currentPeriod();
+  const { data: paidRows, error: paidErr } = await aqar
+    .from('payment_records')
+    .select('amount, status')
+    .eq('owner_id', ownerId)
+    .eq('apartment_id', apartment.id)
+    .eq('period', period)
+    .in('status', ['confirmed', 'partial']);
+  if (paidErr) throw new AqarFlowError('rent_status_lookup_failed', 500, 'تعذّرت قراءة المدفوعات');
+  const amountPaid = Math.round(
+    (((paidRows as Array<{ amount: number | string }> | null) ?? [])
+      .reduce((sum, r) => sum + (Number(r.amount) || 0), 0) * 100),
+  ) / 100;
+  const amountRemaining = Math.max(0, Math.round((due - amountPaid) * 100) / 100);
+  return {
+    tenant_name: str(tenant.full_name),
+    apartment_number: str(apartment.apartment_number),
+    monthly_rent: due,
+    amount_paid: amountPaid,
+    amount_remaining: isPaid ? 0 : amountRemaining,
+    is_paid: isPaid,
+    is_partially_paid: amountPaid > 0 && amountRemaining > 0,
+    due_day: num(apartment.due_day) ?? 0,
+    rent_status: status,
+  };
+}
+
+export interface ForwardInboxMessageResult {
+  forwarded: boolean;
+  message_id: string;
+}
+
+/**
+ * يدرج رسالة واردة في `aqar.tenant_messages` عبر RPC
+ * `insert_tenant_message` (مفتاح الخدمة وحده يكتب). التكرار (إعادة
+ * إرسال ميتا لنفس `wa_message_id`) يُكتشَف قبل الإدراج فيُعاد
+ * المعرّف الموجود مع `forwarded: false` — لا صف ثانٍ أبدًا.
+ */
+export async function forwardInboxMessage(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  args: {
+    tenantId: string | null;
+    waMessageId: string;
+    messageType: string;
+    messageText: string | null;
+    fromNumber: string;
+    waTimestamp: string | null;
+  },
+): Promise<ForwardInboxMessageResult> {
+  await assertAqarAppAccess(aqar, ownerId);
+  const { data: existing, error: exErr } = await aqar
+    .from('tenant_messages')
+    .select('id')
+    .eq('owner_id', ownerId)
+    .eq('wa_message_id', args.waMessageId)
+    .eq('direction', 'inbound')
+    .maybeSingle();
+  if (exErr) throw new AqarFlowError('inbox_duplicate_check_failed', 500, 'تعذّر فحص تكرار الرسالة');
+  if (existing) {
+    return { forwarded: false, message_id: str((existing as Row).id) };
+  }
+  const { data, error } = await aqar.rpc('insert_tenant_message', {
+    p_owner_id: ownerId,
+    p_tenant_id: args.tenantId,
+    p_wa_message_id: args.waMessageId,
+    p_direction: 'inbound',
+    p_message_type: args.messageType,
+    p_message_text: args.messageText,
+    p_from_number: args.fromNumber,
+    p_wa_timestamp: args.waTimestamp,
+  });
+  if (error) throw new AqarFlowError('inbox_forward_failed', 500, 'تعذّر توجيه الرسالة');
+  const messageId = typeof data === 'string' ? data : str((data as Row | null)?.id);
+  if (!messageId) throw new AqarFlowError('inbox_forward_failed', 500, 'تعذّر توجيه الرسالة');
+  return { forwarded: true, message_id: messageId };
+}
+
+export interface SelfServiceResult {
+  intent: SelfServiceIntent | null;
+  reply_text: string | null;
+  tenant_id: string | null;
+  tenant_name: string | null;
+}
+
+/**
+ * الخدمة الذاتية لمستأجر — مرآة `selfService.ts` في dispatch.
+ * الترتيب: حلّ المستأجر (ناعم) → النيّة → حالة الإيجار → نص الرد.
+ * مستأجر غير محلول أو نص بلا نيّة ⇒ `{intent: null, reply_text: null}`
+ * بلا رد — لا يُكشَف للمرسِل أن الرقم غير معروف ولا تُبنى إجابة
+ * من نص لا يحمل نيّة. قراءة فقط — بلا كتابة حالة.
+ */
+export async function selfServiceForOwner(
+  aqar: SupabaseClient<any, 'aqar', any>,
+  ownerId: string,
+  phone: string,
+  text: string,
+): Promise<SelfServiceResult> {
+  await assertAqarAppAccess(aqar, ownerId);
+  const tenant = await resolveTenantByPhoneSoft(aqar, ownerId, phone);
+  if (!tenant) {
+    return { intent: null, reply_text: null, tenant_id: null, tenant_name: null };
+  }
+  const intent = detectSelfServiceIntent(text);
+  if (!intent) {
+    return { intent: null, reply_text: null, tenant_id: tenant.id, tenant_name: str(tenant.full_name) };
+  }
+  const status = await getSelfServiceRentStatus(aqar, ownerId, tenant.id);
+  return {
+    intent,
+    reply_text: buildSelfServiceReply(intent, status),
+    tenant_id: tenant.id,
+    tenant_name: str(tenant.full_name),
   };
 }

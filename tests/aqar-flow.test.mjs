@@ -1,5 +1,5 @@
 // Static tests for the Aqar button → auto-reply path via the proxy
-// (items 25/26/28 + template-contract item 13, Mad3oom side).
+// (items 25/26/28 + template-contract item 13 + inbox/self-service 1.1.1, Mad3oom side).
 //
 // The flow engine (wf-executor) and the proxy import jsr:/https:
 // specifiers Node cannot resolve, so they are asserted against their
@@ -189,4 +189,101 @@ test('migration 163: لا سرّ ولا external_integration في الترحيل
   const sql = read(MIG);
   assert.doesNotMatch(sql, /external_integration/i);
   assert.doesNotMatch(sql, /AQAR_SERVICE_ROLE_KEY\s*=/);
+});
+
+// ── (1.1.1) صندوق ردود المستأجرين: inbox_forward + self_service ──────
+const SELF_SERVICE = 'supabase/functions/aqar-admin-proxy/_shared/self-service.ts';
+const INBOX = 'supabase/functions/aqar-admin-proxy/_shared/inbox.ts';
+
+test('wf-executor: حارس aqar_proxy_call يقبل inbox_forward و self_service', () => {
+  const src = read(WF);
+  const handler = src.slice(src.indexOf('async function h_aqar_proxy_call'), src.indexOf('const NODE_REGISTRY'));
+  assert.match(handler, /proxyAction !== "inbox_forward" && proxyAction !== "self_service"/);
+  assert.match(handler, /proxy_action يجب أن يكون payment_report أو rent_status أو verify_code أو inbox_forward أو self_service/);
+});
+
+test('wf-executor: جسم inbox_forward ومخرجاته — بلا شرط نص', () => {
+  const src = read(WF);
+  const handler = src.slice(src.indexOf('async function h_aqar_proxy_call'), src.indexOf('const NODE_REGISTRY'));
+  assert.match(handler, /body\.wa_message_id = waMessageId;/);
+  assert.match(handler, /body\.message_type = \(cfg\.message_type/);
+  assert.match(handler, /body\.message_text = \(cfg\.message_text/);
+  assert.match(handler, /body\.wa_timestamp = \(cfg\.wa_timestamp/);
+  assert.match(handler, /output\["aqar\.inbox_forwarded"\] = result\.forwarded \?\? false;/);
+  assert.match(handler, /output\["aqar\.inbox_message_id"\] = result\.message_id \?\? null;/);
+  assert.match(handler, /output\["aqar\.tenant_id"\] = result\.tenant_id \?\? null;/);
+  assert.match(handler, /preview\["aqar\.inbox_forwarded"\] = null;/);
+});
+
+test('wf-executor: جسم self_service ومخرجاته — النص الخام كما هو', () => {
+  const src = read(WF);
+  const handler = src.slice(src.indexOf('async function h_aqar_proxy_call'), src.indexOf('const NODE_REGISTRY'));
+  assert.match(handler, /body\.text = \(cfg\.text/);
+  assert.match(handler, /output\["aqar\.self_service_intent"\] = result\.intent \?\? null;/);
+  assert.match(handler, /preview\["aqar\.self_service_intent"\] = null;/);
+  // العقدة لا تستخرج نيّة ولا رمزًا — الاستخراج خادمي في البروكسي.
+  assert.doesNotMatch(handler, /detectSelfServiceIntent|extractVerificationCode/);
+});
+
+test('proxy: فعلا inbox_forward و self_service مسجلان ومحروسان', () => {
+  const src = read(PROXY);
+  assert.match(src, /'inbox_forward',\n\s+'self_service',/);
+  assert.match(src, /if \(action === 'inbox_forward' \|\| action === 'self_service'\) \{/);
+  assert.match(src, /forwardInboxMessage\(/);
+  assert.match(src, /selfServiceForOwner\(/);
+  assert.match(src, /aqar\.flow\.inbox_forwarded/);
+  assert.match(src, /aqar\.flow\.self_service_reply/);
+});
+
+test('proxy: التدقيق بلا نص رسالة ولا رقم كامل ولا مبلغ', () => {
+  const src = read(PROXY);
+  const branch = src.slice(src.indexOf("if (action === 'inbox_forward'"), src.indexOf("if (action === 'request_verification_code')"));
+  assert.match(branch, /new_state: \{ tenant_id: tenant \? tenant\.id : null, message_type: messageType \}/);
+  assert.match(branch, /new_state: \{ intent: result\.intent \}/);
+  assert.doesNotMatch(branch, /message_text: body\.message_text|from_number|phone_masked/);
+});
+
+test('proxy flow: التوجيه يدرج أو يعيد الموجود؛ بلا تخمين مستأجر', () => {
+  const src = read(FLOW);
+  assert.match(src, /export async function forwardInboxMessage\(/);
+  assert.match(src, /aqar\.rpc\('insert_tenant_message'/);
+  assert.match(src, /p_direction: 'inbound',/);
+  assert.match(src, /forwarded: false, message_id:/);
+  assert.match(src, /forwarded: true, message_id: messageId/);
+  assert.match(src, /export async function resolveTenantByPhoneSoft\(/);
+  assert.match(src, /tenant_not_found' \|\| err\.code === 'ambiguous_tenant'/);
+});
+
+test('proxy flow: الخدمة الذاتية — ناعمة: بلا مستأجر أو بلا نيّة ⇒ لا رد', () => {
+  const src = read(FLOW);
+  assert.match(src, /export async function selfServiceForOwner\(/);
+  assert.match(src, /detectSelfServiceIntent\(text\)/);
+  assert.match(src, /buildSelfServiceReply\(intent, status\)/);
+  assert.match(src, /return \{ intent: null, reply_text: null, tenant_id: null, tenant_name: null \};/);
+  assert.match(src, /export async function getSelfServiceRentStatus\(/);
+  assert.match(src, /const due = Number\(apartment\.monthly_rent\) \|\| 0;/);
+  assert.match(src, /\.in\('status', \['confirmed', 'partial'\]\)/);
+  // المستحق إيجار كامل (القرار #7) — لا إيجار × نسبة هنا.
+  const fn = src.slice(src.indexOf('export async function getSelfServiceRentStatus'), src.indexOf('export interface ForwardInboxMessageResult'));
+  assert.doesNotMatch(fn, /collectedAmount/);
+});
+
+test('proxy self-service: مرآة خالصة بلا استيراد — نفس دوال المرجع', () => {
+  const src = read(SELF_SERVICE);
+  assert.doesNotMatch(src, /^import /m);
+  assert.match(src, /export function detectSelfServiceIntent/);
+  assert.match(src, /export function buildSelfServiceReply/);
+  assert.match(src, /export function normalizeArabicText/);
+  assert.match(src, /مسدَّد بالكامل لهذا الشهر/);
+  assert.match(src, /يوم الاستحقاق/);
+});
+
+test('proxy inbox: تحويل النوع والنص والوقت خالص ومثبت', () => {
+  const src = read(INBOX);
+  assert.doesNotMatch(src, /^import /m);
+  assert.match(src, /export function normalizeInboxMessageType/);
+  assert.match(src, /export function convertInboxMessageText/);
+  assert.match(src, /export function parseWaTimestamp/);
+  assert.match(src, /'\[image\]'/);
+  assert.match(src, /'unknown'/);
 });
