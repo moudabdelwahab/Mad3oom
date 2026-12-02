@@ -1,0 +1,826 @@
+/**
+ * agent-hub.js — مركز الوكلاء (Agent Hub) في لوحة المالك.
+ *
+ * نسخة عرض أولى: كل البيانات الظاهرة بيانات تجريبية موسومة، ولا يوجد اتصال
+ * حي بأي مزوّد خارجي. التغييرات التي يجريها المالك (مهام/ذاكرة/موافقات/
+ * إعدادات) تُحفظ محلياً في localStorage فقط، حتى تتوفر جداول §15 على الخادم.
+ * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
+ *
+ * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
+ * stateBlock + esc من assets/js/owner/owner-page.js، ونفس قشرة المالك.
+ * بيانات الوكلاء الحقيقية مستقبلاً من agent-manager + ai_agents (لا استعلام
+ * مباشر من الصفحة)، والاستخدام الحقيقي من ai_usage_events.
+ */
+import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock } from '/assets/js/owner/owner-page.js';
+
+const $ = (id) => document.getElementById(id);
+const LS = {
+    tasks: 'mad3oom-agent-hub-tasks-v1',
+    memory: 'mad3oom-agent-hub-memory-v1',
+    approvals: 'mad3oom-agent-hub-approvals-v1',
+    audit: 'mad3oom-agent-hub-audit-v1',
+    settings: 'mad3oom-agent-hub-settings-v1',
+    drafts: 'mad3oom-agent-hub-drafts-v1',
+    mode: 'mad3oom-agent-hub-mode-v1',
+};
+function loadLS(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+}
+function saveLS(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* مساحة ممتلئة أو وضع خاص — يبقى التغيير في الجلسة فقط */ }
+}
+
+/* ───────────────────────── بيانات العرض (موسومة تجريبي) ───────────────────────── */
+const AGENTS = [
+    {
+        id: 'chatgpt', name: 'ChatGPT', provider: 'OpenAI', iconClass: '',
+        role: 'الاستدلال والتحليل الاستراتيجي',
+        model: 'GPT — عبر ai-gateway (غير مُكوَّن بعد)',
+        status: 'demo', statusLabel: 'متصل (تجريبي)', statusTone: 'status-tone-warning',
+        caps: ['التحليل', 'التخطيط', 'مراجعة الكود', 'البحث'],
+        lastActivity: '— لا نشاط حي بعد', activity: 'في وضع العرض',
+        note: 'مثال توضيحي فقط — ليس اتصالاً حياً بـ OpenAI.',
+    },
+    {
+        id: 'muse', name: 'Meta Muse', provider: 'Meta', iconClass: 'hub-agent-icon--muse',
+        role: 'البرمجة والتنفيذ',
+        model: 'يتطلب تكامل Meta — غير متاح بعد',
+        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
+        caps: ['البرمجة', 'التحليل', 'التنفيذ'],
+        lastActivity: '—', activity: 'غير متصل',
+        note: 'القدرات رهن التكاملات المتاحة. لا توجد نقطة نهاية مخترعة هنا.',
+    },
+    {
+        id: 'claude', name: 'Claude', provider: 'Anthropic', iconClass: 'hub-agent-icon--claude',
+        role: 'التوثيق وتحليل الكود',
+        model: 'يتطلب تكامل Anthropic — غير متاح بعد',
+        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
+        caps: ['الكتابة', 'الاستدلال', 'مراجعة الكود'],
+        lastActivity: '—', activity: 'غير متصل',
+        note: 'القدرات رهن التكاملات المتاحة. لا توجد نقطة نهاية مخترعة هنا.',
+    },
+    {
+        id: 'orchestrator', name: 'Mad3oom Orchestrator', provider: 'داخلي', iconClass: 'hub-agent-icon--orchestrator',
+        role: 'تنسيق الوكلاء والإشراف',
+        model: 'منسّق محلي — يعمل داخل مدعوم',
+        status: 'local', statusLabel: 'متاح (محلي)', statusTone: 'status-tone-success',
+        caps: ['توجيه المهام', 'إدارة السياق', 'التقييم', 'الأذونات'],
+        lastActivity: 'يعمل الآن', activity: 'يراقب الجلسة التجريبية',
+        note: 'المنسّق الوحيد العامل فعلياً في هذه النسخة — محلياً فقط.',
+    },
+];
+const AGENT_NAME = Object.fromEntries(AGENTS.map((a) => [a.id, a.name]));
+
+const TASK_STATUSES = {
+    pending: 'معلّقة', assigned: 'مُسندة', running: 'قيد التنفيذ', waiting: 'بانتظار وكيل',
+    review: 'قيد المراجعة', approval: 'بانتظار الموافقة', completed: 'مكتملة', failed: 'فاشلة',
+};
+const TASK_STATUS_ORDER = ['pending', 'assigned', 'running', 'review', 'approval', 'completed'];
+const PRIORITY_LABEL = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
+
+const SEED_TASKS = [
+    { id: 'TASK-101', title: 'مراجعة مسودة تصميم مركز الوكلاء', desc: 'مراجعة هيكل الصفحة وبطاقات الوكلاء واقتراح تحسينات.', agent: 'chatgpt', collaborators: ['claude'], priority: 'high', created: '2026-12-03', deadline: '2026-12-05', status: 'review', output: 'مسودة مراجعة تجريبية: البنية سليمة، وملاحظة واحدة على مكان بطاقات الحالة.', review: 'بانتظار مراجعة بشرية', demo: true },
+    { id: 'TASK-102', title: 'كتابة وثيقة سياسات الموافقة', desc: 'صياغة قائمة العمليات الحساسة التي تتطلب موافقة بشرية.', agent: 'claude', collaborators: [], priority: 'medium', created: '2026-12-02', deadline: '', status: 'assigned', output: '', review: '—', demo: true },
+    { id: 'TASK-103', title: 'تنفيذ مخطط تدفق التواصل', desc: 'بناء مخطط Human ← Orchestrator ← Router ← Agents.', agent: 'muse', collaborators: ['orchestrator'], priority: 'medium', created: '2026-12-02', deadline: '2026-12-04', status: 'waiting', output: '', review: '—', demo: true },
+    { id: 'TASK-104', title: 'تلخيص قرارات جلسة المثال', desc: 'تلخيص ما اتفق عليه الوكلاء التجريبيون في جلسة المثال.', agent: 'orchestrator', collaborators: ['chatgpt'], priority: 'low', created: '2026-12-01', deadline: '', status: 'completed', output: 'ملخص تجريبي: اتفاق مبدئي على البنية + نقطة خلاف واحدة.', review: 'مقبول', demo: true },
+];
+const SEED_MESSAGES = [
+    { id: 'm1', from: 'human', type: 'normal', taskId: '', at: '09:12', text: 'نراجع اليوم مسودة تصميم مركز الوكلاء. ChatGPT يبدأ بالتحليل، وClaude يراجع بعده.' },
+    { id: 'm2', from: 'orchestrator', type: 'assignment', taskId: 'TASK-101', at: '09:12', text: 'تم إسناد TASK-101 إلى ChatGPT (تجريبي). المراجعة اللاحقة إلى Claude بعد اكتمال التحليل.' },
+    { id: 'm3', from: 'chatgpt', type: 'normal', taskId: 'TASK-101', at: '09:14', text: 'البنية سليمة: بطاقات الوكلاء واضحة، والتنقّل الداخلي يغطي الأقسام المطلوبة. ملاحظة واحدة: بطاقات الحالة تستحق موضعاً أعلى في الصفحة.' },
+    { id: 'm4', from: 'claude', type: 'review', taskId: 'TASK-101', at: '09:16', text: 'أوافق على التحليل، مع تحفظ: مثال «متصل (تجريبي)» قد يُقرأ كاتصال حي. أقترح شارة أوضح بجانب كل بطاقة.' },
+    { id: 'm5', from: 'chatgpt', type: 'conflict', taskId: 'TASK-101', at: '09:17', text: 'أختلف مع نقل البطاقات للأعلى — الأولوية لمساحة التعاون، لا للحالة. نترك القرار للإنسان.' },
+    { id: 'm6', from: 'orchestrator', type: 'approval', taskId: 'TASK-101', at: '09:18', text: 'نقطة خلاف مسجلة (TASK-101). أُنشئ طلب موافقة APR-201 — القرار النهائي بشري.' },
+];
+const SEED_MEMORY = [
+    { id: 'mem-1', title: 'هوية مدعوم البصرية', cat: 'project', text: 'الأزرق الأساسي #0077CC من توكنز النظام، والواجهة عربية RTL افتراضياً.', agents: ['chatgpt', 'claude', 'orchestrator'], source: 'نظام التصميم', updated: '2026-12-02', demo: true },
+    { id: 'mem-2', title: 'قرار: لا اتصال وهمي', cat: 'decisions', text: 'لا يُعرض أي وكيل تجريبي على أنه متصل فعلياً، ولا يُرسَل رد وهمي باسم وكيل.', agents: ['orchestrator'], source: 'قرار المالك', updated: '2026-12-03', demo: true },
+    { id: 'mem-3', title: 'عقد Hermes عبر agent-manager', cat: 'docs', text: 'POST /v1/chat/completions بصيغة OpenAI، والنموذج الافتراضي hermes-agent. لا يوجد /logs ولا /control.', agents: ['orchestrator', 'muse'], source: 'فحص الكود', updated: '2026-12-03', demo: true },
+    { id: 'mem-4', title: 'تفضيل: الموافقة قبل التنفيذ', cat: 'prefs', text: 'المنسّق يقترح فقط؛ التنفيذ الحساس بموافقة بشرية صريحة.', agents: ['orchestrator'], source: 'إعدادات المركز', updated: '2026-12-03', demo: true },
+    { id: 'mem-5', title: 'سجل TASK-104', cat: 'history', text: 'تلخيص قرارات جلسة المثال — مكتمل ومقبول.', agents: ['chatgpt', 'orchestrator'], source: 'سجل المهام', updated: '2026-12-01', demo: true },
+];
+const MEM_CAT_LABEL = { project: 'سياق المشروع', conversation: 'سياق المحادثة', docs: 'وثائق تقنية', prefs: 'تفضيلات الوكلاء', decisions: 'قرارات واتفاقات', history: 'سجل المهام', kb: 'قاعدة المعرفة' };
+const SEED_APPROVALS = [
+    { id: 'APR-201', title: 'اعتماد موضع بطاقات الحالة', agent: 'orchestrator', action: 'تغيير واجهة: نقل بطاقات الحالة أعلى صفحة المركز', risk: 'low', riskLabel: 'منخفض', status: 'pending', demo: true },
+    { id: 'APR-202', title: 'إرسال رسالة واتساب تجريبية للعميل', agent: 'chatgpt', action: 'رسالة خارجية إلى عميل تجريبي من جلسة المثال', risk: 'high', riskLabel: 'مرتفع', status: 'pending', demo: true },
+    { id: 'APR-200', title: 'حفظ مسودة إعداد OpenAI', agent: 'human', action: 'حفظ إعداد تكامل (بلا أسرار) كمسودة محلية', risk: 'low', riskLabel: 'منخفض', status: 'approved', demo: true },
+];
+const SEED_ACTIVITY = [
+    { at: '2026-12-03 09:18', agent: 'orchestrator', event: 'أنشأ طلب موافقة APR-201 من نقطة خلاف في TASK-101', demo: true },
+    { at: '2026-12-03 09:17', agent: 'chatgpt', event: 'سجّل خلافاً مع Claude حول موضع بطاقات الحالة', demo: true },
+    { at: '2026-12-03 09:16', agent: 'claude', event: 'راجع تحليل TASK-101 واقترح شارة أوضح للتجريبي', demo: true },
+    { at: '2026-12-03 09:14', agent: 'chatgpt', event: 'أكمل مسودة تحليل TASK-101 (تجريبي)', demo: true },
+    { at: '2026-12-03 09:12', agent: 'orchestrator', event: 'أسند TASK-101 إلى ChatGPT (تجريبي)', demo: true },
+    { at: '2026-12-03 09:10', agent: 'human', event: 'فتح جلسة تعاون مثال جديدة', demo: true },
+];
+const INTEGRATIONS = [
+    { id: 'openai', name: 'OpenAI', desc: 'ChatGPT عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
+    { id: 'muse', name: 'Meta Muse', desc: 'وكيل Meta — لا يوجد تكامل معتمد بعد.', status: 'unavailable', statusLabel: 'غير متاح', tone: 'status-neutral', note: 'لا توجد واجهة برمجية معتمدة موثقة للربط بعد.' },
+    { id: 'anthropic', name: 'Anthropic', desc: 'Claude عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
+    { id: 'mcp', name: 'Custom MCP Servers', desc: 'خوادم MCP مخصصة — تُدار من mcp_servers.', status: 'pending', statusLabel: 'قيد الإعداد', tone: 'status-tone-warning', note: 'خوادم MCP في مدعوم قائمة (mcp_tools_catalog) لكن بلا أدوات خاصة بالوكلاء بعد.' },
+    { id: 'future', name: 'مزوّدون مستقبليون', desc: 'مكان محجوز لمزوّدين جدد يُضافون لاحقاً.', status: 'unavailable', statusLabel: 'غير متاح', tone: 'status-neutral', note: 'يُضاف المزوّد الجديد إلى ai_provider_catalog أولاً.' },
+];
+const MODE_LABEL = { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ', debate: 'نقاش ومراجعة', sequential: 'سير عمل متسلسل', autonomous: 'تنسيق ذاتي' };
+
+/* ───────────────────────── الحالة (محلية) ───────────────────────── */
+let tasks = loadLS(LS.tasks, SEED_TASKS);
+let memory = loadLS(LS.memory, SEED_MEMORY);
+let approvals = loadLS(LS.approvals, SEED_APPROVALS);
+let audit = loadLS(LS.audit, []);
+let settings = loadLS(LS.settings, { approve_prod_code: true, approve_db: true, approve_external: true, approve_financial: true, autonomous_full: false });
+let drafts = loadLS(LS.drafts, {});
+let mode = localStorage.getItem(LS.mode) || 'direct';
+let messages = SEED_MESSAGES.slice();
+let replyTo = null;
+let memCat = '';
+let msgSeq = 100;
+
+const nowStamp = () => new Date().toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+/* ───────────────────────── التنقّل الداخلي ───────────────────────── */
+const SECTIONS = ['overview', 'directory', 'workspace', 'tasks', 'memory', 'activity', 'integrations', 'approvals', 'analytics', 'settings'];
+function showSection(name) {
+    if (!SECTIONS.includes(name)) name = 'overview';
+    document.querySelectorAll('[data-hub-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.hubTab === name));
+    document.querySelectorAll('[data-hub-section]').forEach((s) => { s.hidden = s.dataset.hubSection !== name; });
+    if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+}
+function goSection(name) { showSection(name); $(`hubTabs`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+
+/* ───────────────────────── بطاقات الوكلاء ───────────────────────── */
+function renderAgents() {
+    $('agentCards').innerHTML = AGENTS.map((a) => `
+        <article class="hub-agent-card" data-agent="${esc(a.id)}">
+            <div class="hub-agent-head">
+                <span class="hub-agent-icon ${esc(a.iconClass)}" aria-hidden="true">${esc(a.name.slice(0, 1))}</span>
+                <div>
+                    <h3 class="hub-agent-name">${esc(a.name)}</h3>
+                    <p class="hub-agent-provider">${esc(a.provider)}</p>
+                </div>
+                <span class="pill ${esc(a.statusTone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(a.statusLabel)}</span>
+            </div>
+            <p class="hub-agent-role"><strong>الدور:</strong> ${esc(a.role)}</p>
+            <p class="hub-agent-meta">${esc(a.model)}</p>
+            <ul class="hub-agent-caps">${a.caps.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+            <p class="hub-agent-meta">آخر نشاط: ${esc(a.lastActivity)} · ${esc(a.activity)}</p>
+            <p class="hub-agent-meta">${esc(a.note)}</p>
+            <div class="hub-agent-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-agent-config="${esc(a.id)}">تكوين</button>
+                <button type="button" class="btn btn-outline btn-sm" data-agent-details="${esc(a.id)}">التفاصيل</button>
+                <button type="button" class="btn btn-primary btn-sm" data-agent-open="${esc(a.id)}">فتح مساحة العمل</button>
+            </div>
+        </article>`).join('');
+    $('agentCards').querySelectorAll('[data-agent-details]').forEach((b) => b.addEventListener('click', () => openAgentDetails(b.dataset.agentDetails)));
+    $('agentCards').querySelectorAll('[data-agent-config]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.agentConfig)));
+    $('agentCards').querySelectorAll('[data-agent-open]').forEach((b) => b.addEventListener('click', () => {
+        const agent = AGENTS.find((a) => a.id === b.dataset.agentOpen);
+        $('composerAgent').value = agent.id;
+        showSection('workspace');
+        announce(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
+    }));
+}
+function openAgentDetails(id) {
+    const a = AGENTS.find((x) => x.id === id);
+    if (!a) return;
+    openModal({
+        title: `${a.name} — التفاصيل`,
+        html: `<div class="hub-form-grid">
+            <p><strong>المزوّد:</strong> ${esc(a.provider)}</p>
+            <p><strong>الدور:</strong> ${esc(a.role)}</p>
+            <p><strong>النموذج/الاتصال:</strong> ${esc(a.model)}</p>
+            <p><strong>الحالة:</strong> ${esc(a.statusLabel)}</p>
+            <p><strong>القدرات:</strong> ${esc(a.caps.join('، '))}</p>
+            <p><strong>آخر نشاط:</strong> ${esc(a.lastActivity)}</p>
+            <p class="panel-subtitle">${esc(a.note)}</p>
+            <p class="panel-subtitle">البيانات الحقيقية للوكيل (ai_agents) تُقرأ عبر agent-manager عند توفر الجداول — هذه البطاقة عرض أولي.</p>
+        </div>`,
+    });
+}
+
+/* ───────────────────────── دليل الوكلاء ───────────────────────── */
+function agentTypeRow(a) {
+    if (a.id === 'orchestrator') return { type: 'internal', typeLabel: 'داخلي', endpoint: 'محلي — داخل مدعوم', health: 'سليم (محلي)' };
+    if (a.id === 'chatgpt') return { type: 'api', typeLabel: 'API', endpoint: 'ai-gateway — غير مُكوَّن بعد', health: 'غير معروف — بلا اتصال' };
+    return { type: 'api', typeLabel: 'API', endpoint: '— يتطلب إعداد تكامل', health: 'غير متاح' };
+}
+function renderDirectory() {
+    const q = ($('directorySearch').value || '').trim();
+    const type = $('directoryTypeFilter').value || '';
+    const rows = AGENTS.map((a) => ({ ...a, ...agentTypeRow(a) }))
+        .filter((r) => (!q || `${r.name} ${r.provider}`.includes(q)) && (!type || r.type === type));
+    $('directoryTable').innerHTML = table(
+        ['الوكيل', 'المزوّد', 'نوع الاتصال', 'نقطة النهاية', 'القدرات', 'الصلاحيات', 'الوصول للسياق', 'حدود التنفيذ', 'الحالة الصحية'],
+        rows,
+        (r) => `<tr>
+            <td><strong>${esc(r.name)}</strong></td>
+            <td>${esc(r.provider)}</td>
+            <td>${esc(r.typeLabel)}</td>
+            <td dir="ltr" style="text-align:right">${esc(r.endpoint)}</td>
+            <td>${esc(r.caps.join('، '))}</td>
+            <td>${r.id === 'orchestrator' ? 'توجيه ومراقبة فقط — بلا تنفيذ حساس' : 'بلا صلاحيات تنفيذ حتى التكوين'}</td>
+            <td>${r.id === 'orchestrator' ? 'سياق الجلسة' : 'يُحدَّد عند التكوين'}</td>
+            <td>${r.id === 'orchestrator' ? 'محلي' : '—'}</td>
+            <td><span class="pill ${esc(r.statusTone)}">${esc(r.statusLabel)}</span></td>
+        </tr>`,
+        { empty: 'لا وكلاء مطابقون للبحث. جرّب كلمة أخرى أو ألغِ فلتر النوع.' },
+    );
+}
+
+/* ───────────────────────── مساحة التعاون ───────────────────────── */
+const MSG_TYPE_LABEL = { normal: 'رد عادي', assignment: 'إسناد مهمة', completion: 'إكمال مهمة', code: 'مقترح كود', review: 'مراجعة', conflict: 'خلاف', approval: 'طلب موافقة', system: 'إشعار نظام' };
+function renderParticipants() {
+    $('participantsList').innerHTML = AGENTS.map((a) => `
+        <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''} ${a.status === 'demo' ? 'is-demo' : ''}">
+            <span class="hub-dot" aria-hidden="true"></span>
+            <span><strong>${esc(a.name)}</strong> <small>${esc(a.role)} · ${esc(a.activity)}</small></span>
+        </li>`).join('') + `
+        <li class="hub-participant is-online">
+            <span class="hub-dot" aria-hidden="true"></span>
+            <span><strong>أنت (المالك)</strong> <small>مشرف الجلسة · متصل</small></span>
+        </li>`;
+}
+function renderTimeline() {
+    $('timeline').innerHTML = messages.map((m) => {
+        const fromName = m.from === 'human' ? 'أنت (المالك)' : (AGENT_NAME[m.from] || m.from);
+        return `<article class="hub-msg hub-msg--${esc(m.from)} ${m.type === 'conflict' ? 'hub-msg--conflict' : ''} ${m.type === 'approval' ? 'hub-msg--approval' : ''}">
+            <div class="hub-msg-head">
+                <strong>${esc(fromName)}</strong>
+                <span class="pill status-neutral">${esc(MSG_TYPE_LABEL[m.type] || m.type)}</span>
+                ${m.taskId ? `<span class="hub-msg-task">${esc(m.taskId)}</span>` : ''}
+                <time>${esc(m.at)}</time>
+            </div>
+            <p>${esc(m.text)}</p>
+            <div class="hub-msg-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-reply="${esc(m.id)}" data-reply-from="${esc(m.from)}">رد على ${esc(fromName)}</button>
+            </div>
+        </article>`;
+    }).join('');
+    $('timeline').scrollTop = $('timeline').scrollHeight;
+    $('timeline').querySelectorAll('[data-reply]').forEach((b) => b.addEventListener('click', () => {
+        replyTo = b.dataset.reply;
+        if (b.dataset.replyFrom !== 'human') $('composerAgent').value = b.dataset.replyFrom;
+        const name = b.dataset.replyFrom === 'human' ? 'المالك' : (AGENT_NAME[b.dataset.replyFrom] || '');
+        $('replyHint').hidden = false;
+        $('replyHint').textContent = `ترد على رسالة من ${name} — ألغِ الرد من زر الإغلاق في الرسالة نفسها أو بإفراغ الحقل.`;
+        $('composerText').focus();
+    }));
+}
+function pushMessage(from, type, text, taskId = '') {
+    messages.push({ id: `m${msgSeq++}`, from, type, taskId, at: nowStamp(), text });
+    renderTimeline();
+}
+function sendComposer(e) {
+    e.preventDefault();
+    const text = $('composerText').value.trim();
+    if (!text) { announce('اكتب رسالة أولاً.', 'error'); return; }
+    const target = $('composerAgent').value;
+    pushMessage('human', 'normal', (replyTo ? '↩ رد على رسالة سابقة: ' : '') + text);
+    $('composerText').value = '';
+    $('replyHint').hidden = true;
+    replyTo = null;
+    const targetAgent = AGENTS.find((a) => a.id === target);
+    if (!target || targetAgent?.status === 'not-connected') {
+        pushMessage('orchestrator', 'system', targetAgent
+            ? `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent.name}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`
+            : 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في جلسة العرض.');
+    } else if (targetAgent?.status === 'demo') {
+        pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك الموجَّهة إلى ChatGPT. الوكيل في وضع تجريبي بلا اتصال حي، فلا رد تلقائي — يمكنك متابعة النقاش كمثال توضيحي.');
+    } else {
+        pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك وسيوجّهها حسب نمط التعاون المختار.');
+    }
+}
+
+/* ───────────────────────── المهام ───────────────────────── */
+function renderTasks() {
+    const q = ($('taskSearch').value || '').trim();
+    const status = $('taskStatusFilter').value || '';
+    const agent = $('taskAgentFilter').value || '';
+    const sort = $('taskSort').value || 'newest';
+    let rows = tasks.filter((t) =>
+        (!q || `${t.title} ${t.desc}`.includes(q)) &&
+        (!status || t.status === status) &&
+        (!agent || t.agent === agent || (t.collaborators || []).includes(agent)));
+    rows = rows.slice().sort((a, b) => {
+        if (sort === 'oldest') return String(a.created).localeCompare(String(b.created));
+        if (sort === 'priority') return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+        return String(b.created).localeCompare(String(a.created));
+    });
+    $('taskCount').textContent = `المعروض: ${rows.length} من ${tasks.length} مهمة (تجريبي).`;
+    $('taskTable').innerHTML = table(
+        ['المهمة', 'الوكيل المسند', 'متعاونون', 'الأولوية', 'أُنشئت', 'الموعد', 'الحالة', 'المراجعة', ''],
+        rows,
+        (t) => `<tr>
+            <td><strong>${esc(t.title)}</strong><br><small>${esc(t.desc)}</small>${t.demo ? ' <span class="pill status-neutral">تجريبي</span>' : ''}</td>
+            <td>${esc(AGENT_NAME[t.agent] || t.agent)}</td>
+            <td>${esc((t.collaborators || []).map((c) => AGENT_NAME[c] || c).join('، ') || '—')}</td>
+            <td>${esc(PRIORITY_LABEL[t.priority] || t.priority)}</td>
+            <td>${esc(t.created)}</td>
+            <td>${esc(t.deadline || '—')}</td>
+            <td><span class="pill ${t.status === 'completed' ? 'status-tone-success' : t.status === 'failed' ? 'status-tone-danger' : 'status-neutral'}">${esc(TASK_STATUSES[t.status] || t.status)}</span></td>
+            <td>${esc(t.review || '—')}</td>
+            <td><button type="button" class="btn btn-outline btn-sm" data-task-details="${esc(t.id)}">التفاصيل</button></td>
+        </tr>`,
+        { empty: 'لا مهام مطابقة. جرّب إلغاء الفلاتر أو أنشئ مهمة جديدة.' },
+    );
+    $('taskTable').querySelectorAll('[data-task-details]').forEach((b) => b.addEventListener('click', () => openTaskDetails(b.dataset.taskDetails)));
+    const active = tasks.filter((t) => !['completed', 'failed'].includes(t.status)).length;
+    $('sessionActiveTasks').textContent = String(active);
+}
+function openTaskDetails(id) {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return;
+    const next = TASK_STATUS_ORDER[TASK_STATUS_ORDER.indexOf(t.status) + 1];
+    openModal({
+        title: t.title,
+        html: `<div class="hub-form-grid">
+            <p><strong>المعرّف:</strong> ${esc(t.id)}</p>
+            <p><strong>الوصف:</strong> ${esc(t.desc)}</p>
+            <p><strong>الوكيل المسند:</strong> ${esc(AGENT_NAME[t.agent] || t.agent)}</p>
+            <p><strong>متعاونون:</strong> ${esc((t.collaborators || []).map((c) => AGENT_NAME[c] || c).join('، ') || '—')}</p>
+            <p><strong>الأولوية:</strong> ${esc(PRIORITY_LABEL[t.priority] || t.priority)}</p>
+            <p><strong>الحالة:</strong> ${esc(TASK_STATUSES[t.status] || t.status)}</p>
+            <p><strong>الناتج:</strong> ${esc(t.output || '— لا ناتج بعد')}</p>
+            <p><strong>المراجعة:</strong> ${esc(t.review || '—')}</p>
+            ${next ? `<button type="button" class="btn btn-primary btn-sm" id="taskAdvanceBtn">نقل إلى «${esc(TASK_STATUSES[next])}»</button>` : '<p class="panel-subtitle">المهمة في حالة نهائية.</p>'}
+            <p class="panel-subtitle">تغيير الحالة يُحفظ محلياً في هذه النسخة التجريبية.</p>
+        </div>`,
+    });
+    const adv = $('taskAdvanceBtn');
+    if (adv) adv.addEventListener('click', () => {
+        t.status = next;
+        saveLS(LS.tasks, tasks);
+        renderTasks();
+        renderAnalyticsBars();
+        announce(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
+        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+    });
+}
+function openNewTask() {
+    openModal({
+        title: 'مهمة جديدة',
+        html: `<form class="hub-form-grid" id="newTaskForm" novalidate>
+            <label>العنوان <input type="text" class="form-control" id="ntTitle" required maxlength="120" placeholder="عنوان المهمة"></label>
+            <label>الوصف <textarea class="form-control" id="ntDesc" rows="3" maxlength="500" placeholder="ماذا يجب أن يفعل الوكيل؟"></textarea></label>
+            <label>الوكيل المسند
+                <select class="form-control" id="ntAgent">
+                    ${AGENTS.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} — ${esc(a.statusLabel)}</option>`).join('')}
+                </select></label>
+            <label>الأولوية
+                <select class="form-control" id="ntPriority">
+                    <option value="high">عالية</option>
+                    <option value="medium" selected>متوسطة</option>
+                    <option value="low">منخفضة</option>
+                </select></label>
+            <label>الموعد (اختياري) <input type="date" class="form-control" id="ntDeadline"></label>
+            <p class="panel-subtitle">تُحفظ المهمة محلياً في هذه النسخة التجريبية، وتُنقل إلى جدول ai_tasks عند توفره على الخادم.</p>
+            <p class="hub-secret-note" id="ntError" hidden></p>
+            <button type="submit" class="btn btn-primary">إنشاء المهمة</button>
+        </form>`,
+    });
+    $('newTaskForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = $('ntTitle').value.trim();
+        if (!title) {
+            $('ntError').hidden = false;
+            $('ntError').textContent = 'العنوان مطلوب.';
+            return;
+        }
+        const id = `TASK-${200 + tasks.length}`;
+        tasks.unshift({
+            id, title, desc: $('ntDesc').value.trim(), agent: $('ntAgent').value,
+            collaborators: [], priority: $('ntPriority').value, created: todayISO(),
+            deadline: $('ntDeadline').value || '', status: 'pending', output: '', review: '—', demo: false,
+        });
+        saveLS(LS.tasks, tasks);
+        renderTasks();
+        renderAnalyticsBars();
+        announce(`أُنشئت المهمة ${id} (محلياً).`);
+        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+    });
+}
+
+/* ───────────────────────── الذاكرة المشتركة ───────────────────────── */
+function renderMemory() {
+    const q = ($('memorySearch').value || '').trim();
+    const items = memory.filter((m) =>
+        (!memCat || m.cat === memCat) && (!q || `${m.title} ${m.text}`.includes(q)));
+    $('memoryList').innerHTML = items.length ? items.map((m) => `
+        <article class="hub-memory-item">
+            <h3>${esc(m.title)} ${m.demo ? '<span class="pill status-neutral">تجريبي</span>' : ''}</h3>
+            <p>${esc(m.text)}</p>
+            <p class="hub-memory-meta">التصنيف: ${esc(MEM_CAT_LABEL[m.cat] || m.cat)} · المصدر: ${esc(m.source)} · آخر تحديث: ${esc(m.updated)}</p>
+            <p class="hub-memory-meta">يصل إليه: ${esc((m.agents || []).map((a) => AGENT_NAME[a] || a).join('، ') || 'لا أحد')}</p>
+            <div class="hub-memory-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-mem-edit="${esc(m.id)}">تعديل</button>
+                <button type="button" class="btn btn-outline btn-sm" data-mem-del="${esc(m.id)}">حذف</button>
+            </div>
+        </article>`).join('') : stateBlock({ text: 'لا عناصر مطابقة في الذاكرة المشتركة.' });
+    $('memoryList').querySelectorAll('[data-mem-edit]').forEach((b) => b.addEventListener('click', () => openMemoryForm(b.dataset.memEdit)));
+    $('memoryList').querySelectorAll('[data-mem-del]').forEach((b) => b.addEventListener('click', () => {
+        const item = memory.find((x) => x.id === b.dataset.memDel);
+        const delModal = openModal({
+            title: 'حذف عنصر من الذاكرة؟',
+            html: `<p>سيُحذف «${esc(item?.title || '')}» من الذاكرة المشتركة المحلية. لا يمكن التراجع من هنا.</p>
+                <div class="hub-approval-actions">
+                    <button type="button" class="btn btn-danger btn-sm" id="memDelConfirm">حذف نهائياً</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="memDelCancel">إلغاء</button>
+                </div>`,
+        });
+        $('memDelCancel').addEventListener('click', () => delModal.close());
+        $('memDelConfirm').addEventListener('click', () => {
+            memory = memory.filter((x) => x.id !== b.dataset.memDel);
+            saveLS(LS.memory, memory);
+            renderMemory();
+            announce('حُذف العنصر من الذاكرة المحلية.');
+            document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        });
+    }));
+}
+function openMemoryForm(id) {
+    const item = id ? memory.find((x) => x.id === id) : null;
+    openModal({
+        title: item ? 'تعديل عنصر في الذاكرة' : 'إضافة سياق جديد',
+        html: `<form class="hub-form-grid" id="memForm" novalidate>
+            <label>العنوان <input type="text" class="form-control" id="memTitle" required maxlength="120" value="${esc(item?.title || '')}"></label>
+            <label>التصنيف
+                <select class="form-control" id="memCatSel">
+                    ${Object.entries(MEM_CAT_LABEL).map(([k, v]) => `<option value="${esc(k)}" ${item?.cat === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+                </select></label>
+            <label>النص <textarea class="form-control" id="memText" rows="3" maxlength="1000">${esc(item?.text || '')}</textarea></label>
+            <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
+                <legend>الوكلاء المسموح لهم بالوصول</legend>
+                ${AGENTS.map((a) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                    <input type="checkbox" value="${esc(a.id)}" ${item?.agents?.includes(a.id) ? 'checked' : ''}> ${esc(a.name)} — ${esc(a.statusLabel)}</label>`).join('')}
+            </fieldset>
+            <p class="panel-subtitle">الوصول صريح لكل عنصر: وكيل غير مذكور هنا لا يصل إلى هذا العنصر.</p>
+            <p class="hub-secret-note" id="memError" hidden></p>
+            <button type="submit" class="btn btn-primary">${item ? 'حفظ التعديل' : 'إضافة إلى الذاكرة'}</button>
+        </form>`,
+    });
+    $('memForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = $('memTitle').value.trim();
+        if (!title) {
+            $('memError').hidden = false;
+            $('memError').textContent = 'العنوان مطلوب.';
+            return;
+        }
+        const agents = Array.from(document.querySelectorAll('#memForm input[type="checkbox"]:checked')).map((c) => c.value);
+        if (item) {
+            Object.assign(item, { title, cat: $('memCatSel').value, text: $('memText').value.trim(), agents, updated: todayISO() });
+        } else {
+            memory.unshift({ id: `mem-${Date.now()}`, title, cat: $('memCatSel').value, text: $('memText').value.trim(), agents, source: 'إدخال يدوي', updated: todayISO(), demo: false });
+        }
+        saveLS(LS.memory, memory);
+        renderMemory();
+        announce(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
+        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+    });
+}
+
+/* ───────────────────────── سجل النشاط ───────────────────────── */
+function renderActivity() {
+    const q = ($('activitySearch').value || '').trim();
+    const agent = $('activityAgentFilter').value || '';
+    const rows = SEED_ACTIVITY.filter((e) => (!q || e.event.includes(q)) && (!agent || e.agent === agent));
+    $('activityTable').innerHTML = table(
+        ['الوقت', 'الوكيل', 'الحدث'],
+        rows,
+        (e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.agent === 'human' ? 'الإنسان' : (AGENT_NAME[e.agent] || e.agent))}</td><td>${esc(e.event)} <span class="pill status-neutral">تجريبي</span></td></tr>`,
+        { empty: 'لا أحداث مطابقة.' },
+    );
+}
+
+/* ───────────────────────── التكاملات ───────────────────────── */
+function renderIntegrations() {
+    $('integrationCards').innerHTML = INTEGRATIONS.map((it) => {
+        const draft = drafts[it.id];
+        return `<article class="hub-agent-card">
+            <div class="hub-agent-head">
+                <span class="hub-agent-icon" aria-hidden="true">${esc(it.name.slice(0, 1))}</span>
+                <div>
+                    <h3 class="hub-agent-name">${esc(it.name)}</h3>
+                    <p class="hub-agent-provider">${esc(it.desc)}</p>
+                </div>
+                <span class="pill ${esc(it.tone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(it.statusLabel)}</span>
+            </div>
+            <p class="hub-agent-meta">${esc(it.note)}</p>
+            ${draft ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار واجهة الخادم.</p>' : ''}
+            <div class="hub-agent-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">إعداد الاتصال</button>
+                <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${draft ? '' : 'disabled title="احفظ مسودة إعداد أولاً"'}>اختبار الاتصال</button>
+            </div>
+        </article>`;
+    }).join('');
+    $('integrationCards').querySelectorAll('[data-integration-setup]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.integrationSetup)));
+    $('integrationCards').querySelectorAll('[data-integration-test]').forEach((b) => b.addEventListener('click', () => {
+        // لا ندّعي نجاحاً وهمياً: الاختبار الحقيقي يتطلب واجهة خادم غير موجودة بعد.
+        announce('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
+    }));
+}
+function openIntegrationWizard(integrationId) {
+    const it = INTEGRATIONS.find((x) => x.id === integrationId);
+    const agent = AGENTS.find((a) => a.id === integrationId);
+    const name = it?.name || agent?.name || integrationId;
+    const steps = ['النوع', 'المصادقة', 'بيانات الاعتماد', 'الاختبار', 'الأذونات', 'الحفظ'];
+    let step = 0;
+    const draft = drafts[integrationId] || {};
+    const modal = openModal({
+        title: `إعداد الاتصال — ${name}`,
+        wide: true,
+        html: `<div id="wizardBody"></div>`,
+    });
+    const body = modal.body.querySelector('#wizardBody');
+    function renderStep() {
+        const stepHtml = `
+            <div class="hub-wizard-steps">${steps.map((s, i) => `<span class="hub-wizard-step ${i === step ? 'is-active' : ''}">${i + 1}. ${esc(s)}</span>`).join('')}</div>
+            <form class="hub-form-grid" id="wizardForm" novalidate>
+                ${step === 0 ? `
+                    <label>نوع التكامل
+                        <select class="form-control" id="wzType">
+                            <option value="api" ${draft.type !== 'mcp' ? 'selected' : ''}>API — عبر ai-gateway</option>
+                            <option value="mcp" ${draft.type === 'mcp' ? 'selected' : ''}>MCP — خادم مخصص</option>
+                            <option value="cli">CLI — تنفيذ محلي</option>
+                        </select></label>
+                    <p class="panel-subtitle">النوع يحدد العقد المتوقع: API بصيغة OpenAI، أو MCP عبر mcp_servers، أو CLI بأمر تشغيل.</p>` : ''}
+                ${step === 1 ? `
+                    <label>طريقة المصادقة
+                        <select class="form-control" id="wzAuth">
+                            <option value="api-key">مفتاح API</option>
+                            <option value="oauth">OAuth</option>
+                            <option value="none">بلا مصادقة (محلي فقط)</option>
+                        </select></label>
+                    <p class="panel-subtitle">OAuth يتطلب إعداد مزوّد الهوية أولاً — غير متاح في هذه النسخة.</p>` : ''}
+                ${step === 2 ? `
+                    <label>مفتاح API
+                        <input type="password" class="form-control" id="wzKey" autocomplete="off" placeholder="يُدخل هنا ولا يُعرض بعد الحفظ أبداً"></label>
+                    <p class="hub-secret-note">لن يُحفظ المفتاح في المتصفح ولا في أي ملف أمامي. في النسخة النهائية يُرسَل إلى الخادم ليُشفَّر في external_integrations.credentials_encrypted.</p>
+                    <label>نقطة النهاية (اختياري — تُترك فارغة لاستخدام الافتراضي الموثق)
+                        <input type="url" class="form-control" id="wzEndpoint" dir="ltr" placeholder="https://…" value="${esc(draft.endpoint || '')}"></label>` : ''}
+                ${step === 3 ? `
+                    <p class="panel-subtitle">الاختبار الحقيقي غير متاح بعد — يتطلب إعداداً محفوظاً على الخادم (agent-manager action test_connection).</p>
+                    <p class="state-block"><span class="state-title">النتيجة: لم يُختبر</span><br><span class="state-text">لا ندّعي نجاح اتصال لم يحدث. احفظ المسودة، ثم اختبر بعد توفر واجهة الخادم.</span></p>` : ''}
+                ${step === 4 ? `
+                    <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
+                        <legend>الأذونات المطلوبة للوكيل</legend>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermRead" checked> قراءة السياق المشترك</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermWrite"> كتابة مسودات فقط (بلا تنفيذ)</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermExec"> تنفيذ مهام — يتطلب موافقة بشرية لكل عملية حساسة</label>
+                    </fieldset>
+                    <p class="panel-subtitle">الوكيل لا يكتسب أي صلاحية بمجرد مشاركته في محادثة — الأذونات هنا صريحة وقابلة للسحب.</p>` : ''}
+                ${step === 5 ? `
+                    <p class="panel-subtitle">الحفظ في هذه النسخة: مسودة محلية بلا أسرار (النوع + نقطة النهاية + الأذونات فقط). المفتاح لا يُحفظ. الحالة تبقى «غير مُكوَّن» حتى الحفظ على الخادم.</p>` : ''}
+                <div class="hub-approval-actions">
+                    ${step > 0 ? '<button type="button" class="btn btn-outline btn-sm" id="wzBack">السابق</button>' : ''}
+                    ${step < steps.length - 1 ? '<button type="submit" class="btn btn-primary btn-sm">التالي</button>' : '<button type="submit" class="btn btn-primary btn-sm">حفظ المسودة (بلا أسرار)</button>'}
+                </div>
+            </form>`;
+        body.innerHTML = stepHtml;
+        const form = body.querySelector('#wizardForm');
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (step === 0) draft.type = form.querySelector('#wzType')?.value || 'api';
+            if (step === 2) draft.endpoint = form.querySelector('#wzEndpoint')?.value.trim() || '';
+            if (step === 4) {
+                draft.perms = {
+                    read: form.querySelector('#wzPermRead')?.checked || false,
+                    write: form.querySelector('#wzPermWrite')?.checked || false,
+                    exec: form.querySelector('#wzPermExec')?.checked || false,
+                };
+            }
+            if (step < steps.length - 1) { step += 1; renderStep(); return; }
+            drafts[integrationId] = draft;
+            saveLS(LS.drafts, drafts);
+            renderIntegrations();
+            announce(`حُفظت مسودة إعداد ${name} محلياً (بلا أسرار). الحالة: غير مُكوَّن حتى الحفظ على الخادم.`);
+            modal.close();
+        });
+        const back = body.querySelector('#wzBack');
+        if (back) back.addEventListener('click', () => { step -= 1; renderStep(); });
+    }
+    renderStep();
+}
+
+/* ───────────────────────── الموافقات ───────────────────────── */
+function renderApprovals() {
+    $('approvalList').innerHTML = approvals.map((a) => `
+        <article class="hub-approval-item ${a.risk === 'high' ? 'hub-approval-item--high' : ''} ${a.status !== 'pending' ? 'hub-approval-item--decided' : ''}">
+            <h3>${esc(a.title)} ${a.demo ? '<span class="pill status-neutral">تجريبي</span>' : ''}</h3>
+            <p><strong>الوكيل الطالب:</strong> ${esc(a.agent === 'human' ? 'الإنسان' : (AGENT_NAME[a.agent] || a.agent))}</p>
+            <p><strong>الإجراء المقترح:</strong> ${esc(a.action)}</p>
+            <p><strong>مستوى الخطر:</strong> ${esc(a.riskLabel)} · <strong>الحالة:</strong> ${esc(a.status === 'pending' ? 'معلّقة' : a.status === 'approved' ? 'معتمَدة' : 'مرفوضة')}</p>
+            ${a.status === 'pending' ? `<div class="hub-approval-actions">
+                <button type="button" class="btn btn-success btn-sm" data-approval-decide="${esc(a.id)}" data-decision="approved">اعتماد</button>
+                <button type="button" class="btn btn-danger btn-sm" data-approval-decide="${esc(a.id)}" data-decision="rejected">رفض</button>
+            </div>` : ''}
+        </article>`).join('') || stateBlock({ text: 'لا طلبات موافقة.' });
+    $('approvalList').querySelectorAll('[data-approval-decide]').forEach((b) => b.addEventListener('click', () => {
+        const item = approvals.find((x) => x.id === b.dataset.approvalDecide);
+        if (!item) return;
+        item.status = b.dataset.decision;
+        audit.unshift({ at: nowStamp(), actor: 'المالك', action: `${b.dataset.decision === 'approved' ? 'اعتمد' : 'رفض'} طلب ${item.id} — ${item.title}`, demo: true });
+        saveLS(LS.approvals, approvals);
+        saveLS(LS.audit, audit);
+        renderApprovals();
+        renderAudit();
+        $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
+        announce(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
+    }));
+    $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
+}
+function renderAudit() {
+    $('auditTrail').innerHTML = audit.length ? table(
+        ['الوقت', 'الفاعل', 'القرار'],
+        audit,
+        (e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td></tr>`,
+    ) : stateBlock({ text: 'لا قرارات موافقة مسجلة بعد في هذه النسخة.' });
+}
+
+/* ───────────────────────── التحليلات ───────────────────────── */
+function renderAnalyticsBars() {
+    const counts = Object.keys(TASK_STATUSES).map((s) => ({
+        label: TASK_STATUSES[s],
+        value: tasks.filter((t) => t.status === s).length,
+        tone: s === 'completed' ? 'meter-fill--success' : s === 'failed' ? 'meter-fill--danger' : '',
+    }));
+    $('analyticsBars').innerHTML = bars(counts);
+}
+
+/* ───────────────────────── أنماط التعاون + إعدادات ───────────────────────── */
+function applyMode(m, { silent = false } = {}) {
+    mode = m;
+    try { localStorage.setItem(LS.mode, m); } catch (e) { /* تجاهل */ }
+    document.querySelectorAll('[data-mode-select]').forEach((b) => {
+        b.closest('.hub-mode-card')?.classList.toggle('is-selected', b.dataset.modeSelect === m);
+    });
+    document.querySelectorAll('.hub-mode-card').forEach((c) => c.classList.toggle('is-selected', c.dataset.mode === m));
+    $('modeSelectedNote').innerHTML = `النمط الافتراضي الحالي: <strong>${esc(MODE_LABEL[m] || m)}</strong>. يُحفظ اختيارك محلياً في هذه النسخة التجريبية.`;
+    const sel = $('defaultModeSelect');
+    if (sel) sel.value = m;
+    if (!silent) announce(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
+}
+function openNewAgent() {
+    openModal({
+        title: 'تسجيل وكيل جديد',
+        html: `<form class="hub-form-grid" id="newAgentForm" novalidate>
+            <label>اسم العرض <input type="text" class="form-control" id="naName" required maxlength="80" placeholder="مثال: وكيل المراجعة"></label>
+            <label>المزوّد <input type="text" class="form-control" id="naProvider" maxlength="80" placeholder="مثال: OpenAI"></label>
+            <label>نوع الاتصال
+                <select class="form-control" id="naType">
+                    <option value="api">API</option>
+                    <option value="cli">CLI</option>
+                    <option value="mcp">MCP</option>
+                    <option value="internal">داخلي مخصص</option>
+                    <option value="browser">متصفح (حيثما يُسمح فقط)</option>
+                </select></label>
+            <p class="panel-subtitle">التسجيل الحي يتطلب صفاً في ai_agents عبر agent-manager (صلاحية إدارية) — النموذج هنا يحفظ مسودة محلية فقط حتى تتوفر الواجهة.</p>
+            <p class="hub-secret-note" id="naError" hidden></p>
+            <button type="submit" class="btn btn-primary">حفظ كمسودة محلية</button>
+        </form>`,
+    });
+    $('newAgentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = $('naName').value.trim();
+        if (!name) {
+            $('naError').hidden = false;
+            $('naError').textContent = 'اسم العرض مطلوب.';
+            return;
+        }
+        const key = `draft-agent-${Date.now()}`;
+        drafts[key] = { name, provider: $('naProvider').value.trim(), type: $('naType').value, kind: 'agent-draft' };
+        saveLS(LS.drafts, drafts);
+        announce(`حُفظت مسودة الوكيل «${name}» محلياً. التسجيل الحي يتطلب agent-manager.`);
+        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+    });
+}
+function openNewCollab() {
+    openModal({
+        title: 'جلسة تعاون جديدة',
+        html: `<form class="hub-form-grid" id="newCollabForm" novalidate>
+            <label>هدف الجلسة <input type="text" class="form-control" id="ncGoal" required maxlength="200" placeholder="ماذا نريد أن ننجز؟"></label>
+            <label>نمط التعاون
+                <select class="form-control" id="ncMode">
+                    ${Object.entries(MODE_LABEL).map(([k, v]) => `<option value="${esc(k)}" ${k === mode ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+                </select></label>
+            <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
+                <legend>الوكلاء المشاركون</legend>
+                ${AGENTS.map((a) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                    <input type="checkbox" value="${esc(a.id)}" ${a.id === 'orchestrator' || a.id === 'chatgpt' ? 'checked' : ''}> ${esc(a.name)} — ${esc(a.statusLabel)}</label>`).join('')}
+            </fieldset>
+            <p class="panel-subtitle">الجلسة تُفتح في مساحة التعاون كجلسة عرض محلية — بلا اتصال حي حتى يُكوَّن تكامل.</p>
+            <p class="hub-secret-note" id="ncError" hidden></p>
+            <button type="submit" class="btn btn-primary">فتح الجلسة</button>
+        </form>`,
+    });
+    $('newCollabForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const goal = $('ncGoal').value.trim();
+        if (!goal) {
+            $('ncError').hidden = false;
+            $('ncError').textContent = 'هدف الجلسة مطلوب.';
+            return;
+        }
+        const chosen = Array.from(document.querySelectorAll('#newCollabForm input[type="checkbox"]:checked')).map((c) => c.value);
+        applyMode($('ncMode').value, { silent: true });
+        document.querySelector('.hub-session-list div dd').textContent = goal;
+        $('sessionSummary').textContent = `جلسة جديدة (تجريبي): الهدف «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'لا أحد'}.`;
+        messages = [{ id: 'm1', from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون جديدة (تجريبي): «${goal}» — النمط: ${MODE_LABEL[mode]}. لا يوجد وكيل متصل فعلياً؛ الرسائل هنا محلية فقط.` }];
+        renderTimeline();
+        announce('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
+        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        showSection('workspace');
+    });
+}
+
+/* ───────────────────────── التهيئة ───────────────────────── */
+async function init() {
+    const boot = await bootOwnerPage();
+    if (!boot) return;
+
+    renderAgents();
+    renderDirectory();
+    renderParticipants();
+    renderTimeline();
+    renderTasks();
+    renderMemory();
+    renderActivity();
+    renderIntegrations();
+    renderApprovals();
+    renderAudit();
+    renderAnalyticsBars();
+    applyMode(mode, { silent: true });
+
+    // الإعدادات المحفوظة
+    document.querySelectorAll('[data-setting]').forEach((c) => {
+        c.checked = !!settings[c.dataset.setting];
+        c.addEventListener('change', () => {
+            settings[c.dataset.setting] = c.checked;
+            saveLS(LS.settings, settings);
+            announce('حُفظ الإعداد محلياً.');
+        });
+    });
+    $('defaultModeSelect').value = mode;
+    $('defaultModeSelect').addEventListener('change', (e) => applyMode(e.target.value));
+
+    // التنقّل الداخلي
+    document.querySelectorAll('[data-hub-tab]').forEach((b) => b.addEventListener('click', () => showSection(b.dataset.hubTab)));
+    const hash = (location.hash || '').replace('#', '');
+    if (SECTIONS.includes(hash)) showSection(hash);
+
+    // الأزرار العلوية
+    $('newAgentBtn').addEventListener('click', openNewAgent);
+    $('newCollabBtn').addEventListener('click', openNewCollab);
+    $('directoryNewBtn').addEventListener('click', openNewAgent);
+    $('newTaskBtn').addEventListener('click', openNewTask);
+    $('newMemoryBtn').addEventListener('click', () => openMemoryForm(null));
+    $('newDiscussionBtn').addEventListener('click', openNewCollab);
+
+    // أنماط التعاون
+    document.querySelectorAll('[data-mode-select]').forEach((b) => b.addEventListener('click', () => applyMode(b.dataset.modeSelect)));
+
+    // الفلاتر
+    $('directorySearch').addEventListener('input', renderDirectory);
+    $('directoryTypeFilter').addEventListener('change', renderDirectory);
+    ['taskSearch', 'taskStatusFilter', 'taskAgentFilter', 'taskSort'].forEach((id) => $(id).addEventListener('input', renderTasks));
+    $('memorySearch').addEventListener('input', renderMemory);
+    document.querySelectorAll('[data-mem-cat]').forEach((b) => b.addEventListener('click', () => {
+        memCat = b.dataset.memCat;
+        document.querySelectorAll('[data-mem-cat]').forEach((x) => x.classList.toggle('is-active', x === b));
+        renderMemory();
+    }));
+    $('activitySearch').addEventListener('input', renderActivity);
+    $('activityAgentFilter').addEventListener('change', renderActivity);
+
+    // المؤلّف
+    $('composerForm').addEventListener('submit', sendComposer);
+    $('mentionBtn').addEventListener('click', () => {
+        const target = $('composerAgent').value;
+        const name = target ? `@${AGENT_NAME[target] || target} ` : '@';
+        $('composerText').value += name;
+        $('composerText').focus();
+    });
+    $('attachBtn').addEventListener('click', () => announce('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
+
+    // إعادة تعيين بيانات العرض
+    $('resetDemoBtn').addEventListener('click', () => {
+        Object.values(LS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* تجاهل */ } });
+        tasks = SEED_TASKS.slice();
+        memory = SEED_MEMORY.slice();
+        approvals = SEED_APPROVALS.slice();
+        audit = [];
+        messages = SEED_MESSAGES.slice();
+        renderTasks(); renderMemory(); renderApprovals(); renderAudit(); renderTimeline(); renderAnalyticsBars();
+        applyMode('direct', { silent: true });
+        announce('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
+    });
+}
+
+init().catch((err) => {
+    console.error('[AgentHub]', err);
+    announce(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
+});
