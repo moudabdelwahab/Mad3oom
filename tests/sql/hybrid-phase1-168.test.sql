@@ -1,0 +1,392 @@
+-- ============================================================================
+-- hybrid-phase1-168.test.sql — اختبارات الهجرة 168 (علاقات + إعدادات فريق)
+-- ============================================================================
+-- المستويات (§13.1): وحدة (CHECK/UNIQUE/trigger — كمالك قاعدة) + تكامل
+-- (إدراج/إنهاء/إعادة تعيين مع حفظ التاريخ) + RLS A/B (§5: مالك/إداري/
+-- مجهول/عبر-فريق/كتابة مباشرة مرفوضة).
+--
+-- التشغيل المحلي فقط (قاعدة throwaway — راجع tests/hybrid-phase1-local-db.sh):
+--   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-local-base.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/164_agent_hub.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/165_agent_hub_meta_provider.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/166_agent_hub_runtime_orchestration.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/167_agent_hub_phase3_governance.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/168_agent_relationships.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-local-grants.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-168.test.sql
+--
+-- بلا JWTs وبلا أسرار: الهويات uuids محلية + SET LOCAL request.jwt.claim.sub.
+-- كل كتلة DO ترفع استثناءً عند الفشل؛ وأي فشل يوقف الملف (ON_ERROR_STOP).
+-- ============================================================================
+\set ON_ERROR_STOP on
+\pset tuples_only on
+
+-- هويات الاختبار المحلية (من hybrid-phase1-local-base.sql):
+--   A     = 11111111-1111-1111-1111-111111111111 (عادي)
+--   B     = 22222222-2222-2222-2222-222222222222 (عادي)
+--   ADMIN = 33333333-3333-3333-3333-333333333333 (إداري)
+-- وكلاء الاختبار: hermes-agent a...001، muse a...002، muse-assistant a...003،
+-- researcher a...004، writer a...005، analyst a...006.
+
+-- ── T168-U1: بلا عمود مرآة على ai_agents (قرار 5 — §2.3 «ما لا يتغير») ──────
+do $$
+declare v integer;
+begin
+  select count(*) into v from information_schema.columns
+    where table_schema = 'public' and table_name = 'ai_agents'
+      and column_name in ('parent_agent_id', 'owner_agent_id');
+  if v <> 0 then raise exception 'T168-U1: ai_agents carries a mirror column (% found)', v; end if;
+end $$;
+\echo 'T168-U1 PASS: no mirror column on ai_agents'
+
+-- ── T168-U2: بلا CHECK على ai_agents.type (قرار 15 / D7 — تحقق خادم فقط) ───
+do $$
+declare v integer;
+begin
+  select count(*) into v from pg_constraint
+    where conrelid = 'public.ai_agents'::regclass
+      and pg_get_constraintdef(oid) ilike '%type%';
+  if v <> 0 then raise exception 'T168-U2: ai_agents.type has a DB CHECK (% found)', v; end if;
+end $$;
+\echo 'T168-U2 PASS: ai_agents.type has no DB CHECK (server-side allowlist only)'
+
+-- ── T168-U3: منع الأبوة الذاتية المباشرة (CHECK) ───────────────────────────
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U3: self-parent insert succeeded';
+exception when check_violation then
+  -- متوقع.
+end $$;
+\echo 'T168-U3 PASS: self-parent rejected by CHECK'
+
+-- ── T168-U4: relationship_type غير independent مرفوض (F3 — العامل خارج الجدول)
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, relationship_type, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'worker',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U4: relationship_type=worker insert succeeded';
+exception when check_violation then
+  -- متوقع.
+end $$;
+\echo 'T168-U4 PASS: relationship_type worker rejected (F3)'
+
+-- ── T168-U5: حالة خارج المجموعة مرفوضة ────────────────────────────────────
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, status, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'bogus',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U5: bogus status insert succeeded';
+exception when check_violation then
+  -- متوقع.
+end $$;
+\echo 'T168-U5 PASS: bogus status rejected by CHECK'
+
+-- ── T168-U6: إدراج علاقة نشطة صالحة + أبوين نشطين مرفوض (الفهرس الجزئي) ───
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000004',
+          '22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222');
+  raise exception 'T168-U6: second active parent insert succeeded';
+exception when unique_violation then
+  -- متوقع.
+end $$;
+\echo 'T168-U6 PASS: second active parent rejected by partial unique index'
+
+-- ── T168-U7: دائرة مباشرة A→B ثم B→A مرفوضة (trigger) ─────────────────────
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U7: direct cycle insert succeeded';
+exception when check_violation then
+  -- متوقع (رسالة prevent_agent_cycle العربية).
+end $$;
+\echo 'T168-U7 PASS: direct cycle A->B->A rejected by trigger'
+
+-- ── T168-U8: دائرة غير مباشرة A→B→C→A مرفوضة (trigger) ────────────────────
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000005',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U8: indirect cycle insert succeeded';
+exception when check_violation then
+  -- متوقع.
+end $$;
+\echo 'T168-U8 PASS: indirect cycle A->B->C->A rejected by trigger'
+
+-- ── T168-U9: صف غير نشط لا يصنع دائرة ولا يمنع أبًا نشطًا ──────────────────
+-- إنهاء B→C (writer) ثم إدراج C→A يصبح مسموحًا (السلسلة النشطة انقطعت).
+update public.ai_agent_relationships
+  set status = 'ended', ended_at = now(), ended_reason = 'owner_revoked'
+  where parent_agent_id = 'a0000000-0000-0000-0000-000000000004'
+    and child_agent_id = 'a0000000-0000-0000-0000-000000000005'
+    and status = 'active';
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000005', 'a0000000-0000-0000-0000-000000000001',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+-- وأب نشط جديد للابن writer مسموح بعد إنهاء سابقه (الفهرس الجزئي active فقط).
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000005',
+        '22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222');
+\echo 'T168-U9 PASS: ended rows neither block a new active parent nor form a cycle'
+
+-- ── T168-U10: إعادة التعيين تحفظ التاريخ (صف ended + صف جديد) ─────────────
+-- (في معاملة واحدة: إنهاء نشط researcher ثم إدراج أب جديد له.)
+begin;
+update public.ai_agent_relationships
+  set status = 'ended', ended_at = now(), ended_reason = 're_parented'
+  where parent_agent_id = 'a0000000-0000-0000-0000-000000000001'
+    and child_agent_id = 'a0000000-0000-0000-0000-000000000004'
+    and status = 'active';
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000004',
+        '22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222');
+commit;
+do $$
+declare v_ended integer; v_active integer;
+begin
+  select count(*) into v_ended from public.ai_agent_relationships
+    where child_agent_id = 'a0000000-0000-0000-0000-000000000004' and status = 'ended'
+      and ended_reason = 're_parented' and ended_at is not null;
+  select count(*) into v_active from public.ai_agent_relationships
+    where child_agent_id = 'a0000000-0000-0000-0000-000000000004' and status = 'active';
+  if v_ended <> 1 then raise exception 'T168-U10: expected 1 ended history row, got %', v_ended; end if;
+  if v_active <> 1 then raise exception 'T168-U10: expected 1 active row after re-parent, got %', v_active; end if;
+end $$;
+\echo 'T168-U10 PASS: re-parent preserves history (ended row + new active row)'
+
+-- ── T168-U11: owner_id يجب أن يكون مستخدمًا بشريًا (FK إلى auth.users) ─────
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006',
+          'a0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-U11: owner_id as agent uuid insert succeeded';
+exception when foreign_key_violation then
+  -- متوقع: قيمة وكيل لا تطابق صف auth.users (§5.3 الطبقة الثانية).
+end $$;
+\echo 'T168-U11 PASS: owner_id must be a human auth.users row (FK)'
+
+-- ── T168-U12: إعدادات الفريق — الافتراضات والحدود (قرار 1 + D11) ───────────
+insert into public.ai_agent_team_settings (parent_agent_id, owner_id)
+values ('a0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111');
+do $$
+declare r record;
+begin
+  select * into r from public.ai_agent_team_settings
+    where parent_agent_id = 'a0000000-0000-0000-0000-000000000001';
+  if r.max_children is not null then raise exception 'T168-U12: max_children default must be NULL (=3), got %', r.max_children; end if;
+  if r.direct_create_allowed is not false then raise exception 'T168-U12: direct_create_allowed default must be false'; end if;
+  if r.max_concurrent_workers <> 5 then raise exception 'T168-U12: max_concurrent_workers default must be 5, got %', r.max_concurrent_workers; end if;
+end $$;
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id, max_children)
+  values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 0);
+  raise exception 'T168-U12: max_children=0 insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id, max_children)
+  values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 11);
+  raise exception 'T168-U12: max_children=11 insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id, max_concurrent_workers)
+  values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 0);
+  raise exception 'T168-U12: max_concurrent_workers=0 insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id, max_concurrent_workers)
+  values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 11);
+  raise exception 'T168-U12: max_concurrent_workers=11 insert succeeded';
+exception when check_violation then null; end $$;
+insert into public.ai_agent_team_settings (parent_agent_id, owner_id, max_children, direct_create_allowed)
+values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 10, true);
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id)
+  values ('a0000000-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222');
+  raise exception 'T168-U12: duplicate team_settings PK insert succeeded';
+exception when unique_violation then null; end $$;
+\echo 'T168-U12 PASS: team_settings defaults (NULL/3, false, 5) and bounds (1-10)'
+
+-- ── T168-U13: CHECK الدور على ai_session_participants.role (§2.3) ──────────
+insert into public.ai_collaboration_sessions (id, owner_id, title)
+values ('c0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 't');
+insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'hermes-agent--researcher', 'child');
+insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000005', 'hermes-agent--writer', 'invitee');
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'muse--analyst', 'bogus');
+  raise exception 'T168-U13: bogus participant role insert succeeded';
+exception when check_violation then null; end $$;
+\echo 'T168-U13 PASS: participant role CHECK (participant/child/invitee)'
+
+-- ── RLS A/B (§5): بذر صفوف عبر-فريق للقراءة ───────────────────────────────
+-- researcher الآن أبوه muse (B)؛ وwriter أبوه muse (B)؛ وhermes→analyst (A) جديد.
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+
+-- ── T168-R1: المالك A يرى صفوفه فقط (علاقات + إعدادات) ────────────────────
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$
+declare v_rel integer; v_set integer;
+begin
+  select count(*) into v_rel from public.ai_agent_relationships;
+  select count(*) into v_set from public.ai_agent_team_settings;
+  if v_rel <> 4 then raise exception 'T168-R1: A must see 4 relationships (2 ended history + 2 active), got %', v_rel; end if;
+  if v_set <> 1 then raise exception 'T168-R1: A must see 1 team_settings row, got %', v_set; end if;
+end $$;
+rollback;
+\echo 'T168-R1 PASS: owner A sees only own rows'
+
+-- ── T168-R2: المالك B يرى صفوفه فقط ───────────────────────────────────────
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+do $$
+declare v_rel integer; v_set integer;
+begin
+  select count(*) into v_rel from public.ai_agent_relationships;
+  select count(*) into v_set from public.ai_agent_team_settings;
+  if v_rel <> 2 then raise exception 'T168-R2: B must see 2 relationships, got %', v_rel; end if;
+  if v_set <> 1 then raise exception 'T168-R2: B must see 1 team_settings row, got %', v_set; end if;
+end $$;
+rollback;
+\echo 'T168-R2 PASS: owner B sees only own rows (cross-team denial)'
+
+-- ── T168-R3: الإداري يرى الكل ─────────────────────────────────────────────
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+do $$
+declare v_rel integer; v_set integer;
+begin
+  select count(*) into v_rel from public.ai_agent_relationships;
+  select count(*) into v_set from public.ai_agent_team_settings;
+  if v_rel <> 6 then raise exception 'T168-R3: admin must see 6 relationships, got %', v_rel; end if;
+  if v_set <> 2 then raise exception 'T168-R3: admin must see 2 team_settings rows, got %', v_set; end if;
+end $$;
+rollback;
+\echo 'T168-R3 PASS: admin sees all rows'
+
+-- ── T168-R4: المجهول (anon بلا JWT) يرى صفر صفوف ──────────────────────────
+begin;
+set local role anon;
+do $$
+declare v_rel integer; v_set integer;
+begin
+  select count(*) into v_rel from public.ai_agent_relationships;
+  select count(*) into v_set from public.ai_agent_team_settings;
+  if v_rel <> 0 then raise exception 'T168-R4: anon must see 0 relationships, got %', v_rel; end if;
+  if v_set <> 0 then raise exception 'T168-R4: anon must see 0 team_settings rows, got %', v_set; end if;
+end $$;
+rollback;
+\echo 'T168-R4 PASS: anon sees 0 rows'
+
+-- ── T168-R5: الكتابة المباشرة من المستخدم مرفوضة (بلا سياسة كتابة — §5) ────
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$
+begin
+  insert into public.ai_agent_relationships
+    (parent_agent_id, child_agent_id, owner_id, created_by)
+  values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000003',
+          '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+  raise exception 'T168-R5: direct INSERT by user succeeded';
+exception when insufficient_privilege then null; end $$;
+-- ملاحظة Postgres: UPDATE/DELETE بلا سياسة لا يرفعان خطأً بل يؤثران في
+-- صفر صفوف (بخلاف INSERT الذي يرفع 42501) — فيُثبَّت هنا عدد الصفوف.
+do $$
+declare v_n integer;
+begin
+  update public.ai_agent_team_settings set max_children = 7
+    where parent_agent_id = 'a0000000-0000-0000-0000-000000000001';
+  get diagnostics v_n = row_count;
+  if v_n <> 0 then raise exception 'T168-R5: direct UPDATE by user affected % rows', v_n; end if;
+  if exists (select 1 from public.ai_agent_team_settings
+      where parent_agent_id = 'a0000000-0000-0000-0000-000000000001' and max_children = 7) then
+    raise exception 'T168-R5: direct UPDATE by user changed data';
+  end if;
+end $$;
+do $$
+declare v_n integer;
+begin
+  delete from public.ai_agent_relationships
+    where child_agent_id = 'a0000000-0000-0000-0000-000000000006';
+  get diagnostics v_n = row_count;
+  if v_n <> 0 then raise exception 'T168-R5: direct DELETE by user affected % rows', v_n; end if;
+end $$;
+rollback;
+\echo 'T168-R5 PASS: direct user writes rejected (service_role only)'
+
+-- ── T168-R6: الإداري أيضًا بلا كتابة مباشرة (الكتابة service_role فقط) ─────
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+do $$
+begin
+  insert into public.ai_agent_team_settings (parent_agent_id, owner_id)
+  values ('a0000000-0000-0000-0000-000000000003', '33333333-3333-3333-3333-333333333333');
+  raise exception 'T168-R6: direct INSERT by admin succeeded';
+exception when insufficient_privilege then null; end $$;
+do $$
+declare v_n integer;
+begin
+  -- UPDATE بلا سياسة يؤثر في صفر صفوف (لا يرفع خطأً) — راجع ملاحظة R5.
+  update public.ai_agent_team_settings set max_children = 9
+    where parent_agent_id = 'a0000000-0000-0000-0000-000000000001';
+  get diagnostics v_n = row_count;
+  if v_n <> 0 then raise exception 'T168-R6: direct UPDATE by admin affected % rows', v_n; end if;
+end $$;
+rollback;
+\echo 'T168-R6 PASS: admin has no direct write either (service_role only)'
+
+-- ── T168-R7: service_role يكتب (يتجاوز RLS بالتصميم — BYPASSRLS محليًا) ───
+begin;
+set local role service_role;
+insert into public.ai_agent_relationships
+  (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000003',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+rollback;
+\echo 'T168-R7 PASS: service_role writes (BYPASSRLS, as in Supabase)'
+
+\echo 'HYBRID-168-ALL-PASS'
