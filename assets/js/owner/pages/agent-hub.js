@@ -1,17 +1,20 @@
 /**
  * agent-hub.js — مركز الوكلاء (Agent Hub) في لوحة المالك.
  *
- * نسخة عرض أولى: كل البيانات الظاهرة بيانات تجريبية موسومة، ولا يوجد اتصال
- * حي بأي مزوّد خارجي. التغييرات التي يجريها المالك (مهام/ذاكرة/موافقات/
- * إعدادات) تُحفظ محلياً في localStorage فقط، حتى تتوفر جداول §15 على الخادم.
+ * جداول §15 موجودة على الخادم منذ الهجرة 164 (2026-12-03)، لكن هذه الصفحة
+ * ما زالت تعرض بيانات تجريبية موسومة في معظم أقسامها: المهام والذاكرة
+ * والموافقات تُحفظ محلياً في localStorage فقط. الاستثناء الوحيد هو تكاملات
+ * المزوّدين (Phase 2): حفظ الـ wizard يرسل المفتاح مرة واحدة إلى الخادم
+ * (manage-external-integration hub_save) ليُشفَّر هناك، واختبار الاتصال
+ * ينادي ai-gateway/test الحقيقي — ولا يُعرض أي اتصال حي لم يحدث.
  * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
  *
  * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
- * stateBlock + esc من assets/js/owner/owner-page.js، ونفس قشرة المالك.
+ * stateBlock + esc + supabase من assets/js/owner/owner-page.js، ونفس قشرة المالك.
  * بيانات الوكلاء الحقيقية مستقبلاً من agent-manager + ai_agents (لا استعلام
  * مباشر من الصفحة)، والاستخدام الحقيقي من ai_usage_events.
  */
-import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock } from '/assets/js/owner/owner-page.js';
+import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock, supabase } from '/assets/js/owner/owner-page.js';
 
 const $ = (id) => document.getElementById(id);
 // say آمنة عند غياب #pageStatus: لا ترمي، بل تتجاهل بصمت (العنصر موجود في
@@ -23,11 +26,16 @@ const say = (text, tone = 'info') => { const el = $('pageStatus'); if (el) annou
  * - المسودة تعيش في localStorage لهذا المتصفح والأصل (mad3oom.com) فقط،
  *   وتُربط بعلامة مالك (OWNER_KEY = معرّف مستخدم Supabase من bootOwnerPage)؛
  *   عند تبدّل المستخدم تُمسح مفاتيح المركز السبعة ويُعاد البدء من البذور.
- * - لا تحوي المسودة أي سر أبداً: #wzKey لا يُقرأ ولا يُخزَّن ولا يُرسَل،
- *   والحقول المحفوظة {type, auth, endpoint, perms} فقط.
+ * - لا تحوي المسودة أي سر أبداً: #wzKey يُقرأ مرة واحدة في خطوة «بيانات
+ *   الاعتماد» إلى نسخة العمل في الذاكرة فقط (draft._key)، ويُرسَل مرة واحدة
+ *   عند الحفظ النهائي إلى الخادم عبر hub_save ثم يُمسح؛ والحقول المحفوظة
+ *   {type, auth, endpoint, perms} فقط. بعد نجاح الحفظ على الخادم تُستبدَل
+ *   المسودة بمؤشر خادم
+ *   (server: {integration_id, provider, last_test_status, last_tested_at})
+ *   — بيانات وصفية بلا أسرار، والخادم هو مصدر الحقيقة.
  * - التخزين المحلي ليس حداً أمنياً: التفويض الحقيقي على الخادم (RLS +
- *   agent-manager)؛ أي مستخدم يصل إلى هذا المتصفح يرى المسودات، ولهذا
- *   تُمسح عند تبدّل المستخدم ولا تُعتمد كسجل رسمي.
+ *   manage-external-integration)؛ أي مستخدم يصل إلى هذا المتصفح يرى المسودات،
+ *   ولهذا تُمسح عند تبدّل المستخدم ولا تُعتمد كسجل رسمي.
  * - إغلاق الـ wizard دون حفظ نهائي يتجاهل نسخة العمل؛ الحفظ النهائي وحده
  *   يكتب في drafts + localStorage.
  */
@@ -143,7 +151,7 @@ const SEED_ACTIVITY = [
 ];
 const INTEGRATIONS = [
     { id: 'openai', name: 'OpenAI', desc: 'ChatGPT عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
-    { id: 'muse', name: 'Meta Muse', desc: 'وكيل Meta — لا يوجد تكامل معتمد بعد.', status: 'unavailable', statusLabel: 'غير متاح', tone: 'status-neutral', note: 'لا توجد واجهة برمجية معتمدة موثقة للربط بعد.' },
+    { id: 'muse', name: 'Meta Model API (Muse models)', desc: 'موديلات Muse عبر Meta Model API (متوافقة مع OpenAI).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'المفتاح يُرسَل مرة واحدة إلى الخادم ليُشفَّر هناك؛ منتج «Muse» كوكيل شخصي بلا واجهة برمجية عامة — الموديلات فقط هي المتاحة.' },
     { id: 'anthropic', name: 'Anthropic', desc: 'Claude عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
     { id: 'mcp', name: 'Custom MCP Servers', desc: 'خوادم MCP مخصصة — تُدار من mcp_servers.', status: 'pending', statusLabel: 'قيد الإعداد', tone: 'status-tone-warning', note: 'خوادم MCP في مدعوم قائمة (mcp_tools_catalog) لكن بلا أدوات خاصة بالوكلاء بعد.' },
     { id: 'future', name: 'مزوّدون مستقبليون', desc: 'مكان محجوز لمزوّدين جدد يُضافون لاحقاً.', status: 'unavailable', statusLabel: 'غير متاح', tone: 'status-neutral', note: 'يُضاف المزوّد الجديد إلى ai_provider_catalog أولاً.' },
@@ -576,7 +584,8 @@ function renderActivity() {
 }
 
 /* ───────────────────────── التكاملات ───────────────────────── */
-// منطق الـ wizard الخالص (قابل للاختبار بلا DOM — بلا قراءة لـ #wzKey أبداً).
+// منطق الـ wizard الخالص (قابل للاختبار بلا DOM — يقرأ #wzKey مرة واحدة
+// إلى الذاكرة فقط، في الخطوة 2).
 function isValidHttpUrl(value) {
     try { const u = new URL(value); return u.protocol === 'http:' || u.protocol === 'https:'; } catch (e) { return false; }
 }
@@ -600,8 +609,62 @@ function sanitizeDraft(d) {
         },
     };
 }
+
+// ── حفظ Hub على الخادم (دوال خالصة، قابلة للاختبار بلا DOM) ─────────────
+// السر لا يظهر هنا إطلاقاً إلا كوسيط يُمرَّر في جسم واحد إلى الخادم؛ هذه
+// الدوال تبني الجسم وتقرأ الرد المعقَّم فقط — لا تخزين ولا تسجيل للسر.
+/** هل تذهب هذه المسودة إلى الخادم (API بمفتاح) أم تبقى مسودة محلية؟ */
+function isHubServerSave(draft) {
+    if (!draft) return false;
+    return (draft.type || 'api') === 'api' && (draft.auth || 'api-key') === 'api-key';
+}
+/** جسم hub_save: المسودة المعقَّمة + السر (مرة واحدة) + معرّف الربط عند التدوير. */
+function buildHubSaveBody(integrationId, draft, secret) {
+    const body = {
+        action: 'hub_save',
+        hub_integration_id: integrationId,
+        draft: sanitizeDraft(draft),
+        secret: typeof secret === 'string' ? secret : '',
+    };
+    const existing = draft?.server?.integration_id;
+    if (existing) body.integration_id = existing;
+    return body;
+}
+/** هل تحمل المسودة مؤشر خادم (حُفظت على الخادم من قبل)؟ */
+function hasHubServerPointer(draft) {
+    return !!(draft && draft.server && typeof draft.server.integration_id === 'string' && draft.server.integration_id);
+}
+/** يبني سجل المسودة بعد نجاح الحفظ على الخادم: وصفية + مؤشر خادم، بلا سر. */
+function buildHubServerDraft(draft, serverInfo) {
+    return {
+        ...sanitizeDraft(draft),
+        server: {
+            integration_id: serverInfo.integration_id,
+            provider: serverInfo.provider || '',
+            last_test_status: 'not_tested',
+            last_tested_at: null,
+            last_test_message: '',
+        },
+    };
+}
+/** تسمية عربية لحالة الاختبار الأخيرة من الخادم — بلا أي نص خام من المزوّد. */
+function hubTestStatusLabel(server) {
+    if (!server) return 'لم يُختبر بعد';
+    if (server.last_test_status === 'success') return 'آخر اختبار: ناجح';
+    if (server.last_test_status === 'failed') return 'آخر اختبار: فاشل';
+    return 'لم يُختبر بعد';
+}
+/** يقرأ رد ai-gateway/test بأمان: نجاح/رسالة/زمن فقط — بلا حقول خام. */
+function readHubTestResult(data) {
+    if (!data || typeof data !== 'object') return { ok: false, message: 'رد غير متوقع من الخادم.', latencyMs: null };
+    return {
+        ok: data.success === true,
+        message: typeof data.message === 'string' && data.message ? data.message : (data.success === true ? 'تم الاتصال بنجاح.' : 'فشل الاختبار.'),
+        latencyMs: typeof data.latency_ms === 'number' ? data.latency_ms : null,
+    };
+}
 // يلتقط حقول الخطوة الحالية في نسخة العمل؛ يعيد رسالة خطأ أو null.
-// لا يكتب حقلاً غير صالح أبداً، ولا يمس #wzKey إطلاقاً.
+// لا يكتب حقلاً غير صالح أبداً؛ #wzKey يُقرأ إلى الذاكرة فقط في الخطوة 2.
 function captureWizardStep(step, form, draft) {
     if (!form) return null;
     if (step === 0) {
@@ -619,6 +682,10 @@ function captureWizardStep(step, form, draft) {
         const endpoint = form.querySelector('#wzEndpoint')?.value.trim() || '';
         if (endpoint && !isValidHttpUrl(endpoint)) return 'نقطة النهاية ليست رابطاً صالحاً — استخدم http(s)://… أو اتركها فارغة.';
         draft.endpoint = endpoint;
+        // المفتاح يُقرأ هنا مرة واحدة فقط، إلى نسخة العمل في الذاكرة (draft._key)
+        // — لا يُكتب في localStorage أبدًا (sanitizeDraft يُسقطه)، ولا يُعرض
+        // بعد إدخاله، ويُرسَل مرة واحدة عند الحفظ النهائي عبر hub_save.
+        draft._key = form.querySelector('#wzKey')?.value || '';
     }
     if (step === 4) {
         draft.perms = {
@@ -633,6 +700,7 @@ function captureWizardStep(step, form, draft) {
 function renderIntegrations() {
     $('integrationCards').innerHTML = INTEGRATIONS.map((it) => {
         const draft = drafts[it.id];
+        const server = draft?.server;
         return `<article class="hub-agent-card">
             <div class="hub-agent-head">
                 <span class="hub-agent-icon" aria-hidden="true">${esc(it.name.slice(0, 1))}</span>
@@ -643,20 +711,107 @@ function renderIntegrations() {
                 <span class="pill ${esc(it.tone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(it.statusLabel)}</span>
             </div>
             <p class="hub-agent-meta">${esc(it.note)}</p>
-            ${draft ? (isValidDraft(draft)
-                ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار واجهة الخادم.</p>'
-                : '<p class="hub-agent-meta">مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها.</p>') : ''}
+            ${server ? `<p class="hub-agent-meta">مُكوَّن على الخادم — ${esc(hubTestStatusLabel(server))}${server.last_tested_at ? ` (${esc(server.last_tested_at)})` : ''}.</p>`
+                : draft ? (isValidDraft(draft)
+                    ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار الحفظ على الخادم.</p>'
+                    : '<p class="hub-agent-meta">مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها.</p>') : ''}
             <div class="hub-agent-actions">
-                <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">إعداد الاتصال</button>
-                <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${draft ? '' : 'disabled title="احفظ مسودة إعداد أولاً"'}>اختبار الاتصال</button>
+                <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">${server ? 'تعديل الاتصال' : 'إعداد الاتصال'}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${server ? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'}>اختبار الاتصال</button>
             </div>
         </article>`;
     }).join('');
     $('integrationCards').querySelectorAll('[data-integration-setup]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.integrationSetup)));
-    $('integrationCards').querySelectorAll('[data-integration-test]').forEach((b) => b.addEventListener('click', () => {
-        // لا ندّعي نجاحاً وهمياً: الاختبار الحقيقي يتطلب واجهة خادم غير موجودة بعد.
-        say('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
-    }));
+    $('integrationCards').querySelectorAll('[data-integration-test]').forEach((b) => b.addEventListener('click', () => testHubIntegration(b.dataset.integrationTest)));
+}
+/**
+ * اختبار اتصال حقيقي عبر ai-gateway/test (فحص اعتماد المزوّد: probe لقائمة
+ * الموديلات ثم ping توليد احتياطيًا). لا يُعرض نجاح قبل تأكيد الخادم، ولا
+ * تُعرض أي استجابة خام من المزوّد — الرسالة المعقَّمة من البوابة فقط.
+ * agent-manager/test_connection ليس بديلًا هنا: فحص وصول لوكيل Hermes فقط.
+ */
+async function testHubIntegration(integrationId) {
+    const draft = drafts[integrationId];
+    const integration_id = draft?.server?.integration_id;
+    if (!integration_id) {
+        say('اختبار الاتصال يتطلب حفظ الإعداد على الخادم أولاً — افتح «إعداد الاتصال» واحفظ.', 'error');
+        return;
+    }
+    say('جارٍ اختبار الاتصال مع المزوّد…');
+    let data = null;
+    let error = null;
+    try {
+        ({ data, error } = await supabase.functions.invoke('ai-gateway', { body: { action: 'test', integration_id } }));
+    } catch (e) {
+        error = e;
+    }
+    if (error) {
+        say('تعذّر اختبار الاتصال: ' + (error.message || 'خطأ في الشبكة.'), 'error');
+        return;
+    }
+    const result = readHubTestResult(data);
+    // الحالة المعقَّمة فقط تُحفَظ محليًا (مؤشر خادم، بلا أسرار)؛ مصدر الحقيقة
+    // هو صف external_integrations على الخادم (last_tested_at/status/message).
+    drafts[integrationId] = {
+        ...draft,
+        server: {
+            ...draft.server,
+            last_test_status: result.ok ? 'success' : 'failed',
+            last_tested_at: new Date().toISOString(),
+            last_test_message: result.message,
+        },
+    };
+    saveLS(LS.drafts, drafts);
+    renderIntegrations();
+    const outcomeMsg = result.ok
+        ? `نجح اختبار الاتصال: ${result.message}${result.latencyMs !== null ? ` (${result.latencyMs}ms)` : ''}`
+        : `فشل اختبار الاتصال: ${result.message}`;
+    say(outcomeMsg, result.ok ? 'info' : 'error');
+}
+/**
+ * الحفظ النهائي لتكامل API بمفتاح على الخادم (manage-external-integration hub_save).
+ * السر (draft._key — ذاكرة فقط) يُرسَل مرة واحدة في جسم الطلب، ثم يُمسح من
+ * نسخة العمل فورًا؛ لا يُكتب في localStorage أبدًا، ولا يُسجَّل في أي سجل.
+ * يعيد true عند النجاح (المودال يُغلَق)، وfalse عند الفشل (المودال يبقى
+ * مفتوحًا والخطأ معروض في #wzError، والمسودة في الذاكرة باقية لإعادة المحاولة
+ * بعد إعادة إدخال المفتاح في خطوة «بيانات الاعتماد»).
+ */
+async function saveWizardToServer(integrationId, name, draft, body, modal) {
+    const showError = (msg) => {
+        const errEl = body.querySelector('#wzError');
+        if (errEl) { errEl.hidden = false; errEl.textContent = msg; }
+    };
+    const secret = draft._key || '';
+    if (!secret) {
+        showError('أدخل مفتاح API في خطوة «بيانات الاعتماد» أولاً — المفتاح لا يُحفَظ في المتصفح، فيُعاد إدخاله عند كل حفظ.');
+        return false;
+    }
+    let data = null;
+    let error = null;
+    try {
+        ({ data, error } = await supabase.functions.invoke('manage-external-integration', {
+            body: buildHubSaveBody(integrationId, draft, secret),
+        }));
+    } catch (e) {
+        error = e;
+    } finally {
+        // نظافة فورية: السر لا يبقى في نسخة العمل بعد القراءة، نجح النداء أم فشل.
+        draft._key = '';
+    }
+    if (error) {
+        showError('تعذّر الحفظ على الخادم: ' + (error.message || 'خطأ في الشبكة.'));
+        return false;
+    }
+    if (!data || !data.integration || !data.hub || !data.hub.integration_id) {
+        showError('رد غير متوقع من الخادم — لم يُحفظ الإعداد. أعد المحاولة.');
+        return false;
+    }
+    drafts[integrationId] = buildHubServerDraft(draft, data.hub);
+    saveLS(LS.drafts, drafts);
+    renderIntegrations();
+    say(`حُفظ إعداد ${name} على الخادم (المفتاح مُشفَّر هناك). الحالة: مُكوَّن — اختبر الاتصال من بطاقة التكامل.`);
+    modal.close();
+    return true;
 }
 function openIntegrationWizard(integrationId) {
     const it = INTEGRATIONS.find((x) => x.id === integrationId);
@@ -696,12 +851,12 @@ function openIntegrationWizard(integrationId) {
                 ${step === 2 ? `
                     <label>مفتاح API
                         <input type="password" class="form-control" id="wzKey" autocomplete="off" placeholder="يُدخل هنا ولا يُعرض بعد الحفظ أبداً"></label>
-                    <p class="hub-secret-note">لن يُحفظ المفتاح في المتصفح ولا في أي ملف أمامي. في النسخة النهائية يُرسَل إلى الخادم ليُشفَّر في external_integrations.credentials_encrypted.</p>
+                    <p class="hub-secret-note">يُقرأ المفتاح مرة واحدة ويُرسَل إلى الخادم ليُشفَّر هناك — لا يُحفظ في المتصفح ولا في أي ملف أمامي، ولا يُعرض بعد إدخاله؛ إن عدت إلى هذه الخطوة أعد إدخاله.</p>
                     <label>نقطة النهاية (اختياري — تُترك فارغة لاستخدام الافتراضي الموثق)
                         <input type="url" class="form-control" id="wzEndpoint" dir="ltr" placeholder="https://…" value="${esc(draft.endpoint || '')}"></label>` : ''}
                 ${step === 3 ? `
-                    <p class="panel-subtitle">الاختبار الحقيقي غير متاح بعد — يتطلب إعداداً محفوظاً على الخادم (agent-manager action test_connection).</p>
-                    <p class="state-block"><span class="state-title">النتيجة: لم يُختبر</span><br><span class="state-text">لا ندّعي نجاح اتصال لم يحدث. احفظ المسودة، ثم اختبر بعد توفر واجهة الخادم.</span></p>` : ''}
+                    <p class="panel-subtitle">الاختبار الحقيقي يتم بعد الحفظ على الخادم، من زر «اختبار الاتصال» في بطاقة التكامل — عبر ai-gateway/test (فحص اعتماد المزوّد: probe للموديلات ثم ping توليد). فحص agent-manager/test_connection هو فحص وصول لوكيل Hermes فقط، وليس اختبار اعتماد مزوّد.</p>
+                    <p class="state-block"><span class="state-title">النتيجة: لم يُختبر</span><br><span class="state-text">لا ندّعي نجاح اتصال لم يحدث. احفظ الإعداد على الخادم أولاً، ثم اختبر من البطاقة.</span></p>` : ''}
                 ${step === 4 ? `
                     <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                         <legend>الأذونات المطلوبة للوكيل</legend>
@@ -711,16 +866,18 @@ function openIntegrationWizard(integrationId) {
                     </fieldset>
                     <p class="panel-subtitle">الوكيل لا يكتسب أي صلاحية بمجرد مشاركته في محادثة — الأذونات هنا صريحة وقابلة للسحب.</p>` : ''}
                 ${step === 5 ? `
-                    <p class="panel-subtitle">الحفظ في هذه النسخة: مسودة محلية بلا أسرار (النوع + طريقة المصادقة + نقطة النهاية + الأذونات فقط). المفتاح لا يُحفظ. الحالة تبقى «غير مُكوَّن» حتى الحفظ على الخادم.</p>` : ''}
+                    <p class="panel-subtitle">${isHubServerSave(draft)
+                        ? 'الحفظ يرسل المفتاح مرة واحدة إلى الخادم (manage-external-integration hub_save) ليُشفَّر في external_integrations.credentials_encrypted. عند نجاح الحفظ تُستبدَل المسودة المحلية بمؤشر خادم، ويصبح التكامل «مُكوَّنًا» — اختبر الاتصال بعدها من بطاقة التكامل.'
+                        : 'الحفظ في هذه النسخة: مسودة محلية بلا أسرار (النوع + طريقة المصادقة + نقطة النهاية + الأذونات فقط). المفتاح لا يُحفظ. الحالة تبقى «غير مُكوَّن» حتى الحفظ على الخادم.'}</p>` : ''}
                 <p class="hub-secret-note" id="wzError" hidden></p>
                 <div class="hub-approval-actions">
                     ${step > 0 ? '<button type="button" class="btn btn-outline btn-sm" id="wzBack">السابق</button>' : ''}
-                    ${step < steps.length - 1 ? '<button type="submit" class="btn btn-primary btn-sm">التالي</button>' : '<button type="submit" class="btn btn-primary btn-sm">حفظ المسودة (بلا أسرار)</button>'}
+                    ${step < steps.length - 1 ? '<button type="submit" class="btn btn-primary btn-sm">التالي</button>' : `<button type="submit" class="btn btn-primary btn-sm">${isHubServerSave(draft) ? 'حفظ على الخادم (يُشفَّر المفتاح هناك)' : 'حفظ المسودة (بلا أسرار)'}</button>`}
                 </div>
             </form>`;
         body.innerHTML = stepHtml;
         const form = body.querySelector('#wizardForm');
-        form.addEventListener('submit', (e) => {
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
             // إعداد غير صالح يوقف التقدّم بخطأ داخلي، ولا يُعرض أبداً كمُكوَّن.
             const err = captureWizardStep(step, form, draft);
@@ -730,6 +887,12 @@ function openIntegrationWizard(integrationId) {
                 return;
             }
             if (step < steps.length - 1) { step += 1; renderStep(); return; }
+            // الحفظ النهائي: API بمفتاح → الخادم (hub_save)؛ غيره → مسودة محلية.
+            if (isHubServerSave(draft)) {
+                const saved = await saveWizardToServer(integrationId, name, draft, body, modal);
+                if (!saved) return; // الخطأ معروض داخل المودال؛ المسودة في الذاكرة باقية للمحاولة.
+                return;
+            }
             drafts[integrationId] = sanitizeDraft(draft);
             saveLS(LS.drafts, drafts);
             renderIntegrations();

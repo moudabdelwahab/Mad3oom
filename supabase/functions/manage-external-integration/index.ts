@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { canModify, decideCreate } from "./authz.js";
+import { mapHubDraftToServer } from "./hub-mapping.js";
 
 // ============================================================
 // manage-external-integration
@@ -130,6 +131,26 @@ async function mirrorTelegramToLegacyTable(
   }
 }
 
+// إدخال/تحديث صف تكامل — مساعدان مشتركان بين الإجراءات العامة (create/update)
+// وإجراء Hub (hub_save) حتى لا تتكرر كتابة القاعدة في مسارين. الأعمدة المُرجَعة
+// واحدة دائمًا (RETURN_COLUMNS: بلا credentials_encrypted أبدًا).
+async function insertIntegrationRow(adminClient: any, insertRow: Record<string, unknown>) {
+  return await adminClient
+    .from("external_integrations")
+    .insert(insertRow)
+    .select(RETURN_COLUMNS)
+    .single();
+}
+
+async function updateIntegrationRow(adminClient: any, id: string, updateRow: Record<string, unknown>) {
+  return await adminClient
+    .from("external_integrations")
+    .update(updateRow)
+    .eq("id", id)
+    .select(RETURN_COLUMNS)
+    .single();
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
@@ -148,7 +169,7 @@ Deno.serve(async (req: Request) => {
     const callerId = userData.user.id;
 
     let body: {
-      action?: "create" | "update" | "delete";
+      action?: "create" | "update" | "delete" | "hub_save";
       id?: string;
       provider?: string;
       display_name?: string;
@@ -162,12 +183,17 @@ Deno.serve(async (req: Request) => {
       credentials?: Record<string, unknown>;
       credentials_meta?: Record<string, unknown>;
       capabilities_override?: Record<string, unknown>;
+      // hub_save فقط: مسودة Hub + السر (يُرسَل مرة واحدة، يُشفَّر هنا، لا يعود أبدًا)
+      hub_integration_id?: string;
+      draft?: { type?: string; auth?: string; endpoint?: string; perms?: { read?: boolean; write?: boolean; exec?: boolean } };
+      secret?: string;
+      integration_id?: string;
     };
     try { body = await req.json(); } catch { return jsonResponse({ error: "Invalid JSON body" }, 400); }
 
     const action = body.action;
-    if (!action || !["create", "update", "delete"].includes(action)) {
-      return jsonResponse({ error: "action لازم (create|update|delete)" }, 400);
+    if (!action || !["create", "update", "delete", "hub_save"].includes(action)) {
+      return jsonResponse({ error: "action لازم (create|update|delete|hub_save)" }, 400);
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
@@ -175,6 +201,83 @@ Deno.serve(async (req: Request) => {
 
     const { data: isAdminData } = await userClient.rpc("is_admin");
     const isAdmin = !!isAdminData;
+
+    // ---------------------------------------------------------------
+    // hub_save — حفظ مسودة Hub كصف external_integrations.
+    // السر يصل هنا مرة واحدة في جسم الطلب (JWT مستخدم)، يُشفَّر بـ AES-GCM
+    // قبل الحفظ، ولا يُرجَع في أي رد. owner_id يُقرَّر من المتصل (منصة =
+    // إداري وحده عبر decideCreate) لا من الطلب. التدوير = نفس الإجراء مع
+    // integration_id؛ التعطيل/الحذف = update/delete العامان.
+    // ---------------------------------------------------------------
+    if (action === "hub_save") {
+      const mapped = mapHubDraftToServer({
+        hubIntegrationId: (body.hub_integration_id || "").trim(),
+        draft: body.draft,
+        secret: body.secret,
+        integrationId: body.integration_id,
+        displayName: body.display_name,
+      });
+      if (!mapped.ok) return jsonResponse({ error: mapped.error }, mapped.status);
+
+      const { payload } = mapped;
+      const keyMask = buildKeyMask(payload.credentials);
+      const hubMeta = {
+        ...(keyMask || {}),
+        ...(payload.credentials_meta || {}),
+      };
+
+      if (payload.integration_id) {
+        // تدوير/تحديث: الصف موجود — صاحبه (أو إداري المنصة) وحده يعدّله.
+        const { data: existing } = await adminClient
+          .from("external_integrations")
+          .select("id, provider, owner_id, owner_scope, credentials_meta")
+          .eq("id", payload.integration_id)
+          .maybeSingle();
+        if (!existing || !canModify({ isAdmin, callerId, row: existing })) {
+          return jsonResponse({ error: "الربط الخارجي مش موجود أو ممنوع الوصول" }, 404);
+        }
+        if (existing.provider !== payload.provider) {
+          return jsonResponse({ error: "لا يمكن تغيير مزوّد ربط محفوظ — احذفه وأنشئ ربطًا جديدًا." }, 400);
+        }
+        const encryptedPayload = await encryptJson(payload.credentials);
+        const { data: updated, error: updateError } = await updateIntegrationRow(adminClient, payload.integration_id, {
+          display_name: payload.display_name,
+          credentials_encrypted: encryptedPayload,
+          credentials_meta: { ...(existing.credentials_meta || {}), ...hubMeta },
+          ...(payload.base_url ? { base_url: payload.base_url } : {}),
+        });
+        if (updateError || !updated) return jsonResponse({ error: "فشل التحديث: " + (updateError?.message || "") }, 500);
+        return jsonResponse({
+          integration: updated,
+          hub: { integration_id: (updated as any).id, provider: payload.provider, status: "configured" },
+        });
+      }
+
+      // إنشاء جديد: تكامل منصة — الإداري وحده (decideCreate).
+      const createDecision = decideCreate({ isAdmin, callerId, requestedScope: "platform" });
+      if (!createDecision.ok) {
+        return jsonResponse({ error: createDecision.error }, createDecision.status);
+      }
+      const encryptedPayload = await encryptJson(payload.credentials);
+      const insertRow: Record<string, unknown> = {
+        owner_id: createDecision.ownerId,
+        owner_scope: createDecision.ownerScope,
+        provider: payload.provider,
+        display_name: payload.display_name,
+        credentials_encrypted: encryptedPayload,
+        credentials_meta: hubMeta,
+        is_active: true,
+      };
+      if (payload.base_url) insertRow.base_url = payload.base_url;
+      const { data: inserted, error: insertError } = await insertIntegrationRow(adminClient, insertRow);
+      if (insertError || !inserted) return jsonResponse({ error: "فشل الإنشاء: " + (insertError?.message || "") }, 500);
+
+      await mirrorTelegramToLegacyTable(adminClient, payload.provider, createDecision.ownerScope, true, payload.credentials);
+      return jsonResponse({
+        integration: inserted,
+        hub: { integration_id: (inserted as any).id, provider: payload.provider, status: "configured" },
+      });
+    }
 
     if (action === "delete") {
       const id = (body.id || "").trim();
@@ -275,11 +378,7 @@ Deno.serve(async (req: Request) => {
       if (baseUrls !== undefined) insertRow.base_urls = baseUrls;
       if (body.capabilities_override) insertRow.capabilities_override = body.capabilities_override;
 
-      const { data: inserted, error: insertError } = await adminClient
-        .from("external_integrations")
-        .insert(insertRow)
-        .select(RETURN_COLUMNS)
-        .single();
+      const { data: inserted, error: insertError } = await insertIntegrationRow(adminClient, insertRow);
 
       if (insertError || !inserted) return jsonResponse({ error: "فشل الإنشاء: " + (insertError?.message || "") }, 500);
 
@@ -309,12 +408,7 @@ Deno.serve(async (req: Request) => {
 
     if (!Object.keys(updateRow).length) return jsonResponse({ error: "لا يوجد ما يُحدَّث" }, 400);
 
-    const { data: updated, error: updateError } = await adminClient
-      .from("external_integrations")
-      .update(updateRow)
-      .eq("id", id)
-      .select(RETURN_COLUMNS)
-      .single();
+    const { data: updated, error: updateError } = await updateIntegrationRow(adminClient, id, updateRow);
 
     if (updateError || !updated) return jsonResponse({ error: "فشل التحديث: " + (updateError?.message || "") }, 500);
 
