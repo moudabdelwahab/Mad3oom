@@ -11,7 +11,11 @@
  * قبلها يرد الخادم 400 صريحًا. ووكيل Hermes الداخلي (hermes-agent)
  * يُنفَّذ عبر محوّل Hermes داخل hub-agent-runtime (فك تشفير المفتاح على
  * الخادم + POST /v1/chat/completions) — بعد تطبيق 166 أيضًا؛ وحالته
- * تُقرأ عبر إجراء hermes_status (فحص /health العام + has_key منطقي فقط). الاستثناءات على الخادم (Phase 3):
+ * تُقرأ عبر إجراء hermes_status (فحص /health العام + has_key منطقي فقط).
+ * مؤلّف مساحة التعاون (محادثة حية): رسالة إلى وكيل متاح فعلًا تُنشئ مهمة
+ * خادم حقيقية (create_task + execute عبر hub-agent-runtime) ويُعرض ردها في
+ * الخط الزمني؛ وغير المتاح يرد المنسّق برسالة نظام محلية صادقة.
+ * الاستثناءات على الخادم (Phase 3):
  * ذاكرة الخادم (CRUD + منح + فحص وصول عبر hub-agent-runtime)، وقرارات
  * الموافقة بسبب قرار وإلغاء وانتهاء، والاستخدام الحقيقي من
  * ai_usage_events، وحدود الميزانية، وسجل الأدوات. إنشاء الذاكرة والمنح
@@ -376,11 +380,100 @@ function renderTimeline() {
     }));
 }
 function pushMessage(from, type, text, taskId = '') {
-    messages.push({ id: `m${msgSeq++}`, from, type, taskId, at: nowStamp(), text });
+    const m = { id: `m${msgSeq++}`, from, type, taskId, at: nowStamp(), text };
+    messages.push(m);
     renderTimeline();
+    return m;
 }
+/** خريطة وكيل المحادثة ← تكامل المزوّد (مطابقة HUB_PROVIDER_AGENTS في runtime-core.js). */
+function chatAgentIntegrationId(target) {
+    return { chatgpt: 'openai', muse: 'muse', claude: 'anthropic' }[target] || null;
+}
+/**
+ * توفر هدف المحادثة للتنفيذ الحي — دالة خالصة (بلا نداءات).
+ * - '' أو 'orchestrator' → محلي (المنسّق ينسّق فقط؛ الخادم يرفض تنفيذه عبر مزوّد).
+ * - 'hermes-agent' → حي iff hermesCardStatus يقول 'local' (صحة + مفتاح)؛
+ *   وhermesStatus null تعني «غير معروف» (يُحدَّث قبل القرار، لا يُفترَض).
+ * - مزودون (chatgpt/muse/claude) → حي iff مؤشر خادم محفوظ في المسودات
+ *   (drafts.<integration>.server.integration_id)؛ قيد موثق: المؤشر محلي
+ *   للمتصفح — تكامل كُوِّن من متصفح آخر لن يظهر هنا.
+ */
+function chatTargetAvailability(target, { hermesStatus, drafts }) {
+    if (!target || target === 'orchestrator') return { live: false, reason: 'local-orchestrator' };
+    if (target === 'hermes-agent') {
+        if (!hermesStatus || typeof hermesStatus !== 'object') return { live: false, reason: 'hermes-unknown' };
+        const st = hermesCardStatus(hermesStatus);
+        if (st.status === 'local') return { live: true, reason: 'live' };
+        if (hermesStatus.available === false) return { live: false, reason: 'hermes-unregistered' };
+        if (!hermesStatus.agent || hermesStatus.agent.has_key !== true) return { live: false, reason: 'hermes-no-key' };
+        return { live: false, reason: 'hermes-down' };
+    }
+    const integrationId = chatAgentIntegrationId(target);
+    if (!integrationId) return { live: false, reason: 'local-unknown-target' };
+    const server = drafts && drafts[integrationId] ? drafts[integrationId].server : null;
+    if (server && server.integration_id) return { live: true, reason: 'live' };
+    return { live: false, reason: 'provider-not-configured' };
+}
+/** جسم مهمة خادم لرسالة محادثة: العنوان أول 120 محرفًا، الوصف النص الكامل. */
+function buildChatTaskBody({ text, targetKey, nonce }) {
+    return {
+        title: String(text || '').slice(0, 120),
+        description: String(text || ''),
+        agents: [{ agent_key: targetKey, role: 'assignee' }],
+        strategy: 'direct',
+        priority: 'medium',
+        idempotency_key: `chat:${nonce}`,
+    };
+}
+/**
+ * تعيين نتيجة execute إلى قرار عرض — دالة خالصة.
+ * reply → رد حقيقي؛ waiting_for_approval أو خطأ يحوي «موافقة» → موافقة؛
+ * غير ذلك → خطأ بنص الخادم حرفيًا. رد فارغ = خطأ، لا رسالة مزيّفة.
+ */
+function chatResultFromExecute({ data, error }) {
+    if (error) {
+        const msg = String(error);
+        if (msg.includes('موافقة')) return { kind: 'approval', message: msg };
+        return { kind: 'error', message: msg };
+    }
+    if (!data || typeof data !== 'object') return { kind: 'error', message: 'رد غير متوقع من الخادم.' };
+    if (data.status === 'waiting_for_approval') return { kind: 'approval', message: 'المهمة بانتظار موافقة بشرية.', taskId: data.task_id || null };
+    const reply = typeof data.reply === 'string' ? data.reply : '';
+    if (!reply.trim()) return { kind: 'error', message: 'وصل رد فارغ من الخادم — لم تُعرض أي إجابة.', taskId: data.task_id || null };
+    return { kind: 'reply', reply, taskId: data.task_id || null, status: data.status || null, usage: data.usage || null, latencyMs: data.latency_ms ?? null, model: data.model || null, provider: data.provider || null };
+}
+/**
+ * إرسال رسالة محادثة إلى الخادم: create_task ثم execute — بلا عرض هنا.
+ * الحقن للاختبار فقط: callRuntime افتراضيًا callHubRuntime، وgetAvailability
+ * افتراضيًا chatTargetAvailability بالحالة الحية، وrefreshHermes افتراضيًا
+ * loadHermesStatus. يعيد {kind:'local'|'reply'|'approval'|'error', ...}،
+ * ولا يعيد محاولة تلقائيًا أبدًا.
+ */
+async function runChatSend({ text, targetKey, nonce, callRuntime, getAvailability, refreshHermes }) {
+    const runtime = callRuntime || callHubRuntime;
+    const avail = getAvailability || ((t) => chatTargetAvailability(t, { hermesStatus, drafts }));
+    let check = avail(targetKey);
+    if (!check.live && check.reason === 'hermes-unknown') {
+        const refresh = refreshHermes || loadHermesStatus;
+        try { await refresh(); } catch (e) { /* فشل التحديث = يبقى غير معروف */ }
+        check = avail(targetKey);
+    }
+    if (!check.live) return { kind: 'local', reason: check.reason };
+    const body = buildChatTaskBody({ text, targetKey, nonce });
+    const created = await runtime(buildRuntimeBody('create_task', body));
+    if (created.error || !created.data?.task?.id) {
+        return { kind: 'error', message: `تعذّر إنشاء مهمة الخادم: ${runtimeErrorNote(created.error) || 'خطأ غير معروف.'}` };
+    }
+    const taskId = created.data.task.id;
+    const exec = await runtime(buildRuntimeBody('execute', { task_id: taskId, prompt: text }));
+    const outcome = chatResultFromExecute({ data: exec.data, error: exec.error });
+    return { ...outcome, taskId };
+}
+/** حارس إرسال مزدوج — بلا إعادة محاولة تلقائية. */
+let composerSending = false;
 function sendComposer(e) {
     e.preventDefault();
+    if (composerSending) return;
     const text = $('composerText').value.trim();
     if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
@@ -389,15 +482,50 @@ function sendComposer(e) {
     $('replyHint').hidden = true;
     replyTo = null;
     const targetAgent = AGENTS.find((a) => a.id === target);
-    if (!target || targetAgent?.status === 'not-connected') {
-        pushMessage('orchestrator', 'system', targetAgent
-            ? `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent.name}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`
-            : 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في جلسة العرض.');
-    } else if (targetAgent?.status === 'demo') {
-        pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك الموجَّهة إلى ChatGPT. الوكيل في وضع تجريبي بلا اتصال حي، فلا رد تلقائي — يمكنك متابعة النقاش كمثال توضيحي.');
-    } else {
-        pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك وسيوجّهها حسب نمط التعاون المختار.');
-    }
+    const localReply = () => {
+        if (!target || targetAgent?.status === 'not-connected') {
+            pushMessage('orchestrator', 'system', targetAgent
+                ? `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent.name}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`
+                : 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في جلسة العرض.');
+        } else if (targetAgent?.status === 'demo') {
+            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك الموجَّهة إلى ChatGPT. الوكيل في وضع تجريبي بلا اتصال حي، فلا رد تلقائي — يمكنك متابعة النقاش كمثال توضيحي.');
+        } else {
+            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك وسيوجّهها حسب نمط التعاون المختار.');
+        }
+    };
+    // الأهداف المحلية تُرد فورًا كما كانت — بلا أي نداء خادم.
+    const availability = chatTargetAvailability(target, { hermesStatus, drafts });
+    if (!availability.live && availability.reason !== 'hermes-unknown') { localReply(); return; }
+    // هدف حي (أو Hermes بحالة غير معروفة تُحدَّث أولًا) — إرسال حقيقي عبر الخادم.
+    composerSending = true;
+    const sendBtn = $('composerSend');
+    if (sendBtn) sendBtn.disabled = true;
+    const waiting = pushMessage('orchestrator', 'system', `جارٍ إرسال رسالتك إلى ${targetAgent?.name || target} عبر الخادم…`);
+    runChatSend({ text, targetKey: target, nonce: `${Date.now()}-${msgSeq}` }).then(async (result) => {
+        if (result.kind === 'local') {
+            waiting.text = 'تعذّر التحقق من توفر الوكيل — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.';
+        } else if (result.kind === 'reply') {
+            waiting.text = `وصل الرد من ${targetAgent?.name || target}${result.usage?.total_tokens != null ? ` (توكنات ${result.usage.total_tokens})` : ''}${result.latencyMs != null ? ` — ${result.latencyMs}ms` : ''}.`;
+            pushMessage(target, 'normal', result.reply, result.taskId || '');
+            say(`وصل رد ${targetAgent?.name || target} من الخادم.`);
+            await loadServerTasks();
+        } else if (result.kind === 'approval') {
+            waiting.text = 'المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.';
+            say('المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.');
+            await loadServerApprovals(); await loadServerTasks();
+        } else {
+            waiting.text = `تعذّر التنفيذ: ${result.message}`;
+            say(`تعذّر التنفيذ: ${result.message}`, 'error');
+        }
+        renderTimeline();
+    }).catch((err) => {
+        waiting.text = `تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`;
+        say(`تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`, 'error');
+        renderTimeline();
+    }).finally(() => {
+        composerSending = false;
+        if (sendBtn) sendBtn.disabled = false;
+    });
 }
 
 /* ───────────────────────── المهام ───────────────────────── */
