@@ -1,11 +1,11 @@
-# Agent Hub — Phase 2 API Reference (Stages 1 + 2 + 3 + 5-core)
+# Agent Hub — Phase 2/3 API Reference (Stages 1 + 2 + 3 + 5-core + 6 + 7)
 
-> **النطاق:** الواجهات التي بُنيت أو وُصلت في المرحلة 2 فقط.
+> **النطاق:** الواجهات التي بُنيت أو وُصلت في المرحلة 2 والمرحلة 3.
 > كل الواجهات أدناه عربية الرسائل، وJSON حصرًا.
 > **حالة النشر:** `hub_save` و`ai-gateway/test` (بكود المرحلة 2) **مستودع فقط —
 > غير منشورة حيًا**. الحي اليوم: `ai-gateway` v31 و`manage-external-integration`
-> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان) و**`hub-agent-runtime` v2**
-> (Phase 3 — انظر §3). آخر تحديث: 2026-12-03.
+> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان) و**`hub-agent-runtime` v3**
+> (Stage 7 — انظر §3؛ dry-run `98dfd67f…` == المنشور). آخر تحديث: 2026-12-03.
 
 ## الاتفاقيات
 
@@ -189,14 +189,17 @@ POST /functions/v1/ai-gateway
 
 ---
 
-## 3. `hub-agent-runtime` — Agent Runtime + A2A + تنسيق + موزّع + حوكمة Phase 3 **[Implemented — مستودع + منشور v2]**
+## 3. `hub-agent-runtime` — Agent Runtime + A2A + تنسيق + موزّع + حوكمة Phase 3 + مراقبة Stage 7 **[Implemented — مستودع + منشور v3]**
 
 دالة جديدة (انظر المعمارية §10–§16 + `AGENT_HUB_PHASE3_ARCHITECTURE.md`). نقطة واحدة `POST /functions/v1/hub-agent-runtime`
-بجسم `{ action, ...params }` و35 إجراءً (15 من Phase 2 + 20 حوكمة Phase 3 — انظر §3.1). المصادقة: JWT مستخدم في ترويسة
+بجسم `{ action, ...params }` و36 إجراءً (15 من Phase 2 + 20 حوكمة Phase 3 + `list_activity` للمراقبة — Stage 7، انظر §3.1). المصادقة: JWT مستخدم في ترويسة
 `Authorization: Bearer …` + `apikey`؛ التفويض owner-or-admin لكل مهمة/جلسة
 (الغائب والممنوع يردّان 404 نفسه). تُستدعَى من الواجهة عبر `fetch` خام —
 **لا** `supabase.functions.invoke` (يخفي جسم الخطأ). `verify_jwt: false`
 مقصود (المجدول بلا JWT)؛ `dispatch_claim` يحتاج `x-scheduler-secret` فقط.
+كل طلب يُسجَّل سطر JSON واحد (`request_id`/`action`/`status`/`latency_ms`)؛
+ترويسة `x-request-id` اختيارية للارتباط (وإلا يُولَّد معرّف). خطأ 500 عام
+بلا نص خام + `request_id` في الرد.
 
 > ⚠️ **قبل تطبيق الهجرة 166 حيًا:** الإجراءات التي تحتاج جداول/أعمدة/قيم
 > CHECK من 166 تردّ **400** «تتطلب تطبيق الهجرة 166» — بلا فشل صامت.
@@ -225,6 +228,7 @@ POST /functions/v1/ai-gateway
 | `decide_approval` | اعتماد/رفض بشري | `approval_id`, `decision: approved\|rejected`, `decision_reason` **(إلزامي عند الرفض)** | `{ approval, task_note }` — هوية وكيل → 403؛ `decided_by` من الجسم يُتجاهَل؛ منتهٍ → 410؛ محسوم → 400؛ المعتمِد المطلوب فقط (أو إداري)؛ اعتماد بوابة تنفيذ → المهمة `pending` (استئناف) |
 | `dispatch_claim` | **للمجدول فقط** — مطالبة + تنفيذ مهمة واحدة | — (ترويسة `x-scheduler-secret`) | `{ claimed, task_id?, status?, swept[], skipped[] }` |
 | `create_session` | إنشاء جلسة تعاون + مشاركين | `title`, `agents[]` | `{ session }` — المنسّق `orchestrator` مشارك دائمًا |
+| `list_activity` **[Stage 7 — المراقبة]** | قراءة سجل التدقيق `ai_agent_activity` | `activity_action?` (بادئة فعل، مثال `task.`)، `task_id?`، `session_id?`، `agent_key?`، `limit?` (≤100) | `{ activity[], total }` — المالك يرى صفوفه فقط، الإداري يرى الكل؛ بلا هوية → 401 |
 | `memory_create` **[Phase 3]** | إنشاء عنصر ذاكرة | `title`, `content`, `memory_type` (`agent`/`task`/`conversation`/`workspace`/`knowledge`)، `access_level` (افتراضي `private`)، `category`?، `source`?، `task_id`?، `session_id`?، `expires_at`?، `metadata`? | `{ memory }` — المالك فقط؛ نوع/مستوى غير معروف → 400 |
 | `memory_list` **[Phase 3]** | عناصر المالك | `memory_type`?، `access_level`?، `limit`? (≤100) | `{ memory[] }` + علامة `expired` |
 | `memory_get` **[Phase 3]** | عنصر واحد | `memory_id` | `{ memory }` — بلا إذن → 404 |
@@ -306,6 +310,36 @@ approval` تُطبَّع عند القراءة فقط). أنواع A2A: `task.re
 task.started, task.completed, task.failed, agent.message, agent.result,
 agent.delegation`.
 
+### 3.5 المراقبة — أحداث التدقيق والسجل المنظم (Stage 7)
+
+**أحداث `ai_agent_activity`** (كلها best-effort — فشل الكتابة لا يُفشل الطلب؛
+التفاصيل معرّفات وأكواد فقط — بلا محتوى مطالبات أو ذاكرة أو أسرار):
+
+| الحدث | متى يُكتب |
+|---|---|
+| `task.created` / `task.transition` / `task.executed` / `task.execution_failed` / `task.execution_blocked_budget` / `task.manual_retry` | دورة حياة المهمة والتنفيذ (النجاح والفشل مرة واحدة لكلٍّ — بلا تكرار) |
+| `task.dead_letter` | استنفاد المحاولات (من `execute`/`run_strategy`/`dispatch_claim` والكنس العالق) |
+| `task.illegal_transition` | انتقال حالة غير قانوني مطلوب |
+| `session.created` | إنشاء جلسة تعاون |
+| `a2a.message_sent` / `a2a.impersonation_rejected` | رسالة A2A / رفض انتحال |
+| `strategy.coordinate_skipped` / `strategy.review_awaiting_approval` | تخطي تنسيق / مراجعة بانتظار موافقة |
+| `approval.requested` / `approval.decided` / `approval.cancelled` / `approval.expired` / `approval.resumed` / `approval.binding_rejected` / `approval.missing_skipped` | دورة حياة الموافقات وبوابتها |
+| `memory.created` / `memory.updated` / `memory.deleted` / `memory.granted` / `memory.revoked` / `memory.expired` / `memory.injection_pattern_seen` | دورة حياة الذاكرة والمنح |
+| `memory.access_denied` | رفض وصول لذاكرة أثناء التنفيذ — مجمَّع (عدد المرفوض/المحمَّل فقط) |
+| `tool.rejected` / `budget.set` / `budget.deleted` / `budget.exceeded` | رفض أداة / ميزانية |
+| `dispatcher.claimed` / `dispatcher.skipped` / `dispatcher.stale_swept` | مطالبة الموزّع / تخطيه لمهمة بلا وكيل / كنس عالق (التفاصيل تحمل `outcome: requeued\|dead_letter`) |
+
+**سجل المزوّدين:** نجاح النداء في `ai_usage_events` (عبر `logUsage` — توكنات/
+تكلفة/زمن)؛ فشل النداء في `ai_integration_logs` (حدث `provider_call_failed`،
+`success: false`، التفصيل `code: message` مقتطع 500 حرف — بلا مفاتيح).
+صحة المزوّدين في الواجهة = `get_usage` (طلبات/أخطاء/زمن لكل مزوّد).
+
+**السجل المنظم (Edge Function logs):** سطر JSON واحد لكل طلب —
+`{level, fn, request_id, action, status, latency_ms, task_id?}`؛ وأخطاء
+غير المتوقعة سطر `level: error` بالرسالة مقتطعة فقط. لا احتفاظ تلقائي
+لصفوف `ai_agent_activity` / `ai_integration_logs` — انظر دليل التشغيل
+(`AGENT_HUB_OPERATIONS_RUNBOOK.md` §4).
+
 ---
 
 ## 4. واجهات محفوظة — لا تُستخدم من Hub (لكنها قائمة)
@@ -329,16 +363,16 @@ agent.delegation`.
 - **لا إدارة مفاتيح Vault** — البقاء على AES-GCM البيئي (انظر المعمارية §7).
 - **اتصال حي بأي مزوّد: Not verified** — لا مفتاح موجود؛ يحتاج مفتاحًا من المالك
   عبر المسار الآمن، ثم اختبار `ai-gateway/test` حيًا من بطاقة التكامل.
-- **تنفيذ حي عبر `hub-agent-runtime`: Not verified** — الدالة منشورة **v2** لكن
+- **تنفيذ حي عبر `hub-agent-runtime`: Not verified** — الدالة منشورة **v3** لكن
   التنفيذ الكامل يحتاج تطبيق هجرتي 166 و167 حيًا (بأمر صريح) + مفتاح مزوّد حي +
   `HUB_SCHEDULER_SECRET` للموزّع؛ قبل ذلك يردّ 400 «تتطلب تطبيق الهجرة 166/167».
   وظيفة `pg_cron` للموزّع معلّقة في 166 فقط — لم تُنشأ حيًا.
-- **سجل الأدوات (tool registry) — Phase 3 [Implemented في المستودع + المنشور v2]:**
+- **سجل الأدوات (tool registry) — Phase 3 [Implemented في المستودع + المنشور v3]:**
   `ai_hub_tools` + بذرة 7 إجراءات خادم + `list_tools` / `check_tool` +
   محرك سياسة (`evaluateToolPolicy`)؛ قائمة السماح الافتراضية للنماذج فارغة
   (`model_invocable=false` للكل). **التنفيذ الفعلي لأدوات من النموذج: Not
   implemented** — أي `tools` في الطلب → 400. لا تنفيذ JS/SQL مولَّد من نموذج أبدًا.
-- **الذاكرة — Phase 3 [Implemented في المستودع + المنشور v2]:** CRUD كامل +
+- **الذاكرة — Phase 3 [Implemented في المستودع + المنشور v3]:** CRUD كامل +
   5 أنواع + 5 مستويات وصول + منح إنسان فقط + بحث نصي (بلا embeddings) +
   واجهة إدارة. انظر `AGENT_HUB_PHASE3_ARCHITECTURE.md` و
   `AGENT_HUB_PHASE3_IMPLEMENTATION.md`.

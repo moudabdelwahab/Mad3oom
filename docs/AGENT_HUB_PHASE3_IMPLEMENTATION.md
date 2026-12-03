@@ -84,24 +84,45 @@
 
 | الدالة | الحالة |
 |---|---|
-| `hub-agent-runtime` | **v2 ACTIVE، `verify_jwt: false`** — نُشرت 2026-12-03 ~04:00 EET من الحزمة المحلية (esbuild 0.28.2، 199.5KB، بلا أخطاء)؛ dry-run `ezbr_sha256 3219ded56d0b5046f6f538759bf25a1237590654769f9a5f5877ab26dc5ca3c4` == المنشور تمامًا؛ الجسم الحي يحوي العلامات (`memory_create` ×4، `memory_grant` ×4، `decide_approval` ×4، `list_tools` ×4، `get_usage` ×4، `budget_exceeded` ×8، `dispatch_claim` ×10). إجراءات 167 تردّ 400 حتى تُطبَّق الهجرة. **لم تُعَد نشر `ai-gateway` ولا `manage-external-integration`** (لا انحراف مثبَت). |
+| `hub-agent-runtime` | **v3 ACTIVE، `verify_jwt: false`** — نُشرت 2026-12-03 ~04:10 EET في Stage 7 (esbuild 0.28.2، 203.7KB، 0 أخطاء؛ dry-run `ezbr_sha256 98dfd67fa88a98d3b233b69052383fe3c9ee204c35504d7bedd006bdf871549f` == المنشور تمامًا؛ الجسم الحي 8,283,846 بايت يحوي العلامات: `list_activity` ×4، `memory.access_denied` ×2، `dispatcher.claimed` ×2، `dispatcher.skipped` ×2، `provider_call_failed` ×2، `task.dead_letter` ×2؛ بلا JWT يرد 401). إجراءات 167 تردّ 400 حتى تُطبَّق الهجرة. **لم تُعَد نشر `ai-gateway` ولا `manage-external-integration`** (لا انحراف مثبَت — أُعيد التحقق حيًا: v31/v38). |
 | `ai-gateway` / `manage-external-integration` | **لم تُعَد نشرهما** — لا انحراف مثبَت في هذه المرحلة |
 
-## 8. الاختبارات (إجمالي 104/104)
+## 8. الاختبارات (إجمالي 126 اختبارًا: 122 تمر + 4 تُتخطى دون شبكة؛ وحيًا RLS ‏7/8)
 
 | الجناح | العدد | النتيجة |
 |---|---|---|
-| `tests/agent-hub-phase3-governance.test.mjs` | 27 | **27/27** (26 حوكمة + 1 توصيل واجهة) |
-| `tests/agent-hub-phase2-runtime.test.mjs` | 31 | **31/31** (حدّثا: سبب الرفض + قائمة الإجراءات 35) |
-| `tests/agent-hub-announce.test.mjs` | 30 | **30/30** (حدّثا: 53 موقع say + شارة «مفروضة من الخادم») |
+| `tests/agent-hub-phase3-governance.test.mjs` | 27 | **27/27** (26 حوكمة + 1 توصيل واجهة — التوفيق: رسالة الالتزام «26 tests» عدّت الحوكمة وحدها دون اختبار التوصيل) |
+| `tests/agent-hub-phase2-runtime.test.mjs` | 31 | **31/31** (حدّثا: عدد الإجراءات 35→36 بعد `list_activity`) |
+| `tests/agent-hub-announce.test.mjs` | 30 | **30/30** (حدّثا: مواقع say ‏53→56 بعد قائمة إعادة المحاولة؛ النشاط صار حيًا لا بذرة) |
 | `tests/agent-hub-phase2.test.mjs` | 16 | **16/16** |
+| `tests/agent-hub-phase3-observability.test.mjs` | 14 | **14/14** (جديد — Stage 7: list_activity + اكتمال التدقيق + نظافة 500 + توصيل الواجهة) |
+| `tests/agent-hub-rls-runtime.test.mjs` | 8 | **4/4 دون شبكة** (فحص تعريف)؛ **7/8 حيًا** (`HUB_RLS_LIVE=1`: المجهول 401 على الـ12 + 404 على جداول 166/167 + 401 بلا JWT؛ **1 تُتخطى**: اختبار A/B — بانتظار هويتي اختبار) |
 
 بلا نداءات حية، بلا مفاتيح حقيقية، بلا أسرار في الاختبارات. إصلاحان
-كشفتهما الاختبارات وأُصلحا في الكود قبل الإبلاغ: (1) المعتمِد المطلوب
-(`required_approver`) كان يُرفَض 404 لأنه ليس مالك صف الطلب — الآن مسموح
-له بالقرار صراحةً؛ (2) عدد الإجراءات في اختبار Phase 2 كان 15 وصار 35.
+كشفتهما اختبارات Stage 7 وأُصلحا في الكود قبل الإبلاغ: (1) فلتر
+`list_activity` كان يستخدم `body.action` (اسم إجراء الموجّه) بدل
+`activity_action` فأعاد صفر صفوف دائمًا؛ (2) تدقيق الفشل كان مكررًا
+(`executeStep` + `handleExecute`) — وحّد في `applyStepOutcome`
+(`task.executed` / `task.dead_letter`)؛ و(3) مواقع say ‏53→56 بعد إضافة
+قائمة إعادة المحاولة (تأكيدا الإلغاء/حذف الحد استبدلا نداءين موجودين 1:1).
 
-## 9. ما بقي غير مُثبَت حيًا (قائمة صريحة)
+## 9. Stage 7 — المراقبة + تدقيق RLS التشغيلي + جاهزية الواجهة (هذه المرحلة)
+
+| البند | الحالة | الدليل |
+|---|---|---|
+| `list_activity` (قراءة `ai_agent_activity` بعزل مالكين + فلاتر) | **Implemented** (منشور v3) | اختبارات المراقبة (أ)؛ الواجهة تقرأه |
+| أحداث تدقيق جديدة: `task.dead_letter`، `memory.access_denied` (مجمَّع)، `dispatcher.claimed`، `dispatcher.skipped`، `outcome` في `stale_swept` | **Implemented** (منشور v3) | اختبارات المراقبة (ب) |
+| توحيد تدقيق النجاح/الفشل (بلا تكرار) | **Implemented** (منشور v3) | اختبار: `task.executed` ×1، `task.execution_failed` ×1 |
+| فشل المزوّد في `ai_integration_logs` (`provider_call_failed`) | **Implemented** (منشور v3) | index.ts + اختبار ساكن (ج) |
+| سجل منظم JSON (`request_id`/`action`/`status`/`latency_ms`) + 500 عامة | **Implemented** (منشور v3) | اختبارات (ج) |
+| سجل النشاط الحي + أحداث الأمان + قائمة إعادة محاولة + صحة مزوّدين + سجل تنفيذ | **Implemented** (مستودع فقط) | اختبارات (د)؛ `agent-hub.js` + HTML |
+| تأكيد قبل إلغاء مهمة / حذف حد ميزانية | **Implemented** (مستودع فقط) | اختبار (د) |
+| تدقيق RLS التشغيلي (مجهول 401 + تعريف + سكربت A/B جاهز) | **Partially implemented** — المجهول والتعريف مُثبَتان حيًا؛ A/B **Not verified** (بانتظار هويتين) | `tests/agent-hub-rls-runtime.test.mjs` + التدقيق الأمني §2 |
+| تدقيق أمني + دليل تشغيل | **Implemented** | `docs/AGENT_HUB_SECURITY_AUDIT.md` + `docs/AGENT_HUB_OPERATIONS_RUNBOOK.md` |
+| `owner-workspace.js` / `owner-page.js` | **لم تُمسّا** (diff صفر) | — |
+| اختبار متصفح حي | **Not verified** — معلَّق على محمود | — |
+
+## 10. ما بقي غير مُثبَت حيًا (قائمة صريحة)
 
 1. تنفيذ حقيقي عبر مزوّد (يحتاج مفتاحًا من محمود عبر المسار الآمن).
 2. تطبيق 165 و166 و167 حيًا (يحتاج أمرًا صريحًا + تسجيل `schema_migrations`).
