@@ -1,13 +1,15 @@
 /**
  * agent-hub.js — مركز الوكلاء (Agent Hub) في لوحة المالك.
  *
- * جداول §15 موجودة على الخادم منذ الهجرة 164 (2026-12-03)، لكن هذه الصفحة
- * ما زالت تعرض بيانات تجريبية موسومة في معظم أقسامها: المهام والذاكرة
- * والموافقات تُحفظ محلياً في localStorage فقط. الاستثناء الوحيد هو تكاملات
- * المزوّدين (Phase 2): حفظ الـ wizard يرسل المفتاح مرة واحدة إلى الخادم
- * (manage-external-integration hub_save) ليُشفَّر هناك، واختبار الاتصال
- * ينادي ai-gateway/test الحقيقي — ولا يُعرض أي اتصال حي لم يحدث.
- * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
+ * جداول §15 موجودة على الخادم منذ الهجرة 164 (2026-12-03)، وهذه الصفحة
+ * تعرض بيانات تجريبية موسومة في معظم أقسامها: المهام والذاكرة والموافقات
+ * المحلية تُحفظ في localStorage فقط. الاستثناءات على الخادم (Phase 2):
+ * تكاملات المزوّدين (hub_save + اختبار ai-gateway/test)، ومهام الخادم
+ * (ai_tasks عبر hub-agent-runtime: إنشاء/تنفيذ/إلغاء/إعادة محاولة +
+ * سجل تنفيذات)، ورسائل A2A (ai_messages)، وطلبات موافقة الخادم
+ * (ai_approval_requests). التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا؛
+ * قبلها يرد الخادم 400 صريحًا. لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ
+ * أي سر في المتصفح أبداً.
  *
  * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
  * stateBlock + esc + supabase من assets/js/owner/owner-page.js، ونفس قشرة المالك.
@@ -1050,6 +1052,402 @@ function openNewCollab() {
     });
 }
 
+/* ───────────────────────── ربط الخادم: مهام/تنفيذ/A2A/موافقات (Phase 2) ───────────────────────── */
+// عبر hub-agent-runtime مباشرةً بـ fetch مع JWT الجلسة — وليس
+// supabase.functions.invoke، لأن invoke يخفي جسم JSON للأخطاء غير 2xx
+// خلف FunctionsHttpError، فتضيع رسائل الخادم العربية. أي فشل هنا يُعرض
+// كما هو بصراحة، ولا يُعرض نجاح لم يؤكده الخادم. التنفيذ الكامل يتطلب
+// تطبيق الهجرة 166 حيًا؛ قبلها يرد الخادم 400 «تتطلب تطبيق الهجرة 166».
+const HUB_RUNTIME_URL = () => `${supabase.supabaseUrl}/functions/v1/hub-agent-runtime`;
+
+/** جسم طلب runtime: action + معاملات معرّفة فقط (بلا undefined). */
+function buildRuntimeBody(action, params) {
+    const body = { action };
+    for (const [k, v] of Object.entries(params || {})) if (v !== undefined) body[k] = v;
+    return body;
+}
+/** يقرأ رد runtime بأمان: نجاح/رسالة/خطأ فقط — بلا حقول خام. */
+function readRuntimeResult(data) {
+    if (!data || typeof data !== "object") return { ok: false, message: "رد غير متوقع من الخادم.", error: "رد غير متوقع من الخادم." };
+    if (typeof data.error === "string" && data.error) return { ok: false, message: data.error, error: data.error };
+    return { ok: true, message: typeof data.message === "string" ? data.message : "", error: null };
+}
+/** تسمية عربية لحالات مهام الخادم (بما فيها حالات 166 الجديدة). */
+function runtimeTaskStatusLabel(status) {
+    return {
+        pending: "معلّقة", queued: "في الانتظار", running: "قيد التنفيذ",
+        waiting_for_agent: "بانتظار وكيل", waiting_for_approval: "بانتظار موافقة",
+        completed: "مكتملة", failed: "فاشلة", cancelled: "ملغاة", dead_letter: "رسالة ميتة",
+        assigned: "مُسندة", waiting: "بانتظار وكيل", review: "قيد المراجعة", approval: "بانتظار الموافقة",
+    }[status] || status;
+}
+/** معرّف UUID = مهمة خادم؛ TASK-xxx = مهمة تجريبية محلية. */
+function isServerTaskId(id) {
+    return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+/** جسم create_task من نموذج مهمة الخادم — تحقق شكلي فقط؛ الخادم يتحقق فعليًا. */
+function buildCreateServerTaskBody({ title, description, agentKeys, strategy, priority, sessionTitle }) {
+    const agents = (agentKeys || []).map((k, i) => ({
+        agent_key: k,
+        role: strategy === "coordinator" && i === 0 ? "coordinator" : (strategy === "review" && i === 1 ? "reviewer" : "assignee"),
+    }));
+    const body = {
+        title: String(title || "").trim(),
+        description: String(description || "").trim(),
+        agents,
+        strategy: strategy || "direct",
+        priority: priority || "medium",
+    };
+    if (sessionTitle && String(sessionTitle).trim()) body.session_title = String(sessionTitle).trim();
+    return body;
+}
+/** جسم send_message (A2A) من المنسّق إلى وكيل مشارك. */
+function buildA2AMessageBody({ sessionId, taskId, recipientKey, text }) {
+    return {
+        session_id: sessionId,
+        task_id: taskId || null,
+        sender_agent_key: "orchestrator",
+        recipient_agent_key: recipientKey,
+        message_type: "agent.message",
+        payload: { text: String(text || "").trim() },
+        correlation_id: `ui-${Date.now()}`,
+    };
+}
+/** حقول عرض معقَّمة لصف تنفيذ واحد (بلا نصوص خام طويلة). */
+function runtimeExecutionSummary(ex) {
+    if (!ex || typeof ex !== "object") return { status: "—", provider: "—", model: "—", tokens: "—", latency: "—", error: "" };
+    return {
+        status: ex.status || "—",
+        provider: ex.provider || "—",
+        model: ex.model || "—",
+        tokens: `${Number(ex.input_tokens) || 0}+${Number(ex.output_tokens) || 0}`,
+        latency: typeof ex.latency_ms === "number" ? `${ex.latency_ms}ms` : "—",
+        error: typeof ex.error_message === "string" ? ex.error_message : "",
+    };
+}
+
+let serverTasks = [];
+let serverTasksAvailable = null; // null = لم يُفحص بعد، true/false = نتيجة الفحص
+let serverApprovals = [];
+let serverA2ASelected = null; // { task, assignments }
+
+async function callHubRuntime(body) {
+    let session = null;
+    try { session = (await supabase.auth.getSession()).data?.session || null; } catch (e) { session = null; }
+    if (!session?.access_token) return { data: null, error: "لا جلسة دخول — سجّل الدخول أولاً." };
+    let res;
+    try {
+        res = await fetch(HUB_RUNTIME_URL(), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: supabase.supabaseKey, Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify(body),
+        });
+    } catch (e) {
+        return { data: null, error: "تعذّر الوصول إلى الخادم: " + (e?.message || "خطأ في الشبكة.") };
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) return { data, error: (data && typeof data.error === "string" && data.error) || `خطأ من الخادم (${res.status}).` };
+    if (data && typeof data.error === "string" && data.error) return { data, error: data.error };
+    return { data, error: null };
+}
+function runtimeErrorNote(error) {
+    if (!error) return "";
+    if (String(error).includes("166")) return "غير متاح — بانتظار تطبيق الهجرة 166 حيًا.";
+    return String(error);
+}
+
+async function loadServerTasks() {
+    const note = $("serverTaskNote");
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_tasks", { limit: 50 }));
+    if (error || !data) {
+        serverTasksAvailable = false;
+        serverTasks = [];
+        if (note) note.textContent = `مهام الخادم غير متاحة الآن — ${runtimeErrorNote(error) || "تعذّر الوصول إلى hub-agent-runtime."} المهام التجريبية أعلاه ما زالت محلية فقط.`;
+        renderServerTasks();
+        return;
+    }
+    serverTasksAvailable = true;
+    serverTasks = Array.isArray(data.tasks) ? data.tasks : [];
+    if (note) note.textContent = `الخادم متاح — ${serverTasks.length} مهمة على الخادم (ai_tasks). التنفيذ عبر hub-agent-runtime.`;
+    renderServerTasks();
+    refreshServerA2ATaskOptions();
+}
+function renderServerTasks() {
+    const list = $("serverTaskList");
+    if (!list) return;
+    if (!serverTasksAvailable) {
+        list.innerHTML = stateBlock({ text: "مهام الخادم غير متاحة — تحقق من نشر hub-agent-runtime وتطبيق الهجرة 166." });
+        return;
+    }
+    if (!serverTasks.length) {
+        list.innerHTML = stateBlock({ text: "لا مهام على الخادم بعد — أنشئ أول مهمة من زر «مهمة جديدة على الخادم»." });
+        return;
+    }
+    list.innerHTML = table(
+        ["المهمة", "الاستراتيجية", "الحالة", "المحاولات", "آخر خطأ", ""],
+        serverTasks,
+        (t) => `<tr>
+            <td><strong>${esc(t.title)}</strong><br><small>${esc(t.description || "")}</small></td>
+            <td>${esc(t.strategy || "direct")}</td>
+            <td><span class="pill ${t.status === "completed" ? "status-tone-success" : (t.status === "failed" || t.status === "dead_letter") ? "status-tone-danger" : "status-neutral"}">${esc(runtimeTaskStatusLabel(t.status))}</span></td>
+            <td>${esc(String(t.attempts ?? 0))} / ${esc(String(t.max_attempts ?? 3))}</td>
+            <td>${esc(t.error_message || "—")}</td>
+            <td><button type="button" class="btn btn-outline btn-sm" data-server-task="${esc(t.id)}">التفاصيل والتنفيذ</button></td>
+        </tr>`,
+        { empty: "لا مهام على الخادم." },
+    );
+    list.querySelectorAll("[data-server-task]").forEach((b) => b.addEventListener("click", () => openServerTaskDetails(b.dataset.serverTask)));
+}
+async function openServerTaskDetails(id) {
+    const { data, error } = await callHubRuntime(buildRuntimeBody("get_task", { task_id: id }));
+    if (error || !data?.task) { say(`تعذّر جلب المهمة: ${runtimeErrorNote(error) || "خطأ غير معروف."}`, "error"); return; }
+    const t = data.task;
+    const executions = Array.isArray(data.executions) ? data.executions : [];
+    const canRun = ["pending", "queued", "waiting_for_agent", "waiting_for_approval"].includes(t.status);
+    const canRetry = ["failed", "dead_letter"].includes(t.status);
+    const canCancel = !["completed", "failed", "cancelled", "dead_letter"].includes(t.status);
+    const modal = openModal({
+        title: t.title,
+        html: `<div class="hub-form-grid">
+            <p><strong>المعرّف:</strong> ${esc(t.id)}</p>
+            <p><strong>الوصف:</strong> ${esc(t.description || "—")}</p>
+            <p><strong>الاستراتيجية:</strong> ${esc(t.strategy || "direct")} · <strong>الأولوية:</strong> ${esc(t.priority || "medium")}</p>
+            <p><strong>الحالة:</strong> ${esc(runtimeTaskStatusLabel(t.status))} · <strong>المحاولات:</strong> ${esc(String(t.attempts ?? 0))} / ${esc(String(t.max_attempts ?? 3))}</p>
+            <p><strong>الناتج:</strong> ${esc(t.output ? String(t.output).slice(0, 500) : "— لا ناتج بعد")}</p>
+            <h4>سجل التنفيذ (${executions.length})</h4>
+            ${executions.length ? executions.map((ex) => {
+                const s = runtimeExecutionSummary(ex);
+                return `<p><strong>${esc(s.status)}</strong> — ${esc(s.provider)} / ${esc(s.model)} — توكنات ${esc(s.tokens)} — ${esc(s.latency)}${s.error ? `<br><small>${esc(s.error)}</small>` : ""}</p>`;
+            }).join("") : '<p class="panel-subtitle">لا تنفيذات مسجلة بعد لهذه المهمة.</p>'}
+            <div class="hub-approval-actions">
+                ${canRun ? '<button type="button" class="btn btn-primary btn-sm" id="srvRunBtn">تشغيل الآن</button>' : ""}
+                ${canRetry ? '<button type="button" class="btn btn-primary btn-sm" id="srvRetryBtn">إعادة المحاولة</button>' : ""}
+                ${canCancel ? '<button type="button" class="btn btn-outline btn-sm" id="srvCancelBtn">إلغاء المهمة</button>' : ""}
+            </div>
+            <p class="panel-subtitle">التنفيذ ينادي المزوّد عبر hub-agent-runtime وقد يستغرق حتى دقيقة؛ النتيجة تُحفظ في سجل التنفيذات أعلاه.</p>
+        </div>`,
+    });
+    const runBtn = $("srvRunBtn");
+    if (runBtn) runBtn.addEventListener("click", async () => {
+        modal.close();
+        await runServerTaskAction(id, "execute");
+    });
+    const retryBtn = $("srvRetryBtn");
+    if (retryBtn) retryBtn.addEventListener("click", async () => {
+        modal.close();
+        say("جارٍ إعادة المهمة إلى pending…");
+        const r = await callHubRuntime(buildRuntimeBody("retry_task", { task_id: id }));
+        if (r.error) { say(`تعذّرت إعادة المحاولة: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say("أُعيدت المهمة إلى pending — شغّلها الآن من التفاصيل.");
+        await loadServerTasks();
+    });
+    const cancelBtn = $("srvCancelBtn");
+    if (cancelBtn) cancelBtn.addEventListener("click", async () => {
+        modal.close();
+        const r = await callHubRuntime(buildRuntimeBody("cancel_task", { task_id: id }));
+        if (r.error) { say(`تعذّر الإلغاء: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say("أُلغيت المهمة.");
+        await loadServerTasks();
+    });
+}
+async function runServerTaskAction(id, kind) {
+    const task = serverTasks.find((t) => t.id === id);
+    say(kind === "execute" ? "جارٍ التنفيذ عبر hub-agent-runtime… قد يستغرق حتى دقيقة." : "جارٍ التنفيذ…");
+    const body = task?.strategy && task.strategy !== "direct"
+        ? buildRuntimeBody("run_strategy", { task_id: id, strategy: task.strategy, agents: await serverTaskAgents(id), prompt: `${task.title}\n${task.description || ""}` })
+        : buildRuntimeBody("execute", { task_id: id, prompt: `${task?.title || ""}\n${task?.description || ""}` });
+    const { data, error } = await callHubRuntime(body);
+    if (error || !data) { say(`فشل التنفيذ: ${runtimeErrorNote(error) || "خطأ غير معروف."}`, "error"); await loadServerTasks(); return; }
+    if (data.status === "completed" || data.reply) {
+        say(`اكتمل التنفيذ — الحالة: ${runtimeTaskStatusLabel(data.status || "completed")}${data.usage ? ` (توكنات ${data.usage.total_tokens ?? "—"})` : ""}.`);
+    } else if (data.status === "waiting_for_approval") {
+        say("اكتملت المراجعة — المهمة الآن بانتظار موافقة بشرية (انظر طلبات موافقة الخادم).");
+    } else {
+        say(`انتهى التنفيذ بالحالة: ${runtimeTaskStatusLabel(data.status || "?")}.`, "error");
+    }
+    await loadServerTasks();
+}
+async function serverTaskAgents(id) {
+    const { data } = await callHubRuntime(buildRuntimeBody("get_task", { task_id: id }));
+    const assignments = Array.isArray(data?.assignments) ? data.assignments : [];
+    return assignments.map((a) => ({ agent_id: a.agent_id || undefined, agent_key: a.agent_key || undefined, role: a.role || "assignee" }))
+        .filter((a) => a.agent_id || a.agent_key);
+}
+function openNewServerTask() {
+    const modal = openModal({
+        title: "مهمة جديدة على الخادم",
+        html: `<form class="hub-form-grid" id="newServerTaskForm" novalidate>
+            <label>العنوان <input type="text" class="form-control" id="nstTitle" required maxlength="120" placeholder="عنوان المهمة"></label>
+            <label>الوصف <textarea class="form-control" id="nstDesc" rows="3" maxlength="2000" placeholder="ماذا يجب أن يفعل الوكيل؟"></textarea></label>
+            <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
+                <legend>الوكلاء (اختر واحدًا لـ Direct، اثنين لـ Review، اثنين أو أكثر لغيرهما)</legend>
+                ${["chatgpt", "muse", "claude"].map((k) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                    <input type="checkbox" value="${esc(k)}" ${k === "chatgpt" ? "checked" : ""}> ${esc(AGENT_NAME[k] || k)}</label>`).join("")}
+            </fieldset>
+            <label>الاستراتيجية
+                <select class="form-control" id="nstStrategy">
+                    <option value="direct">مباشرة (وكيل واحد)</option>
+                    <option value="sequential">متسلسلة</option>
+                    <option value="parallel">متوازية</option>
+                    <option value="coordinator">بمنسّق</option>
+                    <option value="review">بمراجعة + موافقة بشرية</option>
+                </select></label>
+            <label>الأولوية
+                <select class="form-control" id="nstPriority">
+                    <option value="high">عالية</option>
+                    <option value="medium" selected>متوسطة</option>
+                    <option value="low">منخفضة</option>
+                </select></label>
+            <label>عنوان جلسة تعاون جديدة (اختياري — يلزم لرسائل A2A بين الوكلاء)
+                <input type="text" class="form-control" id="nstSession" maxlength="200" placeholder="مثال: جلسة مراجعة التصميم"></label>
+            <p class="panel-subtitle">تُنشأ المهمة في ai_tasks على الخادم (مالكها أنت). التنفيذ ينادي المزوّد عبر hub-agent-runtime بعد تطبيق الهجرة 166.</p>
+            <p class="hub-secret-note" id="nstError" hidden></p>
+            <button type="submit" class="btn btn-primary">إنشاء على الخادم</button>
+        </form>`,
+    });
+    $("newServerTaskForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const title = $("nstTitle").value.trim();
+        const errEl = $("nstError");
+        const showErr = (m) => { errEl.hidden = false; errEl.textContent = m; };
+        if (!title) { showErr("العنوان مطلوب."); return; }
+        const agentKeys = Array.from(document.querySelectorAll("#newServerTaskForm input[type='checkbox']:checked")).map((c) => c.value);
+        const strategy = $("nstStrategy").value;
+        if (strategy === "direct" && agentKeys.length !== 1) { showErr("Direct تتطلب وكيلًا واحدًا بالضبط."); return; }
+        if (strategy === "review" && agentKeys.length !== 2) { showErr("Review تتطلب وكيلين بالضبط: عامل + مراجِع."); return; }
+        if (["sequential", "parallel", "coordinator"].includes(strategy) && agentKeys.length < 2) { showErr("هذه الاستراتيجية تتطلب وكيلين على الأقل."); return; }
+        const body = buildCreateServerTaskBody({
+            title, description: $("nstDesc").value.trim(), agentKeys, strategy,
+            priority: $("nstPriority").value, sessionTitle: $("nstSession").value.trim(),
+        });
+        // جلسة أولًا إن طُلبت، ثم المهمة مرتبطة بها.
+        let sessionId = null;
+        if (body.session_title) {
+            const s = await callHubRuntime(buildRuntimeBody("create_session", {
+                title: body.session_title, mode: strategy === "parallel" ? "parallel" : strategy === "sequential" ? "sequential" : "direct",
+                agents: body.agents,
+            }));
+            if (s.error || !s.data?.session) { showErr(`تعذّر إنشاء الجلسة: ${runtimeErrorNote(s.error)}`); return; }
+            sessionId = s.data.session.id;
+        }
+        const { data, error } = await callHubRuntime(buildRuntimeBody("create_task", { ...body, session_id: sessionId || undefined }));
+        if (error || !data?.task) { showErr(`تعذّر إنشاء المهمة: ${runtimeErrorNote(error)}`); return; }
+        say(`أُنشئت المهمة على الخادم${sessionId ? " مع جلسة تعاون" : ""} — شغّلها من «التفاصيل والتنفيذ».`);
+        modal.close();
+        await loadServerTasks();
+    });
+}
+
+/* ── موافقات الخادم ── */
+async function loadServerApprovals() {
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_approvals", { status: "pending" }));
+    const list = $("serverApprovalList");
+    if (!list) return;
+    if (error || !data) {
+        serverApprovals = [];
+        list.innerHTML = stateBlock({ text: `طلبات موافقة الخادم غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        return;
+    }
+    serverApprovals = Array.isArray(data.approvals) ? data.approvals : [];
+    const note = $("serverApprovalNote");
+    if (note) note.textContent = serverApprovals.length
+        ? `${serverApprovals.length} طلب معلّق على الخادم — القرار بشري عبر hub-agent-runtime.`
+        : "لا طلبات موافقة معلّقة على الخادم.";
+    list.innerHTML = serverApprovals.length ? serverApprovals.map((a) => `
+        <article class="hub-approval-item ${a.risk === "high" ? "hub-approval-item--high" : ""}">
+            <h3>${esc(a.proposed_action || a.action_kind || "طلب موافقة")}</h3>
+            <p><strong>الوكيل الطالب:</strong> ${esc(a.requesting_agent_key || a.requesting_agent_id || "—")}</p>
+            <p><strong>نوع الإجراء:</strong> ${esc(a.action_kind)} · <strong>الخطر:</strong> ${esc(a.risk)}</p>
+            <div class="hub-approval-actions">
+                <button type="button" class="btn btn-success btn-sm" data-server-approval="${esc(a.id)}" data-decision="approved">اعتماد</button>
+                <button type="button" class="btn btn-danger btn-sm" data-server-approval="${esc(a.id)}" data-decision="rejected">رفض</button>
+            </div>
+        </article>`).join("") : stateBlock({ text: "لا طلبات موافقة معلّقة على الخادم." });
+    list.querySelectorAll("[data-server-approval]").forEach((b) => b.addEventListener("click", async () => {
+        const r = await callHubRuntime(buildRuntimeBody("decide_approval", { approval_id: b.dataset.serverApproval, decision: b.dataset.decision }));
+        if (r.error) { say(`تعذّر القرار: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say(`${b.dataset.decision === "approved" ? "اعتُمد" : "رُفض"} الطلب على الخادم${r.data?.task_note ? ` — ${r.data.task_note}` : ""}.`);
+        await loadServerApprovals();
+        await loadServerTasks();
+    }));
+}
+
+/* ── رسائل A2A من الخادم (مساحة التعاون) ── */
+function refreshServerA2ATaskOptions() {
+    const sel = $("serverA2ATask");
+    if (!sel) return;
+    const withSession = serverTasks.filter((t) => t.session_id);
+    const current = sel.value;
+    sel.innerHTML = `<option value="">اختر مهمة خادم (بجلسة)…</option>` + withSession.map((t) =>
+        `<option value="${esc(t.id)}">${esc(t.title)} — ${esc(runtimeTaskStatusLabel(t.status))}</option>`).join("");
+    if (withSession.some((t) => t.id === current)) sel.value = current;
+}
+async function onServerA2ATaskChange() {
+    const taskId = $("serverA2ATask").value;
+    const recSel = $("serverA2ARecipient");
+    const list = $("serverA2AList");
+    serverA2ASelected = null;
+    if (!taskId) {
+        if (recSel) recSel.innerHTML = `<option value="">اختر المستلم…</option>`;
+        if (list) list.innerHTML = `<p class="panel-subtitle">لم تُختر مهمة بعد.</p>`;
+        return;
+    }
+    const { data, error } = await callHubRuntime(buildRuntimeBody("get_task", { task_id: taskId }));
+    if (error || !data?.task) {
+        if (list) list.innerHTML = stateBlock({ text: `تعذّر جلب المهمة: ${runtimeErrorNote(error)}` });
+        return;
+    }
+    const assignments = Array.isArray(data.assignments) ? data.assignments : [];
+    serverA2ASelected = { task: data.task, assignments };
+    if (recSel) {
+        recSel.innerHTML = `<option value="">اختر المستلم…</option>` + assignments
+            .filter((a) => a.agent_key && a.agent_key !== "orchestrator")
+            .map((a) => `<option value="${esc(a.agent_key)}">${esc(AGENT_NAME[a.agent_key] || a.agent_key)}</option>`).join("");
+    }
+    await loadServerA2AMessages();
+}
+async function loadServerA2AMessages() {
+    const list = $("serverA2AList");
+    if (!list) return;
+    const sel = serverA2ASelected;
+    if (!sel?.task?.session_id) {
+        list.innerHTML = `<p class="panel-subtitle">هذه المهمة بلا جلسة مرتبطة — رسائل A2A تتطلب جلسة تعاون.</p>`;
+        return;
+    }
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_messages", { session_id: sel.task.session_id, task_id: sel.task.id }));
+    if (error || !data) {
+        list.innerHTML = stateBlock({ text: `تعذّر جلب الرسائل: ${runtimeErrorNote(error)}` });
+        return;
+    }
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    list.innerHTML = messages.length ? messages.map((m) => `
+        <article class="hub-msg hub-msg--${esc(m.sender_agent_key || "orchestrator")}">
+            <div class="hub-msg-head">
+                <strong>${esc(AGENT_NAME[m.sender_agent_key] || m.sender_agent_key || "وكيل")} ← ${esc(AGENT_NAME[m.recipient_agent_key] || m.recipient_agent_key || "—")}</strong>
+                <span class="pill status-neutral">${esc(m.message_type)}</span>
+                <time>${esc((m.created_at || "").slice(0, 19).replace("T", " "))}</time>
+            </div>
+            <p>${esc(typeof m.payload?.text === "string" ? m.payload.text : JSON.stringify(m.payload || {}))}</p>
+            <p class="hub-memory-meta">correlation: ${esc(m.correlation_id || "—")} · الحالة: ${esc(m.status || "sent")}</p>
+        </article>`).join("") : stateBlock({ text: "لا رسائل A2A بعد لهذه المهمة." });
+}
+async function sendServerA2A(e) {
+    e.preventDefault();
+    const sel = serverA2ASelected;
+    const text = $("serverA2AText").value.trim();
+    if (!sel?.task?.session_id) { say("اختر أولًا مهمة خادم مرتبطة بجلسة.", "error"); return; }
+    const recipientKey = $("serverA2ARecipient").value;
+    if (!recipientKey) { say("اختر المستلم من القائمة.", "error"); return; }
+    if (!text) { say("اكتب رسالة أولاً.", "error"); return; }
+    const body = buildA2AMessageBody({ sessionId: sel.task.session_id, taskId: sel.task.id, recipientKey, text });
+    const { data, error } = await callHubRuntime(buildRuntimeBody("send_message", body));
+    if (error || !data?.message) { say(`تعذّر إرسال الرسالة: ${runtimeErrorNote(error)}`, "error"); return; }
+    $("serverA2AText").value = "";
+    say(`أُرسلت الرسالة كمنسّق إلى ${AGENT_NAME[recipientKey] || recipientKey}${data.deduped ? " (مكررة — أُعيدت نفس الرسالة السابقة)." : "."}`);
+    await loadServerA2AMessages();
+}
+
 /* ───────────────────────── التهيئة ───────────────────────── */
 // عزل المستخدم: الهوية من bootOwnerPage (session.user.id من Supabase) —
 // لا مصدر هوية مخترعاً. عند تبدّل المستخدم على نفس المتصفح تُمسح مفاتيح
@@ -1092,6 +1490,23 @@ async function init() {
     renderAudit();
     renderAnalyticsBars();
     applyMode(mode, { silent: true });
+
+    // ربط الخادم (Phase 2): مهام/موافقات/A2A — فشلها لا يسقط الصفحة أبدًا،
+    // بل يُعرض كـ «غير متاح» مع السبب في اللوحات نفسها.
+    loadServerTasks();
+    loadServerApprovals();
+    const newServerTaskBtn = $("newServerTaskBtn");
+    if (newServerTaskBtn) newServerTaskBtn.addEventListener("click", openNewServerTask);
+    const refreshServerTasksBtn = $("refreshServerTasksBtn");
+    if (refreshServerTasksBtn) refreshServerTasksBtn.addEventListener("click", loadServerTasks);
+    const refreshServerApprovalsBtn = $("refreshServerApprovalsBtn");
+    if (refreshServerApprovalsBtn) refreshServerApprovalsBtn.addEventListener("click", loadServerApprovals);
+    const serverA2ATask = $("serverA2ATask");
+    if (serverA2ATask) serverA2ATask.addEventListener("change", onServerA2ATaskChange);
+    const refreshServerA2ABtn = $("refreshServerA2ABtn");
+    if (refreshServerA2ABtn) refreshServerA2ABtn.addEventListener("click", loadServerA2AMessages);
+    const serverA2AForm = $("serverA2AForm");
+    if (serverA2AForm) serverA2AForm.addEventListener("submit", sendServerA2A);
 
     // الإعدادات المحفوظة
     document.querySelectorAll('[data-setting]').forEach((c) => {

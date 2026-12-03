@@ -252,6 +252,30 @@
                             </aside>
                         </div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerA2AHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerA2AHeading">رسائل الوكلاء — الخادم (A2A)</h3>
+                            <p class="panel-subtitle">رسائل وكيل-إلى-وكيل الحقيقية من جدول ai_messages عبر hub-agent-runtime — تتطلب مهمة خادم مرتبطة بجلسة تعاون. الإرسال هنا باسم المنسّق فقط، والمستلم وكيل مشارك في الجلسة؛ أي انتحال لمرسِل آخر يرفضه الخادم.</p>
+                        </div></div>
+                        <form class="toolbar owner-filters" id="serverA2AControls" novalidate>
+                            <select class="form-control owner-filter-select" id="serverA2ATask" aria-label="مهمة الخادم">
+                                <option value="">اختر مهمة خادم (بجلسة)…</option>
+                            </select>
+                            <select class="form-control owner-filter-select" id="serverA2ARecipient" aria-label="المستلم">
+                                <option value="">اختر المستلم…</option>
+                            </select>
+                            <button type="button" class="btn btn-outline btn-sm" id="refreshServerA2ABtn">تحديث الرسائل</button>
+                        </form>
+                        <div id="serverA2AList" aria-live="polite"><p class="panel-subtitle">لم تُختر مهمة بعد — اختر مهمة خادم مرتبطة بجلسة من القائمة أعلاه.</p></div>
+                        <form class="hub-composer" id="serverA2AForm" novalidate>
+                            <div class="hub-composer-row">
+                                <label class="visually-hidden" for="serverA2AText">رسالة المنسّق إلى الوكيل</label>
+                                <input type="text" class="form-control" id="serverA2AText" placeholder="رسالة من المنسّق إلى الوكيل المختار…" autocomplete="off" maxlength="2000">
+                                <button type="submit" class="btn btn-primary btn-sm" id="serverA2ASend">إرسال كمنسّق</button>
+                            </div>
+                            <p class="panel-subtitle">تُحفظ الرسالة في ai_messages مع مغلف A2A كامل (message_id, correlation_id, النوع). بلا جلسة مرتبطة بالمهمة لا إرسال — أنشئ المهمة بجلسة أولًا.</p>
+                        </form>
+                    </section>
                 </div>
             </section>
 
@@ -261,7 +285,7 @@
                     <section class="panel" aria-labelledby="hubTasksHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubTasksHeading">المهام والتفويض</h2>
-                            <p class="panel-subtitle">مهام تجريبية موسومة. إنشاء مهمة جديدة يُحفظ محلياً في هذه النسخة حتى تتوفر جداول المهام على الخادم.</p>
+                            <p class="panel-subtitle">مهام تجريبية موسومة أعلاه (محلية فقط). مهام الخادم (ai_tasks) أدناه — إنشاء وتنفيذ حقيقيان عبر hub-agent-runtime؛ التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا.</p>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" id="newTaskBtn">مهمة جديدة</button></div>
                         <form class="toolbar owner-filters" id="taskFilters" role="search" novalidate>
@@ -293,6 +317,17 @@
                         <p class="panel-subtitle" id="taskCount" aria-live="polite"></p>
                         <div id="taskTable" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerTasksHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerTasksHeading">مهام الخادم — ai_tasks</h3>
+                            <p class="panel-subtitle" id="serverTaskNote">جارٍ التحقق من الخادم…</p>
+                        </div>
+                        <div class="hub-agent-actions">
+                            <button type="button" class="btn btn-primary btn-sm" id="newServerTaskBtn">مهمة جديدة على الخادم</button>
+                            <button type="button" class="btn btn-outline btn-sm" id="refreshServerTasksBtn">تحديث</button>
+                        </div></div>
+                        <div id="serverTaskList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
                 </div>
             </section>
 
@@ -302,7 +337,7 @@
                     <section class="panel" aria-labelledby="hubMemoryHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubMemoryHeading">الذاكرة المشتركة</h2>
-                            <p class="panel-subtitle">كل عنصر يحدد صراحةً أي الوكلاء يصل إليه. لا يفترض النظام أن كل وكيل يصل إلى كل شيء.</p>
+                            <p class="panel-subtitle">كل عنصر يحدد صراحةً أي الوكلاء يصل إليه. لا يفترض النظام أن كل وكيل يصل إلى كل شيء. فحص الأذونات عند التنفيذ يعمل على الخادم (deny-by-default عبر ai_memory_permissions) — أما إدارة الأذونات الكاملة (CRUD + الواجهة) فمن نطاق الفريق C، وليست في هذه النسخة.</p>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" id="newMemoryBtn">إضافة سياق</button></div>
                         <form class="toolbar owner-filters" role="search" novalidate>
@@ -370,6 +405,14 @@
                             <p class="panel-subtitle">العمليات الحساسة تتطلب موافقة بشرية صريحة: تغييرات كود الإنتاج، تعديلات قاعدة البيانات، رسائل خارجية، عمليات مالية، عمليات مدمّرة، تغييرات صلاحيات. لا يكتسب أي وكيل صلاحية بمجرد مشاركته في محادثة.</p>
                         </div></div>
                         <div id="approvalList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubServerApprovalsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerApprovalsHeading">طلبات موافقة الخادم — ai_approval_requests</h3>
+                            <p class="panel-subtitle" id="serverApprovalNote">طلبات الموافقة الحقيقية (مثل نهاية استراتيجية Review) — القرار هنا بشري عبر hub-agent-runtime.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshServerApprovalsBtn">تحديث</button></div>
+                        <div id="serverApprovalList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
                     <section class="panel" aria-labelledby="hubAuditHeading">
                         <div class="panel-header"><div>

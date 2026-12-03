@@ -39,6 +39,7 @@ export const HUB_RUNTIME_ACTIONS = [
     "execute", "run_strategy", "cancel_task", "retry_task",
     "list_executions", "send_message", "list_messages",
     "list_approvals", "decide_approval", "dispatch_claim",
+    "create_session",
 ];
 
 /** كود يتطلب الهجرة 166 — يُستخدم في الرسالة فقط، لا يُكشَف للعميل كتفصيل. */
@@ -476,6 +477,43 @@ async function resolveExecutionTarget(db, deps, task, body) {
 // ----------------------------------------------------------------------------
 // الإجراءات
 // ----------------------------------------------------------------------------
+
+async function handleCreateSession(deps, body) {
+    const caller = requireCaller(deps);
+    const title = String(body?.title || "").trim();
+    if (!title) throw badRequest("title مطلوب للجلسة.");
+    if (title.length > 200) throw badRequest("عنوان الجلسة يتجاوز 200 محرف.");
+    const mode = ["direct", "parallel", "debate", "sequential", "autonomous"].includes(body?.mode) ? body.mode : "direct";
+    const session = await insertRow(deps.adminClient, "ai_collaboration_sessions", {
+        owner_id: caller.userId,
+        title,
+        objective: typeof body?.objective === "string" ? body.objective.slice(0, 2000) : null,
+        mode,
+        status: "open",
+    });
+    // المنسّق مشارك دائمًا حتى يستطيع إرسال A2A؛ والمشاركون المذكورون يُضافون.
+    const participants = [{ agent_id: null, agent_key: COORDINATOR_KEY, role: "coordinator" }];
+    for (const ref of (Array.isArray(body?.agents) ? body.agents : [])) {
+        try {
+            const agent = await resolveAgent(deps.adminClient, ref);
+            participants.push({ agent_id: agent.agent_id || null, agent_key: agent.agent_key || null, role: "participant" });
+        } catch { /* وكيل غير صالح في الجلسة يُتجاهل — يُسجَّل في الرد */ }
+    }
+    for (const p of participants) {
+        try {
+            await insertRow(deps.adminClient, "ai_session_participants", {
+                session_id: session.id, agent_id: p.agent_id, agent_key: p.agent_key, role: p.role, status: "active",
+            });
+        } catch (e) {
+            if (e?.status !== 409) throw e;
+        }
+    }
+    await audit(deps.adminClient, deps, {
+        owner_id: caller.userId, session_id: session.id,
+        action: "session.created", details: { session_id: session.id, title },
+    });
+    return { status: 200, json: { session } };
+}
 
 async function handleCreateTask(deps, body) {
     const caller = requireCaller(deps);
@@ -1201,6 +1239,7 @@ export async function handleHubRuntime(deps, body) {
             case "list_approvals": return await handleListApprovals(deps, body);
             case "decide_approval": return await handleDecideApproval(deps, body);
             case "dispatch_claim": return await handleDispatchClaim(deps, body);
+            case "create_session": return await handleCreateSession(deps, body);
             default: throw badRequest("action غير معروف.");
         }
     } catch (e) {

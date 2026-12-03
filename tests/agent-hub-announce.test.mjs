@@ -203,6 +203,15 @@ const STUB_CTX = {
     integrationId: 'openai',
     MODE_LABEL: { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ' },
     TASK_STATUSES: { review: 'قيد المراجعة', pending: 'معلّقة' },
+    // مواقع say الجديدة من ربط الخادم (Phase 2 — hub-agent-runtime).
+    runtimeErrorNote: (e) => `ERR:${e}`,
+    runtimeTaskStatusLabel: (s) => `LABEL:${s}`,
+    r: { error: 'boom', data: { task_note: 'ملاحظة تجريبية' } },
+    data: { status: 'completed', usage: { total_tokens: 42 }, deduped: false },
+    recipientKey: 'chatgpt',
+    sessionId: 'sess-1',
+    kind: 'execute',
+    AGENT_NAME: { chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' },
 };
 const evalArg = (expr, ctx = STUB_CTX) => new Function(...Object.keys(ctx), `return (${expr});`)(...Object.values(ctx));
 
@@ -240,9 +249,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 22 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 41 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 22, `مواقع say: ${sites.length} (المتوقع 22) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 41, `مواقع say: ${sites.length} (المتوقع 41) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -271,7 +280,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 22 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 41 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();
@@ -328,9 +337,9 @@ test('(3) حقل #wzKey عنصر إدخال واحد فقط، ويُقرأ مر�
     assert.doesNotMatch(saver, /console\./);
 });
 
-test('(3) الشبكة: نداءان فقط عبر supabase.functions.invoke — بلا fetch خام ولا تسجيل', () => {
+test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetch واحد مقيَّد لـ hub-agent-runtime — بلا تسجيل', () => {
     const src = pageJs();
-    assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
+    assert.doesNotMatch(src, /XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
     assert.doesNotMatch(src, /document\.cookie|sessionStorage/);
     assert.doesNotMatch(src, /console\.log/);
     // console.error الوحيد في معالج boot — والخطأ هناك لا يحمل السر أبداً
@@ -341,6 +350,15 @@ test('(3) الشبكة: نداءان فقط عبر supabase.functions.invoke —
     // النداءان المسموح بهما فقط، باسميهما الصريحين.
     const invokes = [...src.matchAll(/supabase\.functions\.invoke\('([^']+)'/g)].map((m) => m[1]);
     assert.deepEqual(invokes.sort(), ['ai-gateway', 'manage-external-integration']);
+    // fetch خام واحد فقط، داخل callHubRuntime، إلى hub-agent-runtime حصرًا —
+    // (وليس invoke) لأن invoke يخفي جسم JSON للأخطاء غير 2xx خلف
+    // FunctionsHttpError فتضيع رسائل الخادم العربية. لا fetch آخر.
+    const fetches = [...src.matchAll(/\bfetch\s*\(/g)];
+    assert.equal(fetches.length, 1, `عدد fetch الخام: ${fetches.length} (المتوقع 1)`);
+    const runtimeFn = src.slice(src.indexOf('async function callHubRuntime'), src.indexOf('function runtimeErrorNote'));
+    assert.match(runtimeFn, /await fetch\(HUB_RUNTIME_URL\(\)/);
+    assert.match(src, /const HUB_RUNTIME_URL = \(\) => `\$\{supabase\.supabaseUrl\}\/functions\/v1\/hub-agent-runtime`/);
+    assert.doesNotMatch(runtimeFn, /buildHubSaveBody|draft\._key|secret/);
     // لا يُرسَل السر إلا في جسم hub_save — وليس في أي نداء آخر.
     assert.ok(src.includes("body: buildHubSaveBody(integrationId, draft, secret)"));
     assert.doesNotMatch(src, /secret: draft\._key|api_key: draft\._key/);
