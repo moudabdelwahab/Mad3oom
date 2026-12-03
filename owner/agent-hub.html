@@ -252,6 +252,30 @@
                             </aside>
                         </div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerA2AHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerA2AHeading">رسائل الوكلاء — الخادم (A2A)</h3>
+                            <p class="panel-subtitle">رسائل وكيل-إلى-وكيل الحقيقية من جدول ai_messages عبر hub-agent-runtime — تتطلب مهمة خادم مرتبطة بجلسة تعاون. الإرسال هنا باسم المنسّق فقط، والمستلم وكيل مشارك في الجلسة؛ أي انتحال لمرسِل آخر يرفضه الخادم.</p>
+                        </div></div>
+                        <form class="toolbar owner-filters" id="serverA2AControls" novalidate>
+                            <select class="form-control owner-filter-select" id="serverA2ATask" aria-label="مهمة الخادم">
+                                <option value="">اختر مهمة خادم (بجلسة)…</option>
+                            </select>
+                            <select class="form-control owner-filter-select" id="serverA2ARecipient" aria-label="المستلم">
+                                <option value="">اختر المستلم…</option>
+                            </select>
+                            <button type="button" class="btn btn-outline btn-sm" id="refreshServerA2ABtn">تحديث الرسائل</button>
+                        </form>
+                        <div id="serverA2AList" aria-live="polite"><p class="panel-subtitle">لم تُختر مهمة بعد — اختر مهمة خادم مرتبطة بجلسة من القائمة أعلاه.</p></div>
+                        <form class="hub-composer" id="serverA2AForm" novalidate>
+                            <div class="hub-composer-row">
+                                <label class="visually-hidden" for="serverA2AText">رسالة المنسّق إلى الوكيل</label>
+                                <input type="text" class="form-control" id="serverA2AText" placeholder="رسالة من المنسّق إلى الوكيل المختار…" autocomplete="off" maxlength="2000">
+                                <button type="submit" class="btn btn-primary btn-sm" id="serverA2ASend">إرسال كمنسّق</button>
+                            </div>
+                            <p class="panel-subtitle">تُحفظ الرسالة في ai_messages مع مغلف A2A كامل (message_id, correlation_id, النوع). بلا جلسة مرتبطة بالمهمة لا إرسال — أنشئ المهمة بجلسة أولًا.</p>
+                        </form>
+                    </section>
                 </div>
             </section>
 
@@ -261,7 +285,7 @@
                     <section class="panel" aria-labelledby="hubTasksHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubTasksHeading">المهام والتفويض</h2>
-                            <p class="panel-subtitle">مهام تجريبية موسومة. إنشاء مهمة جديدة يُحفظ محلياً في هذه النسخة حتى تتوفر جداول المهام على الخادم.</p>
+                            <p class="panel-subtitle">مهام تجريبية موسومة أعلاه (محلية فقط). مهام الخادم (ai_tasks) أدناه — إنشاء وتنفيذ حقيقيان عبر hub-agent-runtime؛ التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا.</p>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" id="newTaskBtn">مهمة جديدة</button></div>
                         <form class="toolbar owner-filters" id="taskFilters" role="search" novalidate>
@@ -293,6 +317,24 @@
                         <p class="panel-subtitle" id="taskCount" aria-live="polite"></p>
                         <div id="taskTable" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerTasksHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerTasksHeading">مهام الخادم — ai_tasks</h3>
+                            <p class="panel-subtitle" id="serverTaskNote">جارٍ التحقق من الخادم…</p>
+                        </div>
+                        <div class="hub-agent-actions">
+                            <button type="button" class="btn btn-primary btn-sm" id="newServerTaskBtn">مهمة جديدة على الخادم</button>
+                            <button type="button" class="btn btn-outline btn-sm" id="refreshServerTasksBtn">تحديث</button>
+                        </div></div>
+                        <div id="serverTaskList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubRetryQueueHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubRetryQueueHeading">قائمة إعادة المحاولة</h3>
+                            <p class="panel-subtitle">مهام الخادم الفاشلة والرسائل الميتة (failed / dead_letter) — إعادة المحاولة تعيدها إلى pending عبر retry_task. الرسالة الميتة تعني استنفاد المحاولات.</p>
+                        </div></div>
+                        <div id="retryQueueList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
                 </div>
             </section>
 
@@ -302,7 +344,7 @@
                     <section class="panel" aria-labelledby="hubMemoryHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubMemoryHeading">الذاكرة المشتركة</h2>
-                            <p class="panel-subtitle">كل عنصر يحدد صراحةً أي الوكلاء يصل إليه. لا يفترض النظام أن كل وكيل يصل إلى كل شيء.</p>
+                            <p class="panel-subtitle">كل عنصر يحدد صراحةً أي الوكلاء يصل إليه. لا يفترض النظام أن كل وكيل يصل إلى كل شيء. إدارة الأذونات الكاملة (CRUD + منح + فحص وصول) على الخادم منذ Phase 3 عبر hub-agent-runtime — اللوحة أدناه تعرض العناصر الحقيقية؛ والقائمة أعلاه بيانات عرض محلية.</p>
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" id="newMemoryBtn">إضافة سياق</button></div>
                         <form class="toolbar owner-filters" role="search" novalidate>
@@ -320,6 +362,17 @@
                         </div>
                         <div id="memoryList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerMemoryHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerMemoryHeading">ذاكرة الخادم — ai_shared_memory</h3>
+                            <p class="panel-subtitle" id="serverMemoryNote">عناصر حقيقية على الخادم بمستويات وصول (خاص / وكيل محدد / مهمة / مساحة عمل / مالك) ومنح صريحة. الإنشاء والمنح يتطلبان تطبيق الهجرة 167 حيًا؛ قبلها يرد الخادم 400 صريحًا «تتطلب تطبيق الهجرة 167».</p>
+                        </div>
+                        <div class="hub-approval-actions">
+                            <button type="button" class="btn btn-outline btn-sm" id="refreshServerMemoryBtn">تحديث</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="newServerMemoryBtn">إضافة إلى الخادم</button>
+                        </div></div>
+                        <div id="serverMemoryList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
                 </div>
             </section>
 
@@ -329,8 +382,9 @@
                     <section class="panel" aria-labelledby="hubActivityHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubActivityHeading">سجل النشاط</h2>
-                            <p class="panel-subtitle">أحداث تجريبية من جلسات العرض — بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية. السجل الحي للوكلاء موجود في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log).</p>
-                        </div></div>
+                            <p class="panel-subtitle">أحداث حقيقية من جدول ai_agent_activity عبر hub-agent-runtime (list_activity) — لمالكك فقط، ولا تُحفَظ أحداث الآخرين هنا. السجل الحي للوكلاء موجود أيضًا في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log). لا سياسة احتفاظ تلقائية بعد — الصفوف تبقى حتى حذف إداري (انظر دليل التشغيل).</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshActivityBtn">تحديث</button></div>
                         <form class="toolbar owner-filters" role="search" novalidate>
                             <input type="search" class="form-control owner-filter-search" id="activitySearch" placeholder="ابحث في السجل…" autocomplete="off" maxlength="100">
                             <select class="form-control owner-filter-select" id="activityAgentFilter" aria-label="الوكيل">
@@ -339,10 +393,29 @@
                                 <option value="muse">Meta Muse</option>
                                 <option value="claude">Claude</option>
                                 <option value="orchestrator">المنسّق</option>
-                                <option value="human">الإنسان</option>
+                                <option value="human">الإنسان / النظام</option>
                             </select>
                         </form>
                         <div id="activityTable" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubSecurityEventsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubSecurityEventsHeading">أحداث الأمان</h3>
+                            <p class="panel-subtitle">رفض انتحال ورفض أدوات ورفض ذاكرة وتجاوز ميزانية وأنماط حقن — من سجل التدقيق نفسه (ai_agent_activity)، بلا مصدر آخر.</p>
+                        </div></div>
+                        <div id="securityEventList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubExecutionHistoryHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubExecutionHistoryHeading">سجل التنفيذ</h3>
+                            <p class="panel-subtitle">تنفيذات مهمة خادم واحدة (ai_task_executions) عبر list_executions — اختر مهمة من مهام الخادم.</p>
+                        </div></div>
+                        <form class="toolbar owner-filters" novalidate>
+                            <select class="form-control owner-filter-select" id="executionHistoryTask" aria-label="مهمة الخادم">
+                                <option value="">اختر مهمة خادم…</option>
+                            </select>
+                        </form>
+                        <div id="executionHistoryList" aria-live="polite"><p class="panel-subtitle">لم تُختر مهمة بعد.</p></div>
                     </section>
                 </div>
             </section>
@@ -370,6 +443,14 @@
                             <p class="panel-subtitle">العمليات الحساسة تتطلب موافقة بشرية صريحة: تغييرات كود الإنتاج، تعديلات قاعدة البيانات، رسائل خارجية، عمليات مالية، عمليات مدمّرة، تغييرات صلاحيات. لا يكتسب أي وكيل صلاحية بمجرد مشاركته في محادثة.</p>
                         </div></div>
                         <div id="approvalList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubServerApprovalsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerApprovalsHeading">طلبات موافقة الخادم — ai_approval_requests</h3>
+                            <p class="panel-subtitle" id="serverApprovalNote">طلبات الموافقة الحقيقية (مثل نهاية استراتيجية Review) — القرار هنا بشري عبر hub-agent-runtime.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshServerApprovalsBtn">تحديث</button></div>
+                        <div id="serverApprovalList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
                     <section class="panel" aria-labelledby="hubAuditHeading">
                         <div class="panel-header"><div>
@@ -410,6 +491,50 @@
                         <h3 class="panel-title">المهام حسب الحالة (تجريبي)</h3>
                         <div id="analyticsBars" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
+                    <section class="panel" aria-labelledby="hubServerUsageHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubServerUsageHeading">الاستخدام الحقيقي — ai_usage_events</h3>
+                            <p class="panel-subtitle">توكنات وتكلفة وزمن من جدول الاستخدام (آخر 30 يومًا). التكلفة من الأسعار الموثَّقة فقط — بلا سعر موثَّق تُعرض «غير متاحة» ولا تُقدَّر.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshServerUsageBtn">تحديث</button></div>
+                        <div id="serverUsageBlock" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubProviderHealthHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubProviderHealthHeading">صحة المزوّدين — من الاستخدام الحقيقي</h3>
+                            <p class="panel-subtitle">طلبات وأخطاء ومتوسط زمن لكل مزوّد من ai_usage_events (آخر 30 يومًا) — النجاح من الاستخدام، وتفصيل كل فشل في ai_integration_logs (إداري). بلا نداءات مسجلة تُعرض «غير متاحة» بصراحة.</p>
+                        </div></div>
+                        <div id="providerHealthBlock" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubBudgetsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubBudgetsHeading">حدود الميزانية والاستخدام</h3>
+                            <p class="panel-subtitle">حدود اختيارية يفرضها الخادم قبل أي نداء مزوّد — تجاوزها يحظر التنفيذ بخطأ صريح (429) ولا يُسقِط الطلب صامتًا. تتطلب تطبيق الهجرة 167 حيًا.</p>
+                        </div></div>
+                        <div id="budgetList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                        <form class="hub-form-grid" id="budgetForm" novalidate>
+                            <label>النطاق
+                                <select class="form-control" id="budgetScope">
+                                    <option value="owner">المالك (كل المهام)</option>
+                                    <option value="agent">وكيل</option>
+                                    <option value="task">مهمة</option>
+                                    <option value="provider">مزوّد</option>
+                                </select></label>
+                            <label>معرّف النطاق (لوكيل/مهمة/مزوّد) <input type="text" class="form-control" id="budgetScopeId" maxlength="120" placeholder="مثال: chatgpt أو openai"></label>
+                            <label>الفترة
+                                <select class="form-control" id="budgetPeriod">
+                                    <option value="monthly">شهرية</option>
+                                    <option value="daily">يومية</option>
+                                    <option value="per_task">لكل مهمة</option>
+                                </select></label>
+                            <label>أقصى توكنات <input type="number" class="form-control" id="budgetTokens" min="0" step="1" placeholder="اختياري"></label>
+                            <label>أقصى تكلفة ($) <input type="number" class="form-control" id="budgetCost" min="0" step="0.01" placeholder="اختياري"></label>
+                            <label>أقصى طلبات <input type="number" class="form-control" id="budgetRequests" min="0" step="1" placeholder="اختياري"></label>
+                            <label>أقصى مهام متزامنة <input type="number" class="form-control" id="budgetConcurrent" min="0" step="1" placeholder="اختياري"></label>
+                            <p class="hub-secret-note" id="budgetError" hidden></p>
+                            <button type="submit" class="btn btn-primary">حفظ الحد</button>
+                        </form>
+                    </section>
                 </div>
             </section>
 
@@ -419,23 +544,23 @@
                     <section class="panel" aria-labelledby="hubSettingsHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubSettingsHeading">إعدادات مركز الوكلاء</h2>
-                            <p class="panel-subtitle">سياسات التنسيق والموافقات. تُحفظ محلياً في هذه النسخة التجريبية، وتُنقل إلى سياسات الخادم عند توفر الجداول. مفاتيح الموافقة أدناه غير منفذة — عرض فقط، ولا يفرضها أي كود.</p>
+                            <p class="panel-subtitle">سياسات التنسيق والموافقات. مفاتيح الموافقة أدناه <strong>مفروضة من الخادم منذ Phase 3</strong> (الأنواع المحمية تتطلب موافقة بشرية قبل التنفيذ) — إيقاف مفتاح هنا محلي فقط ولا يلغي فرض الخادم.</p>
                         </div></div>
                         <div class="hub-settings-list">
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على تغييرات كود الإنتاج</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">لا ينفّذ أي وكيل تغيير إنتاج بلا موافقة صريحة.</small></span>
+                                <span><strong>موافقة بشرية على تغييرات كود الإنتاج</strong> <span class="pill status-neutral">مفروضة من الخادم</span><br><small class="panel-subtitle">لا ينفّذ أي وكيل تغيير إنتاج بلا موافقة صريحة.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_prod_code" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على تعديلات قاعدة البيانات</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">تشمل الهجرات وتعديل الصفوف الحساسة.</small></span>
+                                <span><strong>موافقة بشرية على تعديلات قاعدة البيانات</strong> <span class="pill status-neutral">مفروضة من الخادم</span><br><small class="panel-subtitle">تشمل الهجرات وتعديل الصفوف الحساسة.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_db" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على الرسائل الخارجية</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">واتساب وبريد وإشعارات للعملاء.</small></span>
+                                <span><strong>موافقة بشرية على الرسائل الخارجية</strong> <span class="pill status-neutral">مفروضة من الخادم</span><br><small class="panel-subtitle">واتساب وبريد وإشعارات للعملاء.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_external" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على العمليات المالية والمدمّرة</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">مدفوعات واستردادات وحذف.</small></span>
+                                <span><strong>موافقة بشرية على العمليات المالية والمدمّرة</strong> <span class="pill status-neutral">مفروضة من الخادم</span><br><small class="panel-subtitle">مدفوعات واستردادات وحذف.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_financial" checked>
                             </label>
                             <label class="hub-setting-row">
@@ -456,6 +581,14 @@
                         <div class="hub-settings-actions">
                             <button type="button" class="btn btn-secondary btn-sm" id="resetDemoBtn">إعادة تعيين بيانات العرض</button>
                         </div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubToolsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubToolsHeading">سجل الأدوات وسياسة التنفيذ</h3>
+                            <p class="panel-subtitle">الأدوات الوحيدة المتاحة هي إجراءات الخادم الموجودة فعلًا — ولا أداة منها متاحة للنماذج (قائمة السماح فارغة). أي أداة يطلبها نموذج خارج السجل تُرفَض وتُدوَّن. قبل تطبيق الهجرة 167 تُعرَض البذرة الثابتة.</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshToolsBtn">تحديث</button></div>
+                        <div id="toolRegistryList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
                 </div>
             </section>

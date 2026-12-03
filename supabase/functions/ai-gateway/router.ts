@@ -13,7 +13,7 @@
 //   6. أعلى تكامل AI فعّال حسب priority
 // ============================================================================
 
-import { IntegrationRow } from "./catalog.ts";
+import type { IntegrationRow } from "./catalog.ts";
 
 export interface Candidate {
     integration: IntegrationRow;

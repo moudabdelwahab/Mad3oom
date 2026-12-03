@@ -8,6 +8,8 @@
 export interface CatalogRow {
     id: string;
     label: string;
+    /** التسمية العربية — عمود موجود في قاعدة البيانات (002)، غير مطلوب هنا. */
+    label_ar?: string;
     kind: string;
     protocols: string[];
     default_endpoints: Record<string, string>;

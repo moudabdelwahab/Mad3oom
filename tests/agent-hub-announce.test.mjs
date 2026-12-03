@@ -197,8 +197,22 @@ const STUB_CTX = {
     m: 'direct',
     name: 'ChatGPT',
     err: { message: 'boom' },
+    error: { message: 'boom' },
+    result: { ok: true, message: 'تم الاتصال بنجاح.', latencyMs: 12 },
+    outcomeMsg: 'نجح اختبار الاتصال: تم الاتصال بنجاح. (12ms)',
+    integrationId: 'openai',
     MODE_LABEL: { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ' },
     TASK_STATUSES: { review: 'قيد المراجعة', pending: 'معلّقة' },
+    // مواقع say الجديدة من ربط الخادم (Phase 2 — hub-agent-runtime).
+    runtimeErrorNote: (e) => `ERR:${e}`,
+    runtimeTaskStatusLabel: (s) => `LABEL:${s}`,
+    r: { error: 'boom', data: { task_note: 'ملاحظة تجريبية' } },
+    data: { status: 'completed', usage: { total_tokens: 42 }, deduped: false },
+    recipientKey: 'chatgpt',
+    sessionId: 'sess-1',
+    kind: 'execute',
+    decision: 'approved',
+    AGENT_NAME: { chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' },
 };
 const evalArg = (expr, ctx = STUB_CTX) => new Function(...Object.keys(ctx), `return (${expr});`)(...Object.values(ctx));
 
@@ -236,9 +250,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 18 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 56 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 18, `مواقع say: ${sites.length} (المتوقع 18) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 56, `مواقع say: ${sites.length} (المتوقع 56) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -267,7 +281,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 18 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 56 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();
@@ -289,31 +303,66 @@ test('(13) غياب #pageStatus لا يرمي: say تتجاهل بصمت', () =>
     assert.doesNotThrow(() => say('نص تجريبي', 'error'), 'say رمت مع غياب العنصر ونبرة error');
 });
 
-/* ── (3) مسار السر: #wzKey بلا أي قارئ ───────────────────────────── */
+/* ── (3) مسار السر: #wzKey يُقرأ مرة واحدة إلى الذاكرة فقط (Phase 2) ──
+ * القاعدة الجديدة (تحل محل «لا يُقرأ أبداً» من Phase 1): المفتاح يُقرأ مرة
+ * واحدة في captureWizardStep (خطوة 2) إلى draft._key — نسخة عمل في الذاكرة
+ * فقط — ويُرسَل مرة واحدة عند الحفظ النهائي في جسم hub_save، ثم يُمسح.
+ * لا يصل أبدًا إلى localStorage (sanitizeDraft يُسقط _key)، ولا إلى أي سجل،
+ * ولا يُعاد عرضه في DOM. */
 
-test('(3) حقل #wzKey عنصر إدخال واحد فقط ولا يُقرأ أبداً', () => {
+test('(3) حقل #wzKey عنصر إدخال واحد فقط، ويُقرأ مرة واحدة إلى الذاكرة', () => {
     const src = pageJs();
     const inputs = src.split('\n').filter((l) => l.includes('id="wzKey"'));
     assert.equal(inputs.length, 1, `عناصر إدخال wzKey: ${inputs.length}`);
     assert.match(inputs[0], /<input[^>]*type="password"[^>]*id="wzKey"/);
-    assert.doesNotMatch(src, /wzKey['"]?\s*\)?\.value/);
-    assert.doesNotMatch(src, /querySelector\('#wzKey'\)|getElementById\('wzKey'\)/);
+    // القراءة الوحيدة في الملف كله: داخل captureWizardStep (خطوة 2).
+    const reads = [...src.matchAll(/querySelector\('#wzKey'\)\?\.value/g)];
+    assert.equal(reads.length, 1, `قراءات #wzKey: ${reads.length} (المتوقع 1)`);
+    const captureBody = extractFunction(src, 'captureWizardStep');
+    assert.ok(captureBody.includes('wzKey'), 'القراءة يجب أن تكون داخل captureWizardStep');
+    assert.match(captureBody, /draft\._key = form\.querySelector\('#wzKey'\)\?\.value \|\| '';/);
+    // لا قراءة أخرى: لا FormData، لا getElementById.
     assert.doesNotMatch(src, /FormData/);
+    assert.doesNotMatch(src, /getElementById\('wzKey'\)/);
+    // السر لا يعيش إلا في draft._key (ذاكرة) — لا حقل سر آخر في أي مسودة.
     assert.doesNotMatch(src, /draft\.(key|secret|apiKey)|drafts\[[^\]]+\]\.(key|secret|apiKey)/);
-    // جسم captureWizardStep الحقيقي لا يذكر wzKey إطلاقاً — لا قراءة ولا كتابة.
-    assert.ok(!extractFunction(src, 'captureWizardStep').includes('wzKey'));
+    // sanitizeDraft يُسقط _key: لا يصل إلى localStorage أبدًا.
+    const sanitize = fnFrom(src, 'sanitizeDraft');
+    assert.ok(!('_key' in sanitize({ type: 'api', _key: 'sk-test-12345678', endpoint: 'https://x.example' })), 'sanitize مرّر _key إلى التخزين');
+    // والحفظ النهائي على الخادم يمسح _key فور القراءة.
+    const saver = src.slice(src.indexOf('async function saveWizardToServer'), src.indexOf('function openIntegrationWizard'));
+    assert.match(saver, /const secret = draft\._key \|\| '';/);
+    assert.match(saver, /draft\._key = '';/);
+    // جسم hub_save هو الموضع الوحيد الذي يحمل السر خارج الذاكرة — ولا سجل له.
+    assert.equal((src.match(/body: buildHubSaveBody\(integrationId, draft, secret\)/g) || []).length, 1);
+    assert.doesNotMatch(saver, /console\./);
 });
 
-test('(3) لا إرسال شبكي ولا console.log في agent-hub.js', () => {
+test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetch واحد مقيَّد لـ hub-agent-runtime — بلا تسجيل', () => {
     const src = pageJs();
-    assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
+    assert.doesNotMatch(src, /XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
     assert.doesNotMatch(src, /document\.cookie|sessionStorage/);
     assert.doesNotMatch(src, /console\.log/);
     // console.error الوحيد في معالج boot — والخطأ هناك لا يحمل السر أبداً
-    // لأن قيمة المفتاح لا تُسند لأي متغير في الملف كله.
+    // لأن قيمة المفتاح لا تُسند لأي متغير خارج draft._key المؤقت.
     const errors = src.split('\n').filter((l) => l.includes('console.'));
     assert.equal(errors.length, 1);
     assert.match(errors[0], /console\.error\('\[AgentHub\]', err\)/);
+    // النداءان المسموح بهما فقط، باسميهما الصريحين.
+    const invokes = [...src.matchAll(/supabase\.functions\.invoke\('([^']+)'/g)].map((m) => m[1]);
+    assert.deepEqual(invokes.sort(), ['ai-gateway', 'manage-external-integration']);
+    // fetch خام واحد فقط، داخل callHubRuntime، إلى hub-agent-runtime حصرًا —
+    // (وليس invoke) لأن invoke يخفي جسم JSON للأخطاء غير 2xx خلف
+    // FunctionsHttpError فتضيع رسائل الخادم العربية. لا fetch آخر.
+    const fetches = [...src.matchAll(/\bfetch\s*\(/g)];
+    assert.equal(fetches.length, 1, `عدد fetch الخام: ${fetches.length} (المتوقع 1)`);
+    const runtimeFn = src.slice(src.indexOf('async function callHubRuntime'), src.indexOf('function runtimeErrorNote'));
+    assert.match(runtimeFn, /await fetch\(HUB_RUNTIME_URL\(\)/);
+    assert.match(src, /const HUB_RUNTIME_URL = \(\) => `\$\{supabase\.supabaseUrl\}\/functions\/v1\/hub-agent-runtime`/);
+    assert.doesNotMatch(runtimeFn, /buildHubSaveBody|draft\._key|secret/);
+    // لا يُرسَل السر إلا في جسم hub_save — وليس في أي نداء آخر.
+    assert.ok(src.includes("body: buildHubSaveBody(integrationId, draft, secret)"));
+    assert.doesNotMatch(src, /secret: draft\._key|api_key: draft\._key/);
 });
 
 /* ── (4) تخزين المسودة: localStorage فقط، وبلا سر ─────────────────── */
@@ -362,6 +411,14 @@ test('(4) captureWizardStep الحقيقية: التقاط كل خطوة + تن�
     assert.match(capture(2, stubForm({ '#wzEndpoint': { value: 'ftp://x.example/y' } }), d3), /ليست رابطاً صالحاً/);
     assert.equal(capture(2, stubForm({ '#wzEndpoint': { value: '' } }), d3), null);
     assert.equal(d3.endpoint, '');
+    // خطوة 2 (Phase 2): المفتاح يُقرأ إلى الذاكرة فقط (draft._key) — لا يصل
+    // إلى sanitize/localStorage أبدًا، وحقل فارغ يمسح السابق.
+    const d3k = {};
+    assert.equal(capture(2, stubForm({ '#wzKey': { value: 'sk-test-12345678' } }), d3k), null);
+    assert.equal(d3k._key, 'sk-test-12345678');
+    assert.ok(!('_key' in sanitize(d3k)), 'sanitize مرّر _key إلى التخزين');
+    assert.equal(capture(2, stubForm({}), d3k), null);
+    assert.equal(d3k._key, '', 'حقل مفتاح فارغ لم يمسح المفتاح السابق من نسخة العمل');
 
     // خطوة 4: الأذونات.
     const d4 = {};
@@ -381,8 +438,8 @@ test('(4) captureWizardStep الحقيقية: التقاط كل خطوة + تن�
     assert.deepEqual(sanitize({ type: 'api', auth: 'oauth', endpoint: 'https://api.openai.com/v1', perms: { read: true, write: false, exec: false } }),
         { type: 'api', auth: 'oauth', endpoint: 'https://api.openai.com/v1', perms: { read: true, write: false, exec: false } });
     assert.deepEqual(sanitize({}), { type: 'api', auth: 'api-key', endpoint: '', perms: { read: true, write: false, exec: false } });
-    const sanitized = sanitize({ type: 'api', key: 'sk-xyz', secret: 's', apiKey: 'k', endpoint: 'https://x.example' });
-    assert.ok(!('key' in sanitized) && !('secret' in sanitized) && !('apiKey' in sanitized), 'sanitize مرّر حقل سر');
+    const sanitized = sanitize({ type: 'api', key: 'sk-xyz', secret: 's', apiKey: 'k', _key: 'sk-test-12345678', endpoint: 'https://x.example' });
+    assert.ok(!('key' in sanitized) && !('secret' in sanitized) && !('apiKey' in sanitized) && !('_key' in sanitized), 'sanitize مرّر حقل سر');
 
     // isValidDraft: صالح / نوع خارج المجموعة / endpoint غير صالح / مصادقة غير صالحة.
     assert.equal(isValid({ type: 'api', auth: 'oauth', endpoint: 'https://x.example', perms: { read: true } }), true);
@@ -436,7 +493,7 @@ test('(2) جولة wizard كاملة بالدوال الحقيقية: type + aut
         type: 'mcp', auth: 'oauth', endpoint: 'https://mcp.example.local/v1',
         perms: { read: true, write: true, exec: false },
     });
-    assert.ok(!('key' in saved.mcp) && !('secret' in saved.mcp) && !('apiKey' in saved.mcp));
+    assert.ok(!('key' in saved.mcp) && !('secret' in saved.mcp) && !('apiKey' in saved.mcp) && !('_key' in saved.mcp));
 });
 
 /* ── (5) الـ wizard للأمام: العودة لخطوات سابقة تعيد القيم من المسودة ── */
@@ -536,17 +593,26 @@ test('(6أ) مسار حفظ المسودة: حفظ + إعادة رسم + تأك�
     assert.match(el.textContent, /حُفظت مسودة إعداد/);
 });
 
-/* ── (6ب) اختبار الاتصال: معطَّل بلا مسودة، وغير متاح بمسودة — بلا ادعاء نجاح ── */
+/* ── (6ب) اختبار الاتصال: معطَّل بلا مؤشر خادم، وحقيقي عبر ai-gateway ── */
 
-test('(6ب) زر الاختبار معطَّل بلا مسودة، ومعالجته تعلن عدم التوفر فقط', () => {
+test('(6ب) زر الاختبار معطَّل بلا مؤشر خادم، ومعالجته تنادي ai-gateway/test', () => {
     const src = pageJs();
-    assert.match(src, /data-integration-test=.*\$\{draft \? '' : 'disabled title="احفظ مسودة إعداد أولاً"'\}/);
-    const handler = src.slice(src.indexOf('[data-integration-test]'), src.indexOf('[data-integration-test]') + 600);
-    assert.match(handler, /say\('اختبار الاتصال غير متاح بعد/);
-    assert.match(handler, /'error'/);
-    assert.doesNotMatch(handler, /نجح|تم الاتصال|متصل فعلياً/);
-    // لا ادعاء نجاح في أي مكان بالملف حول اختبار الاتصال.
-    assert.doesNotMatch(src, /test_connection.*(نجح|success|تم بنجاح)/);
+    assert.match(src, /data-integration-test=.*\$\{server \? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'\}/);
+    const handler = src.slice(src.indexOf('[data-integration-test]'), src.indexOf('[data-integration-test]') + 300);
+    assert.match(handler, /testHubIntegration\(b\.dataset\.integrationTest\)/);
+    assert.doesNotMatch(handler, /غير متاح بعد/);
+    // testHubIntegration تنادي ai-gateway/test فقط، وتقرأ الرد المعقَّم فقط.
+    const fn = extractFunction(src, 'testHubIntegration');
+    assert.match(fn, /supabase\.functions\.invoke\('ai-gateway', \{ body: \{ action: 'test', integration_id \} \}\)/);
+    assert.match(fn, /readHubTestResult\(data\)/);
+    assert.doesNotMatch(fn, /test_connection/);
+    // لا ادعاء نجاح قبل تأكيد الخادم: النجاح مشروط بـ result.ok من الرد.
+    assert.match(fn, /last_test_status: result\.ok \? 'success' : 'failed'/);
+    assert.match(fn, /say\('جارٍ اختبار الاتصال مع المزوّد…'\);/);
+    // agent-manager/test_connection مذكور مرتين فقط — في توضيحين صادقين أنه
+    // فحص وصول Hermes لا اختبار اعتماد مزوّد (تعليق الدالة + خطوة الاختبار).
+    assert.equal((src.match(/test_connection/g) || []).length, 2);
+    assert.match(src, /فحص agent-manager\/test_connection هو فحص وصول لوكيل Hermes فقط، وليس اختبار اعتماد مزوّد/);
 });
 
 test('(5) لا مسار يضع أي تكامل أو وكيل في حالة connected/متصل', () => {
@@ -569,12 +635,15 @@ test('(5) لا مسار يضع أي تكامل أو وكيل في حالة conne
     const intBlock = src.slice(src.indexOf('const INTEGRATIONS = ['), src.indexOf('];', src.indexOf('const INTEGRATIONS = [')) + 2);
     const intStatuses = [...intBlock.matchAll(/status: '(not-configured|unavailable|pending)',/g)].map((m) => m[1]);
     assert.equal(intStatuses.length, 5);
-    // test_connection مذكور مرة واحدة فقط — في رسالة «غير متاح» الصادقة.
-    assert.equal((src.match(/test_connection/g) || []).length, 1);
-    assert.match(src, /الاختبار الحقيقي غير متاح بعد — يتطلب إعداداً محفوظاً على الخادم \(agent-manager action test_connection\)/);
+    // test_connection مذكور مرتين فقط — في توضيحين صادقين أنه فحص وصول Hermes
+    // لا اختبار اعتماد مزوّد (تعليق testHubIntegration + خطوة الاختبار بالـ wizard).
+    assert.equal((src.match(/test_connection/g) || []).length, 2);
+    assert.match(src, /فحص agent-manager\/test_connection هو فحص وصول لوكيل Hermes فقط، وليس اختبار اعتماد مزوّد/);
     // ملاحظة المسودة تظهر بعد الحفظ للمسودة الصالحة فقط، والحالة تبقى «غير مُكوَّن».
-    assert.match(src, /مسودة محفوظة محلياً \(بلا أسرار\) — بانتظار واجهة الخادم/);
+    assert.match(src, /مسودة محفوظة محلياً \(بلا أسرار\) — بانتظار الحفظ على الخادم/);
     assert.match(src, /مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها/);
+    // والتكامل المحفوظ على الخادم يعلن ذلك صراحة مع حالة اختباره الأخيرة.
+    assert.match(src, /مُكوَّن على الخادم — /);
 });
 
 /* ── (9) إعادة التعيين: نسخ عميقة + مسح drafts/settings + إعادة رسم كل الأقسام ── */
@@ -914,7 +983,7 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
     // الـ wizard: خطأ التحقق يعيد قبل التقدّم وقبل الإغلاق.
     const wizard = src.slice(src.indexOf('function openIntegrationWizard'), src.indexOf('/* ───────────────────────── الموافقات'));
     const submitIdx = wizard.indexOf("form.addEventListener('submit'");
-    const submitBlock = wizard.slice(submitIdx, submitIdx + 900);
+    const submitBlock = wizard.slice(submitIdx, submitIdx + 1400);
     assert.match(submitBlock, /const err = captureWizardStep\(step, form, draft\);/);
     const errBranch = submitBlock.slice(submitBlock.indexOf('if (err)'), submitBlock.indexOf('if (err)') + 220);
     assert.match(errBranch, /return;/);
@@ -924,23 +993,26 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
 
 /* ── (15) حدود Demo/حقيقي ────────────────────────────────────────── */
 
-test('(15) حدود Demo/حقيقي: approve_* موسومة، والتدقيق محلي فقط، والنشاط بذرة', () => {
+test('(15) حدود Demo/حقيقي: approve_* موسومة، والتدقيق محلي فقط، والنشاط حي', () => {
     const html = pageHtml();
     const src = pageJs();
-    // كل مفاتيح approve_* الأربعة تحمل شارة «غير منفذة — عرض فقط»
+    // كل مفاتيح approve_* الأربعة تحمل شارة «مفروضة من الخادم» (Phase 3:
+    // الخادم يفرض الموافقة — أُزيلت شارة «غير منفذة — عرض فقط» القديمة).
     // (4 شارات + جملة توضيحية واحدة في عنوان القسم).
-    assert.equal((html.match(/<span class="pill status-neutral">غير منفذة — عرض فقط<\/span>/g) || []).length, 4, 'شارة «غير منفذة» يجب أن تظهر 4 مرات');
-    assert.equal((html.match(/غير منفذة — عرض فقط/g) || []).length, 5);
+    assert.equal((html.match(/<span class="pill status-neutral">مفروضة من الخادم<\/span>/g) || []).length, 4, 'شارة «مفروضة من الخادم» يجب أن تظهر 4 مرات');
+    assert.equal((html.match(/مفروضة من الخادم/g) || []).length, 5);
     for (const key of ['approve_prod_code', 'approve_db', 'approve_external', 'approve_financial']) {
         const idx = html.indexOf(`data-setting="${key}"`);
         assert.ok(idx !== -1, `المفتاح ${key} مفقود من الصفحة`);
         const row = html.slice(Math.max(0, idx - 400), idx);
-        assert.match(row, /غير منفذة — عرض فقط/, `المفتاح ${key} بلا شارة`);
+        assert.match(row, /مفروضة من الخادم/, `المفتاح ${key} بلا شارة`);
     }
     // ملاحظة أن سجل التدقيق محلي فقط وليس مدعوماً من الخادم.
     assert.match(html, /السجل محلي فقط في هذا المتصفح وليس مدعوماً من الخادم/);
-    // قسم النشاط موسوم كبيانات بذرة ساكنة.
-    assert.match(html, /بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية/);
+    // قسم النشاط حي منذ Stage 7: أحداث حقيقية من ai_agent_activity عبر
+    // list_activity — بلا بذرة ساكنة.
+    assert.match(html, /أحداث حقيقية من جدول ai_agent_activity/);
+    assert.doesNotMatch(html, /بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية/);
     // لا أرقام مختلقة: التوكنات/التكلفة/زمن الاستجابة «غير متاح».
     assert.match(html, /استهلاك التوكنات والتكلفة: غير متاح/);
     assert.match(html, /زمن استجابة الوكلاء: غير متاح/);
