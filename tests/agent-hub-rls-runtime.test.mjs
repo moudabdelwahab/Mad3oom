@@ -172,13 +172,13 @@ test('(2) مجهول عبر PostgREST: الجداول الـ12 تُرفَض 401 
     assert.equal(rpc.status, 401, `rpc/is_admin كمجهول: المتوقع 401، جاء ${rpc.status}`);
 });
 
-test('(2) جداول 166/167 غير مطبَّقة: PostgREST يرد 404 (الجدول غائب) — دليل عدم التطبيق', async (t) => {
+test('(2) جداول 166/167 مطبَّقة: PostgREST يرد 401 للمجهول (الجدول موجود + RLS ترفض)', async (t) => {
     if (!LIVE) { t.skip('يتطلب HUB_RLS_LIVE=1 + شبكة'); return; }
     const cfg = publicConfig();
     for (const tableName of ['ai_task_executions', 'ai_hub_tools', 'ai_hub_budgets']) {
         const r = await rest(cfg, tableName);
-        assert.equal(r.status, 404, `${tableName}: المتوقع 404 قبل تطبيق الهجرة، جاء ${r.status}`);
-        assert.equal(r.data?.code, 'PGRST205', `${tableName}: كود غياب الجدول المتوقع PGRST205`);
+        assert.equal(r.status, 401, `${tableName}: المتوقع 401 بعد تطبيق الهجرة، جاء ${r.status}`);
+        assert.equal(r.data?.code, '42501', `${tableName}: كود الرفض المتوقع 42501`);
     }
 });
 
