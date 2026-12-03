@@ -328,6 +328,13 @@
                         </div></div>
                         <div id="serverTaskList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
+                    <section class="panel" aria-labelledby="hubRetryQueueHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubRetryQueueHeading">قائمة إعادة المحاولة</h3>
+                            <p class="panel-subtitle">مهام الخادم الفاشلة والرسائل الميتة (failed / dead_letter) — إعادة المحاولة تعيدها إلى pending عبر retry_task. الرسالة الميتة تعني استنفاد المحاولات.</p>
+                        </div></div>
+                        <div id="retryQueueList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
                 </div>
             </section>
 
@@ -375,8 +382,9 @@
                     <section class="panel" aria-labelledby="hubActivityHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubActivityHeading">سجل النشاط</h2>
-                            <p class="panel-subtitle">أحداث تجريبية من جلسات العرض — بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية. السجل الحي للوكلاء موجود في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log).</p>
-                        </div></div>
+                            <p class="panel-subtitle">أحداث حقيقية من جدول ai_agent_activity عبر hub-agent-runtime (list_activity) — لمالكك فقط، ولا تُحفَظ أحداث الآخرين هنا. السجل الحي للوكلاء موجود أيضًا في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log). لا سياسة احتفاظ تلقائية بعد — الصفوف تبقى حتى حذف إداري (انظر دليل التشغيل).</p>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="refreshActivityBtn">تحديث</button></div>
                         <form class="toolbar owner-filters" role="search" novalidate>
                             <input type="search" class="form-control owner-filter-search" id="activitySearch" placeholder="ابحث في السجل…" autocomplete="off" maxlength="100">
                             <select class="form-control owner-filter-select" id="activityAgentFilter" aria-label="الوكيل">
@@ -385,10 +393,29 @@
                                 <option value="muse">Meta Muse</option>
                                 <option value="claude">Claude</option>
                                 <option value="orchestrator">المنسّق</option>
-                                <option value="human">الإنسان</option>
+                                <option value="human">الإنسان / النظام</option>
                             </select>
                         </form>
                         <div id="activityTable" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubSecurityEventsHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubSecurityEventsHeading">أحداث الأمان</h3>
+                            <p class="panel-subtitle">رفض انتحال ورفض أدوات ورفض ذاكرة وتجاوز ميزانية وأنماط حقن — من سجل التدقيق نفسه (ai_agent_activity)، بلا مصدر آخر.</p>
+                        </div></div>
+                        <div id="securityEventList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubExecutionHistoryHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubExecutionHistoryHeading">سجل التنفيذ</h3>
+                            <p class="panel-subtitle">تنفيذات مهمة خادم واحدة (ai_task_executions) عبر list_executions — اختر مهمة من مهام الخادم.</p>
+                        </div></div>
+                        <form class="toolbar owner-filters" novalidate>
+                            <select class="form-control owner-filter-select" id="executionHistoryTask" aria-label="مهمة الخادم">
+                                <option value="">اختر مهمة خادم…</option>
+                            </select>
+                        </form>
+                        <div id="executionHistoryList" aria-live="polite"><p class="panel-subtitle">لم تُختر مهمة بعد.</p></div>
                     </section>
                 </div>
             </section>
@@ -471,6 +498,13 @@
                         </div>
                         <button type="button" class="btn btn-outline btn-sm" id="refreshServerUsageBtn">تحديث</button></div>
                         <div id="serverUsageBlock" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="hubProviderHealthHeading">
+                        <div class="panel-header"><div>
+                            <h3 class="panel-title" id="hubProviderHealthHeading">صحة المزوّدين — من الاستخدام الحقيقي</h3>
+                            <p class="panel-subtitle">طلبات وأخطاء ومتوسط زمن لكل مزوّد من ai_usage_events (آخر 30 يومًا) — النجاح من الاستخدام، وتفصيل كل فشل في ai_integration_logs (إداري). بلا نداءات مسجلة تُعرض «غير متاحة» بصراحة.</p>
+                        </div></div>
+                        <div id="providerHealthBlock" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
                     <section class="panel" aria-labelledby="hubBudgetsHeading">
                         <div class="panel-header"><div>

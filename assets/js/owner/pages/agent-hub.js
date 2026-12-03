@@ -13,6 +13,10 @@
  * الموافقة بسبب قرار وإلغاء وانتهاء، والاستخدام الحقيقي من
  * ai_usage_events، وحدود الميزانية، وسجل الأدوات. إنشاء الذاكرة والمنح
  * والميزانيات يتطلب تطبيق الهجرة 167 حيًا؛ قبلها يرد الخادم 400 صريحًا.
+ * المراقبة (Phase 3 — Stage 7): سجل النشاط الحي من ai_agent_activity عبر
+ * list_activity + أحداث أمان من نفس السجل + قائمة إعادة محاولة من مهام
+ * الخادم + صحة مزوّدين من get_usage + سجل تنفيذ لكل مهمة عبر
+ * list_executions؛ تأكيد قبل إلغاء مهمة أو حذف حد ميزانية.
  * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
  *
  * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
@@ -149,14 +153,6 @@ const SEED_APPROVALS = [
     { id: 'APR-201', title: 'اعتماد موضع بطاقات الحالة', agent: 'orchestrator', action: 'تغيير واجهة: نقل بطاقات الحالة أعلى صفحة المركز', risk: 'low', riskLabel: 'منخفض', status: 'pending', demo: true },
     { id: 'APR-202', title: 'إرسال رسالة واتساب تجريبية للعميل', agent: 'chatgpt', action: 'رسالة خارجية إلى عميل تجريبي من جلسة المثال', risk: 'high', riskLabel: 'مرتفع', status: 'pending', demo: true },
     { id: 'APR-200', title: 'حفظ مسودة إعداد OpenAI', agent: 'human', action: 'حفظ إعداد تكامل (بلا أسرار) كمسودة محلية', risk: 'low', riskLabel: 'منخفض', status: 'approved', demo: true },
-];
-const SEED_ACTIVITY = [
-    { at: '2026-12-03 09:18', agent: 'orchestrator', event: 'أنشأ طلب موافقة APR-201 من نقطة خلاف في TASK-101', demo: true },
-    { at: '2026-12-03 09:17', agent: 'chatgpt', event: 'سجّل خلافاً مع Claude حول موضع بطاقات الحالة', demo: true },
-    { at: '2026-12-03 09:16', agent: 'claude', event: 'راجع تحليل TASK-101 واقترح شارة أوضح للتجريبي', demo: true },
-    { at: '2026-12-03 09:14', agent: 'chatgpt', event: 'أكمل مسودة تحليل TASK-101 (تجريبي)', demo: true },
-    { at: '2026-12-03 09:12', agent: 'orchestrator', event: 'أسند TASK-101 إلى ChatGPT (تجريبي)', demo: true },
-    { at: '2026-12-03 09:10', agent: 'human', event: 'فتح جلسة تعاون مثال جديدة', demo: true },
 ];
 const INTEGRATIONS = [
     { id: 'openai', name: 'OpenAI', desc: 'ChatGPT عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
@@ -579,17 +575,144 @@ function openMemoryForm(id) {
     });
 }
 
-/* ───────────────────────── سجل النشاط ───────────────────────── */
+/* ───────────────────────── سجل النشاط الحي + أحداث الأمان + سجل التنفيذ (Phase 3 — Stage 7) ───────────────────────── */
+// النشاط الحقيقي من ai_agent_activity عبر list_activity (عزل مالكين في
+// الخادم) — بلا بذرة ساكنة. التفاصيل المعادة معرّفات وأكواد فقط، بلا محتوى
+// مطالبات أو ذاكرة أو أسرار. أحداث الأمان = فلاتر عميل فوق نفس البيانات.
+let serverActivity = [];
+let serverActivityAvailable = null; // null = لم يُفحص بعد، true/false = نتيجة الفحص
+const SECURITY_AUDIT_ACTIONS = new Set([
+    'a2a.impersonation_rejected', 'approval.binding_rejected', 'tool.rejected',
+    'memory.access_denied', 'memory.injection_pattern_seen', 'budget.exceeded',
+    'task.illegal_transition', 'task.dead_letter', 'task.execution_failed',
+]);
+const ACTIVITY_ACTION_LABEL = {
+    'task.created': 'إنشاء مهمة', 'task.transition': 'تغيير حالة مهمة', 'task.executed': 'اكتمال تنفيذ',
+    'task.execution_failed': 'فشل تنفيذ', 'task.execution_blocked_budget': 'حظر تنفيذ (ميزانية)',
+    'task.manual_retry': 'إعادة محاولة يدوية', 'task.dead_letter': 'رسالة ميتة (استنفاد محاولات)',
+    'task.illegal_transition': 'انتقال حالة غير قانوني',
+    'session.created': 'إنشاء جلسة تعاون',
+    'a2a.message_sent': 'رسالة وكيل لوكيل', 'a2a.impersonation_rejected': 'رفض انتحال هوية',
+    'strategy.coordinate_skipped': 'تخطي تنسيق (بلا مزوّد)', 'strategy.review_awaiting_approval': 'مراجعة بانتظار موافقة',
+    'approval.requested': 'طلب موافقة', 'approval.decided': 'قرار موافقة', 'approval.cancelled': 'إلغاء موافقة',
+    'approval.expired': 'انتهاء موافقة', 'approval.resumed': 'استئناف بعد اعتماد',
+    'approval.binding_rejected': 'رفض ربط موافقة بالحمولة', 'approval.missing_skipped': 'تخطي الموزّع: فعل محمي بلا موافقة',
+    'memory.created': 'إنشاء عنصر ذاكرة', 'memory.updated': 'تحديث عنصر ذاكرة', 'memory.deleted': 'حذف عنصر ذاكرة',
+    'memory.granted': 'منح وصول لذاكرة', 'memory.revoked': 'إلغاء وصول لذاكرة', 'memory.expired': 'انتهاء عنصر ذاكرة',
+    'memory.access_denied': 'رفض وصول لذاكرة', 'memory.injection_pattern_seen': 'نمط حقن في ذاكرة (عُومل كبيانات)',
+    'tool.rejected': 'رفض أداة', 'budget.set': 'ضبط حد ميزانية', 'budget.deleted': 'حذف حد ميزانية',
+    'budget.exceeded': 'تجاوز ميزانية', 'dispatcher.claimed': 'مطالبة موزّع بمهمة',
+    'dispatcher.skipped': 'تخطي الموزّع لمهمة', 'dispatcher.stale_swept': 'كنس تنفيذ عالق',
+};
+function activityActionLabel(action) {
+    return ACTIVITY_ACTION_LABEL[action] || action;
+}
+function activityAgentName(agentKey) {
+    if (!agentKey) return 'الإنسان / النظام';
+    return AGENT_NAME[agentKey] || agentKey;
+}
+function activityDetailText(e) {
+    const d = e.details || {};
+    const parts = [];
+    if (d.task_id) parts.push(`مهمة ${String(d.task_id).slice(0, 8)}…`);
+    if (d.execution_id) parts.push(`تنفيذ ${String(d.execution_id).slice(0, 8)}…`);
+    if (d.failure_code) parts.push(`الكود: ${d.failure_code}`);
+    if (d.reason) parts.push(String(d.reason).slice(0, 80));
+    if (d.denied != null) parts.push(`مرفوض: ${d.denied}`);
+    return parts.join(' · ');
+}
+async function loadServerActivity() {
+    const { data, error } = await callHubRuntime(buildRuntimeBody('list_activity', { limit: 100 }));
+    if (error || !data) {
+        serverActivityAvailable = false;
+        serverActivity = [];
+    } else {
+        serverActivityAvailable = true;
+        serverActivity = Array.isArray(data.activity) ? data.activity : [];
+    }
+    renderActivity();
+    renderSecurityEvents();
+    renderExecutionHistoryOptions();
+}
 function renderActivity() {
     const q = ($('activitySearch').value || '').trim();
     const agent = $('activityAgentFilter').value || '';
-    const rows = SEED_ACTIVITY.filter((e) => (!q || e.event.includes(q)) && (!agent || e.agent === agent));
-    $('activityTable').innerHTML = table(
+    const box = $('activityTable');
+    if (!box) return;
+    if (!serverActivityAvailable) {
+        box.innerHTML = stateBlock({ text: serverActivityAvailable === false ? 'سجل النشاط غير متاح — تحقق من نشر hub-agent-runtime (list_activity).' : 'جارٍ تحميل سجل النشاط…' });
+        return;
+    }
+    const rows = serverActivity.filter((e) => {
+        const label = activityActionLabel(e.action);
+        const hay = `${label} ${e.action} ${activityAgentName(e.agent_key)} ${activityDetailText(e)}`;
+        if (q && !hay.includes(q)) return false;
+        if (agent === 'human') return !e.agent_key;
+        if (agent) return e.agent_key === agent;
+        return true;
+    });
+    if (!serverActivity.length) {
+        box.innerHTML = stateBlock({ text: 'لا نشاط مسجل بعد — أول تنفيذ أو قرار أو رفض سيظهر هنا.' });
+        return;
+    }
+    box.innerHTML = table(
         ['الوقت', 'الوكيل', 'الحدث'],
         rows,
-        (e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.agent === 'human' ? 'الإنسان' : (AGENT_NAME[e.agent] || e.agent))}</td><td>${esc(e.event)} <span class="pill status-neutral">تجريبي</span></td></tr>`,
+        (e) => `<tr><td>${esc((e.created_at || '').slice(0, 19).replace('T', ' '))}</td><td>${esc(activityAgentName(e.agent_key))}</td><td>${esc(activityActionLabel(e.action))}${activityDetailText(e) ? ` <small>${esc(activityDetailText(e))}</small>` : ''}</td></tr>`,
         { empty: 'لا أحداث مطابقة.' },
     );
+}
+function renderSecurityEvents() {
+    const list = $('securityEventList');
+    if (!list) return;
+    if (!serverActivityAvailable) {
+        list.innerHTML = stateBlock({ text: 'أحداث الأمان غير متاحة — تحقق من نشر hub-agent-runtime (list_activity).' });
+        return;
+    }
+    const rows = serverActivity.filter((e) => SECURITY_AUDIT_ACTIONS.has(e.action));
+    if (!rows.length) {
+        list.innerHTML = stateBlock({ text: 'لا أحداث أمان مسجلة — لا رفض انتحال ولا رفض أدوات ولا تجاوز ميزانية بعد.' });
+        return;
+    }
+    list.innerHTML = table(
+        ['الوقت', 'الوكيل', 'الحدث'],
+        rows,
+        (e) => `<tr><td>${esc((e.created_at || '').slice(0, 19).replace('T', ' '))}</td><td>${esc(activityAgentName(e.agent_key))}</td><td><strong>${esc(activityActionLabel(e.action))}</strong>${activityDetailText(e) ? ` <small>${esc(activityDetailText(e))}</small>` : ''}</td></tr>`,
+        { empty: 'لا أحداث أمان.' },
+    );
+}
+function renderExecutionHistoryOptions() {
+    const sel = $('executionHistoryTask');
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = `<option value="">اختر مهمة خادم…</option>` + serverTasks.map((t) =>
+        `<option value="${esc(t.id)}">${esc(t.title)} — ${esc(runtimeTaskStatusLabel(t.status))}</option>`).join('');
+    if (serverTasks.some((t) => t.id === current)) { sel.value = current; } else { $('executionHistoryList').innerHTML = '<p class="panel-subtitle">لم تُختر مهمة بعد.</p>'; }
+}
+async function loadExecutionHistory() {
+    const list = $('executionHistoryList');
+    const sel = $('executionHistoryTask');
+    if (!list || !sel) return;
+    const taskId = sel.value;
+    if (!taskId) {
+        list.innerHTML = '<p class="panel-subtitle">لم تُختر مهمة بعد.</p>';
+        return;
+    }
+    list.innerHTML = '<div class="skeleton skeleton-card"></div>';
+    const { data, error } = await callHubRuntime(buildRuntimeBody('list_executions', { task_id: taskId }));
+    if (error || !data) {
+        list.innerHTML = stateBlock({ text: `سجل التنفيذ غير متاح — ${runtimeErrorNote(error) || 'تعذّر الوصول.'}` });
+        return;
+    }
+    const executions = Array.isArray(data.executions) ? data.executions : [];
+    if (!executions.length) {
+        list.innerHTML = stateBlock({ text: 'لا تنفيذات مسجلة بعد لهذه المهمة.' });
+        return;
+    }
+    list.innerHTML = executions.map((ex) => {
+        const s = runtimeExecutionSummary(ex);
+        return `<p><strong>${esc(s.status)}</strong> — ${esc(s.provider)} / ${esc(s.model)} — توكنات ${esc(s.tokens)} — ${esc(s.latency)}${s.error ? `<br><small>${esc(s.error)}</small>` : ''}</p>`;
+    }).join('');
 }
 
 /* ───────────────────────── التكاملات ───────────────────────── */
@@ -1206,6 +1329,41 @@ function renderServerTasks() {
         { empty: "لا مهام على الخادم." },
     );
     list.querySelectorAll("[data-server-task]").forEach((b) => b.addEventListener("click", () => openServerTaskDetails(b.dataset.serverTask)));
+    renderRetryQueue();
+    renderExecutionHistoryOptions();
+}
+/* ── قائمة إعادة المحاولة (Stage 7): failed/dead_letter من مهام الخادم ── */
+function renderRetryQueue() {
+    const list = $("retryQueueList");
+    if (!list) return;
+    if (!serverTasksAvailable) {
+        list.innerHTML = stateBlock({ text: "قائمة إعادة المحاولة غير متاحة — تحقق من نشر hub-agent-runtime وتطبيق الهجرة 166." });
+        return;
+    }
+    const queued = serverTasks.filter((t) => ["failed", "dead_letter"].includes(t.status));
+    if (!queued.length) {
+        list.innerHTML = stateBlock({ text: "لا مهام فاشلة أو رسائل ميتة — لا شيء بانتظار إعادة محاولة." });
+        return;
+    }
+    list.innerHTML = table(
+        ["المهمة", "الحالة", "المحاولات", "آخر خطأ", ""],
+        queued,
+        (t) => `<tr>
+            <td><strong>${esc(t.title)}</strong></td>
+            <td><span class="pill status-tone-danger">${esc(runtimeTaskStatusLabel(t.status))}</span></td>
+            <td>${esc(String(t.attempts ?? 0))} / ${esc(String(t.max_attempts ?? 3))}</td>
+            <td>${esc(t.error_message || t.dead_letter_reason || "—")}</td>
+            <td><button type="button" class="btn btn-primary btn-sm" data-retry-task="${esc(t.id)}">إعادة المحاولة</button></td>
+        </tr>`,
+        { empty: "لا مهام في القائمة." },
+    );
+    list.querySelectorAll("[data-retry-task]").forEach((b) => b.addEventListener("click", async () => {
+        say("جارٍ إعادة المهمة إلى pending…");
+        const r = await callHubRuntime(buildRuntimeBody("retry_task", { task_id: b.dataset.retryTask }));
+        if (r.error) { say(`تعذّرت إعادة المحاولة: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say("أُعيدت المهمة إلى pending — شغّلها الآن من التفاصيل.");
+        await loadServerTasks();
+    }));
 }
 async function openServerTaskDetails(id) {
     const { data, error } = await callHubRuntime(buildRuntimeBody("get_task", { task_id: id }));
@@ -1251,8 +1409,23 @@ async function openServerTaskDetails(id) {
         await loadServerTasks();
     });
     const cancelBtn = $("srvCancelBtn");
-    if (cancelBtn) cancelBtn.addEventListener("click", async () => {
+    if (cancelBtn) cancelBtn.addEventListener("click", () => confirmCancelTask(id, modal));
+}
+function confirmCancelTask(id, detailsModal) {
+    const modal = openModal({
+        title: "تأكيد إلغاء المهمة",
+        html: `<div class="hub-form-grid">
+            <p>إلغاء المهمة حالة نهائية — لا يمكن استئنافها بعد الإلغاء. أي نداء مزوّد جارٍ قد يكمل في الخلفية لكن نتيجته لن تُطبَّق.</p>
+            <div class="hub-approval-actions">
+                <button type="button" class="btn btn-danger btn-sm" id="confirmCancelBtn">تأكيد الإلغاء</button>
+                <button type="button" class="btn btn-outline btn-sm" id="abortCancelBtn">تراجع</button>
+            </div>
+        </div>`,
+    });
+    $("abortCancelBtn").addEventListener("click", () => modal.close());
+    $("confirmCancelBtn").addEventListener("click", async () => {
         modal.close();
+        if (detailsModal) detailsModal.close();
         const r = await callHubRuntime(buildRuntimeBody("cancel_task", { task_id: id }));
         if (r.error) { say(`تعذّر الإلغاء: ${runtimeErrorNote(r.error)}`, "error"); return; }
         say("أُلغيت المهمة.");
@@ -1570,6 +1743,29 @@ async function loadServerUsage() {
             <div class="kpi"><p class="kpi-label">أخطاء</p><p class="kpi-value">${esc(String(t.errors ?? "—"))}</p></div>
         </div>
         ${providers.length ? table(["المزوّد", "طلبات", "توكنات", "تكلفة"], providers.map(([name, v]) => ({ name, ...v })), (r) => `<tr><td>${esc(r.name)}</td><td>${esc(String(r.requests))}</td><td>${esc(String(r.total_tokens))}</td><td>${r.cost == null ? "غير متاحة" : `$${esc(String(r.cost))}`}</td></tr>`) : stateBlock({ text: "لا نداءات مسجلة في النافذة." })}`;
+    renderProviderHealth(data);
+}
+/* ── صحة المزوّدين (Stage 7): من get_usage نفسه — طلبات/أخطاء/زمن لكل مزوّد ── */
+function renderProviderHealth(usageData) {
+    const block = $("providerHealthBlock");
+    if (!block) return;
+    if (!usageData) {
+        block.innerHTML = stateBlock({ text: "صحة المزوّدين غير متاحة — تحقق من نشر hub-agent-runtime (get_usage)." });
+        return;
+    }
+    const providers = Object.entries(usageData.by_provider || {});
+    if (!providers.length) {
+        block.innerHTML = stateBlock({ text: "صحة المزوّدين غير متاحة — لا نداءات مسجلة في النافذة (30 يومًا). تفصيل أي فشل مستقبلي في ai_integration_logs." });
+        return;
+    }
+    block.innerHTML = table(
+        ["المزوّد", "طلبات", "أخطاء", "معدل الخطأ", "متوسط الزمن", "التكلفة"],
+        providers.map(([name, v]) => ({ name, ...v })),
+        (r) => {
+            const rate = r.requests ? `${Math.round(((r.errors || 0) / r.requests) * 100)}%` : "—";
+            return `<tr><td>${esc(r.name)}</td><td>${esc(String(r.requests))}</td><td>${esc(String(r.errors ?? 0))}</td><td>${esc(rate)}</td><td>${r.avg_latency_ms == null ? "—" : `${esc(String(r.avg_latency_ms))}ms`}</td><td>${r.cost == null ? "غير متاحة" : `$${esc(String(r.cost))}`}</td></tr>`;
+        },
+    ) + `<p class="panel-subtitle">فشل المزوّد يُسجَّل أيضًا في ai_integration_logs (حدث provider_call_failed) — التفصيل هناك إداري، بلا نقطة قراءة في الواجهة بعد.</p>`;
 }
 
 async function loadServerBudgets() {
@@ -1588,12 +1784,27 @@ async function loadServerBudgets() {
             <p class="hub-memory-meta">توكنات: ${b.max_tokens ?? "—"} · تكلفة: ${b.max_cost ?? "—"} · طلبات: ${b.max_requests ?? "—"} · تفويضات: ${b.max_delegations ?? "—"} · متزامنة: ${b.max_concurrent_tasks ?? "—"}</p>
             <div class="hub-memory-actions"><button type="button" class="btn btn-outline btn-sm" data-budget-del="${esc(b.id)}">حذف الحد</button></div>
         </article>`).join("") : stateBlock({ text: "لا حدود مضبوطة — التنفيذ بلا حظر (الحدود اختيارية)." }));
-    list.querySelectorAll("[data-budget-del]").forEach((b) => b.addEventListener("click", async () => {
-        const r = await callHubRuntime(buildRuntimeBody("delete_budget", { budget_id: b.dataset.budgetDel }));
+    list.querySelectorAll("[data-budget-del]").forEach((b) => b.addEventListener("click", () => confirmDeleteBudget(b.dataset.budgetDel)));
+}
+function confirmDeleteBudget(budgetId) {
+    const modal = openModal({
+        title: "تأكيد حذف حد الميزانية",
+        html: `<div class="hub-form-grid">
+            <p>حذف الحد يرفع الحظر عن نطاقه فورًا — التنفيذ بعده بلا حد حتى يُضبط حد جديد. هذا إجراء حساس، أكّده صراحةً.</p>
+            <div class="hub-approval-actions">
+                <button type="button" class="btn btn-danger btn-sm" id="confirmBudgetDelBtn">تأكيد الحذف</button>
+                <button type="button" class="btn btn-outline btn-sm" id="abortBudgetDelBtn">تراجع</button>
+            </div>
+        </div>`,
+    });
+    $("abortBudgetDelBtn").addEventListener("click", () => modal.close());
+    $("confirmBudgetDelBtn").addEventListener("click", async () => {
+        modal.close();
+        const r = await callHubRuntime(buildRuntimeBody("delete_budget", { budget_id: budgetId }));
         if (r.error) { say(`تعذّر الحذف: ${runtimeErrorNote(r.error)}`, "error"); return; }
         say("حُذف حد الميزانية.");
         await loadServerBudgets();
-    }));
+    });
 }
 
 async function loadToolRegistry() {
@@ -1739,6 +1950,11 @@ async function init() {
     loadServerUsage();
     loadServerBudgets();
     loadToolRegistry();
+    loadServerActivity();
+    const refreshActivityBtn = $("refreshActivityBtn");
+    if (refreshActivityBtn) refreshActivityBtn.addEventListener("click", loadServerActivity);
+    const executionHistoryTask = $("executionHistoryTask");
+    if (executionHistoryTask) executionHistoryTask.addEventListener("change", loadExecutionHistory);
     const newServerTaskBtn = $("newServerTaskBtn");
     if (newServerTaskBtn) newServerTaskBtn.addEventListener("click", openNewServerTask);
     const refreshServerTasksBtn = $("refreshServerTasksBtn");
