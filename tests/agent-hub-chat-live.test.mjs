@@ -60,6 +60,7 @@ function evalFns(src, names) {
 
 const FNS = [
     'chatAgentIntegrationId', 'hermesCardStatus', 'chatTargetAvailability',
+    'integrationIsLive', 'mimoAvailability',
     'buildChatTaskBody', 'buildRuntimeBody', 'runtimeErrorNote',
     'chatResultFromExecute', 'runChatSend',
 ];
@@ -98,7 +99,7 @@ test('(1) Hermes: الحالات الخمس — مجهول/غير مسجّل/ب�
     assert.deepEqual(t(HERMES_OK), { live: true, reason: 'live' });
 });
 
-test('(1) المزودون: حي فقط بمؤشر خادم محفوظ في المسودات', () => {
+test('(1) المزودون: حي بصف تكامل حقيقي أو بمؤشر خادم محفوظ في المسودات', () => {
     const withServer = (id) => ({ drafts: { [id]: { server: { integration_id: 'int-1' } } } });
     assert.deepEqual(
         fns.chatTargetAvailability('chatgpt', { hermesStatus: null, drafts: withServer('openai').drafts }),
@@ -109,6 +110,22 @@ test('(1) المزودون: حي فقط بمؤشر خادم محفوظ في ال
     assert.deepEqual(
         fns.chatTargetAvailability('claude', { hermesStatus: null, drafts: withServer('anthropic').drafts }),
         { live: true, reason: 'live' });
+    // حي أيضاً بصف تكامل حقيقي من list_integrations — بلا مسودة محلية.
+    assert.deepEqual(
+        fns.chatTargetAvailability('chatgpt', { hermesStatus: null, drafts: {}, integrations: [{ provider: 'openai', is_active: true }] }),
+        { live: true, reason: 'live' });
+    assert.deepEqual(
+        fns.chatTargetAvailability('chatgpt', { hermesStatus: null, drafts: {}, integrations: [{ provider: 'openai', is_active: false }] }),
+        { live: false, reason: 'provider-not-configured' });
+    assert.deepEqual(
+        fns.chatTargetAvailability('claude', { hermesStatus: null, drafts: {}, integrations: [{ provider: 'openai', is_active: true }] }),
+        { live: false, reason: 'provider-not-configured' });
+    // integrationIsLive خالصة: بلا مصفوفة أو مزوّد غير نشط ← false.
+    assert.equal(fns.integrationIsLive(undefined, 'openai'), false);
+    assert.equal(fns.integrationIsLive(null, 'openai'), false);
+    assert.equal(fns.integrationIsLive([{ provider: 'openai', is_active: true }], 'openai'), true);
+    assert.equal(fns.integrationIsLive([{ provider: 'openai', is_active: false }], 'openai'), false);
+    assert.equal(fns.integrationIsLive([{ provider: 'anthropic', is_active: true }], 'openai'), false);
     assert.deepEqual(
         fns.chatTargetAvailability('chatgpt', { hermesStatus: null, drafts: {} }),
         { live: false, reason: 'provider-not-configured' });

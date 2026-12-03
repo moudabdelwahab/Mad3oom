@@ -744,7 +744,7 @@ function makeMimoDeps(db, caller) {
 
 test('(8) mimo_status: مفعّل → متاح؛ غير مفعّل/بلا صف → غير متاح', async () => {
     assert.ok(HUB_RUNTIME_ACTIONS.includes('mimo_status'), 'mimo_status معلن');
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 38);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
     const db = makeMimoDb([{ owner_id: 'owner-a', email: 'mahmoud@mad3oom.com', active: true }]);
     const r = await handleHubRuntime(makeMimoDeps(db, { userId: 'owner-a', isAdmin: false }), { action: 'mimo_status' });
     assert.equal(r.status, 200);
@@ -774,11 +774,22 @@ test('(8) mimo_status: بلا JWT → 401', async () => {
 
 test('(9) بطاقة mimo: الاسم والمزوّد وسطر التمييز عن Meta Muse', () => {
     const src = pageJs();
-    assert.ok(src.includes("id: 'mimo'"), 'بطاقة mimo في AGENTS');
-    assert.ok(src.includes("name: 'ميمو — المساعد الداخلي'"), 'اسم البطاقة');
+    // بطاقة ميمو تأتي من mapRealAgent على صف ai_agents (slug muse-assistant)
+    // — لا مصفوفة AGENTS ثابتة.
+    assert.match(src, /const id = slug === 'muse-assistant' \? 'mimo' : slug;/);
+    assert.match(src, /const name = id === 'mimo' \? 'ميمو — المساعد الداخلي'/);
     assert.ok(src.includes("provider: 'داخلي (الجسر)'"), 'مزوّد البطاقة');
     assert.ok(src.includes('لا موديلات Meta'), 'سطر التمييز عن Meta Muse');
-    assert.ok(src.includes("status: 'not-connected', statusLabel: 'غير متصل'"), 'البطاقة غير متصلة افتراضيًا');
+    // التنفيذ الحقيقي: الصف الخام ← mimo غير متصل افتراضيًا.
+    const defsStart = src.indexOf('const REAL_AGENT_DEFAULTS = {');
+    const defsEnd = src.indexOf('\n};', defsStart) + 3;
+    const map = new Function(`${src.slice(defsStart, defsEnd)}\n${extractFunction(src, 'mapRealAgent')}\nreturn mapRealAgent;`)();
+    const mapped = map({ id: 'r1', slug: 'muse-assistant', name: 'Muse Assistant', type: 'muse', status: 'stopped', enabled: true, endpoint: null });
+    assert.equal(mapped.id, 'mimo');
+    assert.equal(mapped.slug, 'muse-assistant');
+    assert.equal(mapped.name, 'ميمو — المساعد الداخلي');
+    assert.equal(mapped.status, 'not-connected');
+    assert.equal(mapped.statusLabel, 'غير متصل');
     const html = pageHtml();
     assert.match(html, /<option value="mimo">ميمو — المساعد الداخلي<\/option>/);
     assert.match(html, /ميمو — المساعد الداخلي — يرد عبر الجسر خلال دقيقة أو دقيقتين عادةً/);
@@ -789,7 +800,7 @@ test('(9) sendComposer: فرع ميمو — نص الانتظار الصادق +
     const sendSrc = extractFunction(src, 'sendComposer');
     assert.match(sendSrc, /بانتظار رد ميمو — الجسر يرد خلال دقيقة أو دقيقتين عادةً/);
     assert.match(sendSrc, /onMimoProgress: isMimo \? \(ev\) => handleMimoEvent\(ev, \{ waiting \}\) : undefined/);
-    assert.match(sendSrc, /chatTargetAvailability\(target, \{ hermesStatus, drafts, mimoStatus \}\)/);
+    assert.match(sendSrc, /chatTargetAvailability\(target, \{ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations \}\)/);
     assert.match(sendSrc, /availability\.reason !== 'mimo-unknown'/);
     assert.match(sendSrc, /result\.kind === 'timeout'/);
     assert.match(sendSrc, /لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة/);

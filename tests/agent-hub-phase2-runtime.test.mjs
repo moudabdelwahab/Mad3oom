@@ -976,12 +976,14 @@ test('(11) واجهة agent-hub.js: بناء طلبات hub-agent-runtime + تس
     const src = read('assets/js/owner/pages/agent-hub.js');
     const fns = evalFns(src, [
         'buildRuntimeBody', 'readRuntimeResult', 'runtimeTaskStatusLabel',
-        'isServerTaskId', 'buildCreateServerTaskBody', 'buildA2AMessageBody', 'runtimeExecutionSummary',
+        'buildCreateServerTaskBody', 'buildA2AMessageBody', 'runtimeExecutionSummary',
     ]);
     const task = { id: '11111111-1111-1111-1111-111111111111', title: 'مهمة خادم' };
-    // isServerTaskId: uuid → خادم، TASK-… → عرضية.
-    assert.equal(fns.isServerTaskId(task.id), true);
-    assert.equal(fns.isServerTaskId('TASK-101'), false);
+    // isServerTaskId أُزيلت: لا مهام محلية بعد — كل المهام مهام خادم (ai_tasks)،
+    // ولا معرّفات عرضية TASK-… في الملف كله.
+    assert.doesNotMatch(src, /function isServerTaskId/);
+    assert.doesNotMatch(src, /TASK-101/);
+    assert.match(src, /const SERVER_TASK_STATUSES = \['pending', 'queued', 'running', 'waiting_for_agent', 'waiting_for_approval', 'completed', 'failed', 'cancelled', 'dead_letter'\];/);
     // buildRuntimeBody يحذف undefined فقط.
     assert.deepEqual(fns.buildRuntimeBody('get_task', { task_id: task.id, extra: undefined }),
         { action: 'get_task', task_id: task.id });
@@ -1062,10 +1064,10 @@ test('(12) handlers.js: بلا تنفيذ كود مولّد، والمطالبة
         'memory_check_access', 'memory_expire',
         'request_approval', 'cancel_approval', 'expire_approvals',
         'list_tools', 'check_tool',
-        'get_usage', 'set_budget', 'list_budgets', 'delete_budget',
+        'get_usage', 'set_budget', 'list_budgets', 'delete_budget', 'list_integrations',
         'list_activity', 'hermes_status', 'mimo_status'];
     for (const a of expected) assert.ok(HUB_RUNTIME_ACTIONS.includes(a), `الإجراء ${a} مفقود`);
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 38);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
 });
 
 test('(12) الهجرة 166: تنفيذات + مفاتيح عدم تكرار + RLS + وظيفة جدولة معلّقة', () => {

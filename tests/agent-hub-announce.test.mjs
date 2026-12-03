@@ -253,9 +253,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 63 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 57 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 63, `مواقع say: ${sites.length} (المتوقع 63) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 57, `مواقع say: ${sites.length} (المتوقع 57) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -284,7 +284,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 63 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 57 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();
@@ -341,7 +341,7 @@ test('(3) حقل #wzKey عنصر إدخال واحد فقط، ويُقرأ مر�
     assert.doesNotMatch(saver, /console\./);
 });
 
-test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetch واحد مقيَّد لـ hub-agent-runtime — بلا تسجيل', () => {
+test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetchان مقيَّدان — hub-agent-runtime و agent-manager — بلا تسجيل', () => {
     const src = pageJs();
     assert.doesNotMatch(src, /XMLHttpRequest|WebSocket|EventSource|sendBeacon/);
     assert.doesNotMatch(src, /document\.cookie|sessionStorage/);
@@ -354,15 +354,20 @@ test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetch و
     // النداءان المسموح بهما فقط، باسميهما الصريحين.
     const invokes = [...src.matchAll(/supabase\.functions\.invoke\('([^']+)'/g)].map((m) => m[1]);
     assert.deepEqual(invokes.sort(), ['ai-gateway', 'manage-external-integration']);
-    // fetch خام واحد فقط، داخل callHubRuntime، إلى hub-agent-runtime حصرًا —
+    // fetch خام اثنان فقط: callHubRuntime إلى hub-agent-runtime، و
+    // callAgentManager إلى agent-manager (قائمة الوكلاء الحقيقية) —
     // (وليس invoke) لأن invoke يخفي جسم JSON للأخطاء غير 2xx خلف
     // FunctionsHttpError فتضيع رسائل الخادم العربية. لا fetch آخر.
     const fetches = [...src.matchAll(/\bfetch\s*\(/g)];
-    assert.equal(fetches.length, 1, `عدد fetch الخام: ${fetches.length} (المتوقع 1)`);
+    assert.equal(fetches.length, 2, `عدد fetch الخام: ${fetches.length} (المتوقع 2)`);
     const runtimeFn = src.slice(src.indexOf('async function callHubRuntime'), src.indexOf('function runtimeErrorNote'));
     assert.match(runtimeFn, /await fetch\(HUB_RUNTIME_URL\(\)/);
     assert.match(src, /const HUB_RUNTIME_URL = \(\) => `\$\{supabase\.supabaseUrl\}\/functions\/v1\/hub-agent-runtime`/);
     assert.doesNotMatch(runtimeFn, /buildHubSaveBody|draft\._key|secret/);
+    const managerFn = src.slice(src.indexOf('async function callAgentManager'), src.indexOf('function runtimeErrorNote'));
+    assert.match(managerFn, /await fetch\(AGENT_MANAGER_URL\(\)/);
+    assert.match(src, /const AGENT_MANAGER_URL = \(\) => `\$\{supabase\.supabaseUrl\}\/functions\/v1\/agent-manager`/);
+    assert.doesNotMatch(managerFn, /buildHubSaveBody|draft\._key|secret/);
     // لا يُرسَل السر إلا في جسم hub_save — وليس في أي نداء آخر.
     assert.ok(src.includes("body: buildHubSaveBody(integrationId, draft, secret)"));
     assert.doesNotMatch(src, /secret: draft\._key|api_key: draft\._key/);
@@ -370,12 +375,15 @@ test('(3) الشبكة: نداءان عبر supabase.functions.invoke + fetch و
 
 /* ── (4) تخزين المسودة: localStorage فقط، وبلا سر ─────────────────── */
 
-test('(4) كتلة LS تحوي المفاتيح السبعة فقط، وعلامة المالك منفصلة عنها', () => {
+test('(4) كتلة LS تحوي المفاتيح الثلاثة فقط (مسودات المستخدم + إعدادات + نمط)، وعلامة المالك منفصلة عنها', () => {
     const src = pageJs();
     const LS = constFrom(src, 'LS');
-    assert.deepEqual(Object.keys(LS).sort(), ['approvals', 'audit', 'drafts', 'memory', 'mode', 'settings', 'tasks']);
+    assert.deepEqual(Object.keys(LS).sort(), ['drafts', 'mode', 'settings']);
     assert.equal(LS.drafts, 'mad3oom-agent-hub-drafts-v1');
     assert.equal(constFrom(src, 'OWNER_KEY'), 'mad3oom-agent-hub-owner-v1');
+    // مفاتيح بيانات العرض القديمة لا تعيش إلا في قائمة الحذف لمرة واحدة
+    // (LEGACY_DEMO_KEYS) — لا في LS ولا في أي قراءة.
+    assert.doesNotMatch(src, /LS = \{[^}]*mad3oom-agent-hub-(tasks|memory|approvals|audit)/);
 });
 
 test('(4) captureWizardStep الحقيقية: التقاط كل خطوة + تنظيف + بلا سر', () => {
@@ -598,46 +606,56 @@ test('(6أ) مسار حفظ المسودة: حفظ + إعادة رسم + تأك�
 
 /* ── (6ب) اختبار الاتصال: معطَّل بلا مؤشر خادم، وحقيقي عبر ai-gateway ── */
 
-test('(6ب) زر الاختبار معطَّل بلا مؤشر خادم، ومعالجته تنادي ai-gateway/test', () => {
+test('(6ب) زر الاختبار معطَّل بلا تكامل مُكوَّن، ومعالجته تنادي ai-gateway/test بالصف الحقيقي أولاً', () => {
     const src = pageJs();
-    assert.match(src, /data-integration-test=.*\$\{server \? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'\}/);
+    assert.match(src, /data-integration-test=.*\$\{configured \? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'\}/);
     const handler = src.slice(src.indexOf('[data-integration-test]'), src.indexOf('[data-integration-test]') + 300);
     assert.match(handler, /testHubIntegration\(b\.dataset\.integrationTest\)/);
     assert.doesNotMatch(handler, /غير متاح بعد/);
-    // testHubIntegration تنادي ai-gateway/test فقط، وتقرأ الرد المعقَّم فقط.
+    // testHubIntegration تنادي ai-gateway/test فقط، وتقرأ الرد المعقَّم فقط —
+    // ومعرّف التكامل من الصف الحقيقي (list_integrations) أولاً، ثم مؤشر المسودة.
     const fn = extractFunction(src, 'testHubIntegration');
+    assert.match(fn, /serverIntegrations\.find\(\(r\) => r\.provider === integrationId\)/);
+    assert.match(fn, /const integration_id = row\?\.id \|\| draft\?\.server\?\.integration_id;/);
     assert.match(fn, /supabase\.functions\.invoke\('ai-gateway', \{ body: \{ action: 'test', integration_id \} \}\)/);
     assert.match(fn, /readHubTestResult\(data\)/);
     assert.doesNotMatch(fn, /test_connection/);
     // لا ادعاء نجاح قبل تأكيد الخادم: النجاح مشروط بـ result.ok من الرد.
     assert.match(fn, /last_test_status: result\.ok \? 'success' : 'failed'/);
     assert.match(fn, /say\('جارٍ اختبار الاتصال مع المزوّد…'\);/);
+    // بعد الاختبار تُعاد قراءة الصفوف الحقيقية من الخادم (لا الاكتفاء بالمؤشر المحلي).
+    assert.match(fn, /await loadIntegrations\(\);/);
     // agent-manager/test_connection مذكور مرتين فقط — في توضيحين صادقين أنه
     // فحص وصول Hermes لا اختبار اعتماد مزوّد (تعليق الدالة + خطوة الاختبار).
     assert.equal((src.match(/test_connection/g) || []).length, 2);
     assert.match(src, /فحص agent-manager\/test_connection هو فحص وصول لوكيل Hermes فقط، وليس اختبار اعتماد مزوّد/);
 });
 
-test('(5) لا مسار يضع أي تكامل أو وكيل في حالة connected/متصل', () => {
+test('(5) لا مسار يضع أي تكامل أو وكيل في حالة connected/متصل — والحالات من الخادم فقط', () => {
     const src = pageJs();
     assert.doesNotMatch(src, /status:\s*'connected'|status\s*=\s*'connected'/);
     assert.doesNotMatch(src, /statusLabel\s*=/);
-    // حالات الوكلاء المسموح بها فقط: demo / not-connected / local.
-    const agentStatuses = [...src.matchAll(/^\s*status: '([a-z-]+)',/gm)].map((m) => m[1]);
-    assert.ok(agentStatuses.length > 0);
-    for (const s of agentStatuses) assert.ok(['demo', 'not-connected', 'local'].includes(s), `حالة وكيل غير متوقعة: ${s}`);
-    // شارات حالة الوكلاء المسموح بها فقط (داخل مصفوفة AGENTS حصراً):
-    // «متصل (تجريبي)» موسومة، أو «غير متصل»، أو «متاح (محلي)».
-    // (شارات التكاملات «غير مُكوَّن»/«غير متاح»/«قيد الإعداد» تُفحص أدناه منفصلة.)
-    const agentsBlock = src.slice(src.indexOf('const AGENTS = ['), src.indexOf('\n];', src.indexOf('const AGENTS = [')) + 3);
-    const labels = [...agentsBlock.matchAll(/statusLabel: '([^']+)',/g)].map((m) => m[1]);
-    assert.ok(labels.length > 0);
-    for (const l of labels) assert.ok(['متصل (تجريبي)', 'غير متصل', 'متاح (محلي)'].includes(l), `شارة حالة غير متوقعة: ${l}`);
-    // حالات التكاملات المسموح بها فقط (داخل مصفوفة INTEGRATIONS حصراً —
-    // كلمة 'pending' تظهر أيضاً في مهام/موافقات البذرة فلا تُحسب هنا).
+    // لا وكيل تجريبي إطلاقاً: لا حالة 'demo' ولا شارة «متصل (تجريبي)».
+    assert.doesNotMatch(src, /status: 'demo'|متصل \(تجريبي\)/);
+    assert.doesNotMatch(src, /const AGENTS = \[/);
+    // mapRealAgent الحقيقية: الصف الخام ← 'not-connected' افتراضياً،
+    // وmuse-assistant تُعرض بالمعرّف 'mimo' مع بقاء slug الأصلي للخادم.
+    const map = fnFrom(src, 'mapRealAgent', { consts: ['REAL_AGENT_DEFAULTS'] });
+    const row = { id: 'r1', slug: 'muse-assistant', name: 'Muse Assistant', type: 'muse', status: 'running', enabled: true, endpoint: null };
+    const mapped = map(row);
+    assert.equal(mapped.id, 'mimo');
+    assert.equal(mapped.slug, 'muse-assistant');
+    assert.equal(mapped.status, 'not-connected');
+    assert.equal(map({ ...row, enabled: false }).status, 'not-connected');
+    // حالات التكاملات محسوبة حياً من الصف الحقيقي (integrationCardStatus)،
+    // وليست حقولاً ثابتة في مصفوفة INTEGRATIONS.
     const intBlock = src.slice(src.indexOf('const INTEGRATIONS = ['), src.indexOf('];', src.indexOf('const INTEGRATIONS = [')) + 2);
-    const intStatuses = [...intBlock.matchAll(/status: '(not-configured|unavailable|pending)',/g)].map((m) => m[1]);
-    assert.equal(intStatuses.length, 5);
+    assert.doesNotMatch(intBlock, /status:|statusLabel:|tone:/);
+    const cardStatus = fnFrom(src, 'integrationCardStatus');
+    assert.deepEqual(cardStatus({ id: 'openai' }, null), { statusLabel: 'غير مُكوَّن', tone: 'status-neutral' });
+    assert.deepEqual(cardStatus({ id: 'openai' }, { is_active: false }), { statusLabel: 'معطّل', tone: 'status-tone-warning' });
+    assert.deepEqual(cardStatus({ id: 'openai' }, { is_active: true }), { statusLabel: 'مُكوَّن', tone: 'status-tone-success' });
+    assert.deepEqual(cardStatus({ id: 'future' }, null), { statusLabel: 'غير متاح', tone: 'status-neutral' });
     // test_connection مذكور مرتين فقط — في توضيحين صادقين أنه فحص وصول Hermes
     // لا اختبار اعتماد مزوّد (تعليق testHubIntegration + خطوة الاختبار بالـ wizard).
     assert.equal((src.match(/test_connection/g) || []).length, 2);
@@ -651,100 +669,41 @@ test('(5) لا مسار يضع أي تكامل أو وكيل في حالة conne
 
 /* ── (9) إعادة التعيين: نسخ عميقة + مسح drafts/settings + إعادة رسم كل الأقسام ── */
 
-test('(9) إعادة التعيين تنفَّذ فعلاً: بذور عميقة + مسح كامل + كل الأقسام تُرسم', () => {
+test('(9) لا زر إعادة تعيين ولا بذور: مفاتيح العرض القديمة تُمسح مرة واحدة عند التهيئة', () => {
     const src = pageJs();
-    const LS = constFrom(src, 'LS');
-    const SEED_TASKS = constFrom(src, 'SEED_TASKS');
-    const SEED_MEMORY = constFrom(src, 'SEED_MEMORY');
-    const SEED_APPROVALS = constFrom(src, 'SEED_APPROVALS');
-    const SEED_MESSAGES = constFrom(src, 'SEED_MESSAGES');
-    const DEFAULT_SETTINGS = constFrom(src, 'DEFAULT_SETTINGS');
-    const deepCopy = constFrom(src, 'deepCopy');
-
-    // استخراج جسم معالج النقر على resetDemoBtn (توازن أقواس حقيقي).
-    const marker = "$('resetDemoBtn').addEventListener('click', () => {";
-    const start = src.indexOf(marker);
-    assert.ok(start !== -1, 'معالج إعادة التعيين مفقود');
-    const open = src.indexOf('{', start + marker.length - 1);
-    let depth = 0;
-    let i = open;
-    for (; i < src.length; i++) {
-        if (src[i] === '{') depth++;
-        if (src[i] === '}') { depth--; if (depth === 0) break; }
-    }
-    const body = src.slice(open + 1, i);
-
+    // لا زر إعادة تعيين، ولا أي بذرة تجريبية في الملف كله.
+    assert.doesNotMatch(src, /resetDemoBtn/);
+    assert.doesNotMatch(src, /SEED_TASKS|SEED_MEMORY|SEED_APPROVALS|SEED_MESSAGES/);
+    assert.doesNotMatch(pageHtml(), /resetDemoBtn/);
+    // قائمة الحذف لمرة واحدة: مفاتيح بيانات العرض الأربعة فقط.
+    const LEGACY = constFrom(src, 'LEGACY_DEMO_KEYS');
+    assert.deepEqual([...LEGACY].sort(), [
+        'mad3oom-agent-hub-approvals-v1',
+        'mad3oom-agent-hub-audit-v1',
+        'mad3oom-agent-hub-memory-v1',
+        'mad3oom-agent-hub-tasks-v1',
+    ]);
+    // التنفيذ الحقيقي: يمسح مفاتيح العرض القديمة فقط، ويُبقي مسودات المستخدم
+    // ومفاتيح خارج المركز، ويعيد عدد المحذوفات.
+    const drop = fnFrom(src, 'dropLegacyDemoKeys', { consts: ['LEGACY_DEMO_KEYS'] });
     const store = makeStore({
-        [LS.tasks]: JSON.stringify([{ id: 'TASK-9', title: 'x', status: 'completed' }]),
-        [LS.drafts]: JSON.stringify({ 'draft-agent-1': { name: 'x', kind: 'agent-draft' } }),
-        [LS.settings]: JSON.stringify({ approve_prod_code: false, autonomous_full: true }),
+        'mad3oom-agent-hub-tasks-v1': JSON.stringify([{ id: 'TASK-101' }]),
+        'mad3oom-agent-hub-memory-v1': JSON.stringify([{ id: 'mem-1' }]),
+        'mad3oom-agent-hub-drafts-v1': JSON.stringify({ openai: { type: 'api' } }),
         'mad3oom-guest-session': 'keep-me',
     });
-    const calls = [];
-    const renderStub = (name) => () => calls.push(name);
-    const settingsBoxes = [
-        { dataset: { setting: 'approve_prod_code' }, checked: false },
-        { dataset: { setting: 'autonomous_full' }, checked: true },
-    ];
-    const documentStub = { querySelectorAll: (sel) => (sel === '[data-setting]' ? settingsBoxes : []) };
-    const says = [];
-    const appliedModes = [];
-    const initState = {
-        tasks: [{ ...SEED_TASKS[0], status: 'completed' }],
-        memory: [{ ...SEED_MEMORY[0], title: 'معدَّل' }],
-        approvals: [{ ...SEED_APPROVALS[0], status: 'approved' }],
-        audit: [{ at: 'x', actor: 'y', action: 'z' }],
-        settings: { approve_prod_code: false, autonomous_full: true },
-        drafts: { 'draft-agent-1': { name: 'x', provider: 'p', type: 'api', kind: 'agent-draft' }, openai: { type: 'api' } },
-        messages: [{ id: 'm9', from: 'human', type: 'normal', taskId: '', at: '00:00', text: 'رسالة جلسة' }],
-        mode: 'parallel',
-    };
-    const run = new Function(
-        'localStorage', 'LS', 'SEED_TASKS', 'SEED_MEMORY', 'SEED_APPROVALS', 'SEED_MESSAGES', 'DEFAULT_SETTINGS', 'deepCopy', 'init',
-        'renderAgents', 'renderDirectory', 'renderParticipants', 'renderTimeline', 'renderTasks', 'renderMemory', 'renderActivity', 'renderIntegrations', 'renderApprovals', 'renderAudit', 'renderAnalyticsBars', 'applyMode', 'say', 'document',
-        `let tasks = init.tasks; let memory = init.memory; let approvals = init.approvals; let audit = init.audit;
-         let settings = init.settings; let drafts = init.drafts; let messages = init.messages; let mode = init.mode;
-         ${body}
-         return { tasks, memory, approvals, audit, settings, drafts, messages, mode };`,
-    );
-    const out = run(store, LS, SEED_TASKS, SEED_MEMORY, SEED_APPROVALS, SEED_MESSAGES, DEFAULT_SETTINGS, deepCopy, initState,
-        renderStub('renderAgents'), renderStub('renderDirectory'), renderStub('renderParticipants'), renderStub('renderTimeline'),
-        renderStub('renderTasks'), renderStub('renderMemory'), renderStub('renderActivity'), renderStub('renderIntegrations'),
-        renderStub('renderApprovals'), renderStub('renderAudit'), renderStub('renderAnalyticsBars'),
-        (...a) => appliedModes.push(a), (t) => says.push(t), documentStub);
-
-    // مفاتيح المركز السبعة مُسحت؛ مفاتيح خارج المركز لم تُمس.
-    for (const k of Object.values(LS)) assert.equal(store.has(k), false, `المفتاح ${k} لم يُمسح`);
+    assert.equal(drop(store), 2, 'يجب حذف مفتاحين قديمين فقط');
+    assert.equal(store.has('mad3oom-agent-hub-tasks-v1'), false);
+    assert.equal(store.has('mad3oom-agent-hub-memory-v1'), false);
+    assert.equal(store.has('mad3oom-agent-hub-drafts-v1'), true, 'مسودات المستخدم يجب أن تبقى');
     assert.equal(store.has('mad3oom-guest-session'), true, 'المسح طال مفتاحاً خارج المركز');
-    // الحالة عادت إلى البذور والافتراضيات.
-    assert.deepEqual(out.tasks, SEED_TASKS);
-    assert.deepEqual(out.memory, SEED_MEMORY);
-    assert.deepEqual(out.approvals, SEED_APPROVALS);
-    assert.deepEqual(out.audit, []);
-    assert.deepEqual(out.settings, DEFAULT_SETTINGS);
-    assert.deepEqual(out.drafts, {}, 'مسودات الوكلاء اليتيمة (draft-agent-*) لم تُمسح');
-    assert.deepEqual(out.messages, SEED_MESSAGES);
-    assert.equal(out.mode, 'direct');
-    // النسخ عميقة فعلاً: كائنات البذور غير مشارَكة، وتعديل المعاد لا يفسدها.
-    assert.notEqual(out.tasks[0], SEED_TASKS[0], 'إعادة التعيين تشارك كائنات البذرة (نسخة ضحلة)');
-    out.tasks[0].status = 'failed';
-    assert.equal(SEED_TASKS[0].status, 'review', 'تعديل مهمة بعد إعادة التعيين أفسد البذرة');
-    // كل الأقسام الـ 11 أُعيد رسمها.
-    for (const r of ['renderAgents', 'renderDirectory', 'renderParticipants', 'renderTimeline', 'renderTasks', 'renderMemory', 'renderActivity', 'renderIntegrations', 'renderApprovals', 'renderAudit', 'renderAnalyticsBars']) {
-        assert.ok(calls.includes(r), `القسم ${r} لم يُعَد رسمه بعد إعادة التعيين`);
-    }
-    assert.deepEqual(appliedModes, [['direct', { silent: true }]]);
-    // مفاتيح الإعدادات في DOM أُعيدت إلى الافتراضيات.
-    assert.equal(settingsBoxes[0].checked, true);
-    assert.equal(settingsBoxes[1].checked, false);
-    assert.equal(says.length, 1);
-    assert.match(says[0], /أُعيد تعيين بيانات العرض/);
-    // اتساق ما بعد إعادة التحميل: مفاتيح LS أُزيلت فـ loadLS تعيد البذور.
-    const loadLS = new Function('localStorage', 'deepCopy', `${extractFunction(src, 'loadLS')}; return loadLS;`)(store, deepCopy);
-    const isTaskArray = fnFrom(src, 'isTaskArray', { fns: ['isPlainObject'] });
-    const reloaded = loadLS(LS.tasks, SEED_TASKS, isTaskArray);
-    assert.deepEqual(reloaded, SEED_TASKS);
-    assert.notEqual(reloaded[0], SEED_TASKS[0]);
+    assert.equal(drop(store), 0, 'النداء الثاني بلا مفاتيح قديمة يعيد 0');
+    // والتخزين المحظور لا يرمي.
+    assert.doesNotThrow(() => drop(makeStore({}, true)));
+    // وinit تستدعيها قبل أي قراءة أو عزل.
+    const init = src.slice(src.indexOf('async function init()'), src.indexOf('init().catch'));
+    assert.ok(init.includes('dropLegacyDemoKeys();'), 'init لا تستدعي dropLegacyDemoKeys');
+    assert.ok(init.indexOf('dropLegacyDemoKeys();') < init.indexOf('applyOwnerIsolation(boot);'), 'الحذف يجب أن يسبق العزل');
 });
 
 /* ── (10) مسودات الوكلاء: حفظ + تعديل بنفس المفتاح + حذف + بلا تكرار ── */
@@ -805,31 +764,24 @@ test('(11) localStorage مشوَّه: JSON فاسد وشكل خاطئ وتخزي
     const src = pageJs();
     const deepCopy = constFrom(src, 'deepCopy');
     const loadLS = (store) => new Function('localStorage', 'deepCopy', `${extractFunction(src, 'loadLS')}; return loadLS;`)(store, deepCopy);
-    const SEED_TASKS = constFrom(src, 'SEED_TASKS');
     const LS = constFrom(src, 'LS');
-    const isTaskArray = fnFrom(src, 'isTaskArray', { fns: ['isPlainObject'] });
     const isDraftsObject = fnFrom(src, 'isDraftsObject', { fns: ['isPlainObject'] });
     const normalizeSettings = fnFrom(src, 'normalizeSettings', { fns: ['isPlainObject'], consts: ['DEFAULT_SETTINGS'] });
     const isValidMode = fnFrom(src, 'isValidMode', { consts: ['MODE_LABEL'] });
 
-    // JSON فاسد → البذرة (ونسخة عميقة لا مرجع البذرة).
-    let store = makeStore({ [LS.tasks]: '{bad json' });
-    let out = loadLS(store)(LS.tasks, SEED_TASKS, isTaskArray);
-    assert.deepEqual(out, SEED_TASKS);
-    assert.notEqual(out[0], SEED_TASKS[0], 'loadLS أعاد مرجع البذرة نفسه — التعديل سيفسدها');
-    // JSON سليم بشكل خاطئ (كائن بدل مصفوفة) → البذرة.
-    store = makeStore({ [LS.tasks]: JSON.stringify({ not: 'array' }) });
-    assert.deepEqual(loadLS(store)(LS.tasks, SEED_TASKS, isTaskArray), SEED_TASKS);
-    // عنصر بشكل خاطئ (id رقمي) → البذرة.
-    store = makeStore({ [LS.tasks]: JSON.stringify([{ id: 1, title: 'x', status: 'pending' }]) });
-    assert.deepEqual(loadLS(store)(LS.tasks, SEED_TASKS, isTaskArray), SEED_TASKS);
-    // قيمة صالحة تُعاد كما هي.
-    const good = [{ id: 'TASK-9', title: 'مهمة محفوظة', status: 'pending' }];
-    store = makeStore({ [LS.tasks]: JSON.stringify(good) });
-    assert.deepEqual(loadLS(store)(LS.tasks, SEED_TASKS, isTaskArray), good);
-    // مسودات كمصفوفة بدل كائن → {}.
+    // JSON فاسد → البديل (ونسخة عميقة لا مرجع البديل).
+    const fallback = { openai: { type: 'api' } };
+    let store = makeStore({ [LS.drafts]: '{bad json' });
+    let out = loadLS(store)(LS.drafts, fallback, isDraftsObject);
+    assert.deepEqual(out, fallback);
+    assert.notEqual(out, fallback, 'loadLS أعاد مرجع البديل نفسه — التعديل سيفسده');
+    // JSON سليم بشكل خاطئ (مصفوفة بدل كائن) → {}.
     store = makeStore({ [LS.drafts]: JSON.stringify([]) });
     assert.deepEqual(loadLS(store)(LS.drafts, {}, isDraftsObject), {});
+    // قيمة صالحة تُعاد كما هي.
+    const good = { openai: { type: 'api', endpoint: 'https://x.example' } };
+    store = makeStore({ [LS.drafts]: JSON.stringify(good) });
+    assert.deepEqual(loadLS(store)(LS.drafts, {}, isDraftsObject), good);
     // إعدادات: قيمة غير منطقية تُتجاهل ويُستخدم الافتراضي.
     const DEFAULT_SETTINGS = constFrom(src, 'DEFAULT_SETTINGS');
     assert.deepEqual(normalizeSettings({ approve_prod_code: 'yes', autonomous_full: true }), { ...DEFAULT_SETTINGS, autonomous_full: true });
@@ -843,50 +795,61 @@ test('(11) localStorage مشوَّه: JSON فاسد وشكل خاطئ وتخزي
     assert.equal(isValidMode(null), false);
     // تخزين محظور كلياً: loadLS تعيد البديل ولا ترمي.
     const blocked = loadLS(makeStore({}, true));
-    assert.doesNotThrow(() => blocked(LS.tasks, SEED_TASKS, isTaskArray));
-    assert.deepEqual(blocked(LS.tasks, SEED_TASKS, isTaskArray), SEED_TASKS);
-    // نسخة البديل عميقة: تعديل المعاد لا يمس البذرة.
-    const copy = loadLS(makeStore())(LS.tasks, SEED_TASKS, isTaskArray);
-    copy[0].status = 'failed';
-    assert.equal(SEED_TASKS[0].status, 'review');
+    assert.doesNotThrow(() => blocked(LS.drafts, {}, isDraftsObject));
+    assert.deepEqual(blocked(LS.drafts, {}, isDraftsObject), {});
+    // نسخة البديل عميقة: تعديل المعاد لا يمس البديل.
+    const copy = loadLS(makeStore())(LS.drafts, fallback, isDraftsObject);
+    copy.openai.type = 'mcp';
+    assert.equal(fallback.openai.type, 'api');
 });
 
 /* ── (12) عزل المستخدم: تبدّل المالك يمسح مفاتيح المركز فقط ──────── */
 
-test('(12) عزل المستخدم: تبدّل المالك يمسح مفاتيح المركز فقط ويبدأ من البذور', () => {
+test('(12) عزل المستخدم: تبدّل المالك يمسح مفاتيح المركز فقط ويصفّر الحالة — بلا بذور', () => {
     const src = pageJs();
     const LS = constFrom(src, 'LS');
     const OWNER_KEY = constFrom(src, 'OWNER_KEY');
-    const SEED_TASKS = constFrom(src, 'SEED_TASKS');
-    const SEED_MEMORY = constFrom(src, 'SEED_MEMORY');
-    const SEED_APPROVALS = constFrom(src, 'SEED_APPROVALS');
-    const SEED_MESSAGES = constFrom(src, 'SEED_MESSAGES');
     const DEFAULT_SETTINGS = constFrom(src, 'DEFAULT_SETTINGS');
-    const deepCopy = constFrom(src, 'deepCopy');
     const fnSrc = extractFunction(src, 'applyOwnerIsolation');
     const runIsolation = (boot, store, init, says) => new Function(
-        'boot', 'localStorage', 'LS', 'OWNER_KEY', 'deepCopy', 'SEED_TASKS', 'SEED_MEMORY', 'SEED_APPROVALS', 'SEED_MESSAGES', 'DEFAULT_SETTINGS', 'say', 'init',
-        `let tasks = init.tasks; let memory = init.memory; let approvals = init.approvals; let audit = init.audit;
-         let settings = init.settings; let drafts = init.drafts; let messages = init.messages; let mode = init.mode;
+        'boot', 'localStorage', 'LS', 'OWNER_KEY', 'DEFAULT_SETTINGS', 'say', 'init',
+        `let settings = init.settings; let drafts = init.drafts; let messages = init.messages; let mode = init.mode;
+         let realAgents = init.realAgents; let agentsAvailable = init.agentsAvailable;
+         let serverTasks = init.serverTasks; let serverTasksAvailable = init.serverTasksAvailable;
+         let serverMemory = init.serverMemory; let serverMemoryAvailable = init.serverMemoryAvailable;
+         let serverApprovals = init.serverApprovals; let serverActivity = init.serverActivity;
+         let serverActivityAvailable = init.serverActivityAvailable;
+         let serverIntegrations = init.serverIntegrations; let integrationsAvailable = init.integrationsAvailable;
+         let hermesStatus = init.hermesStatus; let mimoStatus = init.mimoStatus;
          ${fnSrc}
          applyOwnerIsolation(boot);
-         return { tasks, memory, approvals, audit, settings, drafts, messages, mode };`,
-    )(boot, store, LS, OWNER_KEY, deepCopy, SEED_TASKS, SEED_MEMORY, SEED_APPROVALS, SEED_MESSAGES, DEFAULT_SETTINGS, (t) => says.push(t), init);
+         return { settings, drafts, messages, mode, realAgents, agentsAvailable, serverTasks, serverTasksAvailable, serverMemory, serverMemoryAvailable, serverApprovals, serverActivity, serverActivityAvailable, serverIntegrations, integrationsAvailable, hermesStatus, mimoStatus };`,
+    )(boot, store, LS, OWNER_KEY, DEFAULT_SETTINGS, (t) => says.push(t), init);
     const otherUserData = () => ({
-        tasks: [{ id: 'TASK-9', title: 'مهمة المالك الأول', status: 'completed' }],
-        memory: [], approvals: [], audit: [{ at: 'x', actor: 'y', action: 'z' }],
         settings: { approve_prod_code: false },
         drafts: { openai: { type: 'api' }, 'draft-agent-1': { name: 'x', kind: 'agent-draft' } },
         messages: [{ id: 'm9', text: 'رسالة المالك الأول' }],
         mode: 'parallel',
+        realAgents: [{ id: 'hermes-agent', name: 'Hermes Agent' }],
+        agentsAvailable: true,
+        serverTasks: [{ id: 't1', title: 'مهمة' }],
+        serverTasksAvailable: true,
+        serverMemory: [{ id: 'm1', title: 'ذاكرة' }],
+        serverMemoryAvailable: true,
+        serverApprovals: [{ id: 'a1' }],
+        serverActivity: [{ id: 'e1' }],
+        serverActivityAvailable: true,
+        serverIntegrations: [{ id: 'i1', provider: 'openai' }],
+        integrationsAvailable: true,
+        hermesStatus: { ok: true },
+        mimoStatus: { ok: true },
     });
 
-    // (أ) مستخدم مختلف: مسح مفاتيح المركز السبعة فقط + بذور + علامة جديدة.
+    // (أ) مستخدم مختلف: مسح مفاتيح المركز الثلاثة فقط + تصفير الحالة + علامة جديدة.
     {
         const says = [];
         const store = makeStore({
             [OWNER_KEY]: 'user-A',
-            [LS.tasks]: JSON.stringify([{ id: 'TASK-9' }]),
             [LS.drafts]: JSON.stringify({ openai: { type: 'api' } }),
             'mad3oom-guest-session': 'keep-me',
         });
@@ -894,27 +857,38 @@ test('(12) عزل المستخدم: تبدّل المالك يمسح مفاتي�
         for (const k of Object.values(LS)) assert.equal(store.has(k), false, `المفتاح ${k} لم يُمسح`);
         assert.equal(store.has('mad3oom-guest-session'), true, 'المسح طال مفتاحاً خارج المركز');
         assert.equal(store.getItem(OWNER_KEY), 'user-B');
-        assert.deepEqual(out.tasks, SEED_TASKS);
-        assert.deepEqual(out.memory, SEED_MEMORY);
-        assert.deepEqual(out.approvals, SEED_APPROVALS);
-        assert.deepEqual(out.audit, []);
         assert.deepEqual(out.settings, DEFAULT_SETTINGS);
         assert.deepEqual(out.drafts, {});
-        assert.deepEqual(out.messages, SEED_MESSAGES);
+        assert.deepEqual(out.messages, []);
         assert.equal(out.mode, 'direct');
+        assert.deepEqual(out.realAgents, []);
+        assert.equal(out.agentsAvailable, null);
+        assert.deepEqual(out.serverTasks, []);
+        assert.equal(out.serverTasksAvailable, null);
+        assert.deepEqual(out.serverMemory, []);
+        assert.equal(out.serverMemoryAvailable, null);
+        assert.deepEqual(out.serverApprovals, []);
+        assert.deepEqual(out.serverActivity, []);
+        assert.equal(out.serverActivityAvailable, null);
+        assert.deepEqual(out.serverIntegrations, []);
+        assert.equal(out.integrationsAvailable, null);
+        assert.equal(out.hermesStatus, null);
+        assert.equal(out.mimoStatus, null);
         assert.equal(says.length, 1);
-        assert.match(says[0], /لمستخدم آخر/);
+        assert.match(says[0], /مستخدم آخر/);
+        assert.doesNotMatch(says[0], /بذرة|عرض/);
     }
     // (ب) المستخدم نفسه: لا مسح ولا رسالة.
     {
         const says = [];
-        const store = makeStore({ [OWNER_KEY]: 'user-B', [LS.tasks]: JSON.stringify([{ id: 'TASK-9' }]) });
+        const store = makeStore({ [OWNER_KEY]: 'user-B', [LS.drafts]: JSON.stringify({ openai: { type: 'api' } }) });
         const init = otherUserData();
         const out = runIsolation({ session: { user: { id: 'user-B' } } }, store, init, says);
-        assert.deepEqual(out.tasks, init.tasks);
         assert.deepEqual(out.drafts, init.drafts);
+        assert.deepEqual(out.realAgents, init.realAgents);
+        assert.deepEqual(out.serverTasks, init.serverTasks);
         assert.equal(out.mode, 'parallel');
-        assert.equal(store.has(LS.tasks), true);
+        assert.equal(store.has(LS.drafts), true);
         assert.equal(says.length, 0);
     }
     // (ج) بلا علامة مخزنة: تُختم بالحالي وتُبقى البيانات.
@@ -924,7 +898,7 @@ test('(12) عزل المستخدم: تبدّل المالك يمسح مفاتي�
         const init = otherUserData();
         const out = runIsolation({ session: { user: { id: 'user-B' } } }, store, init, says);
         assert.equal(store.getItem(OWNER_KEY), 'user-B');
-        assert.deepEqual(out.tasks, init.tasks);
+        assert.deepEqual(out.drafts, init.drafts);
         assert.equal(says.length, 0);
     }
     // (د) بلا هوية موثوقة: لا شيء يحدث ولا رمي.
@@ -964,17 +938,17 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
     // لا إغلاق هش عبر querySelector إطلاقاً.
     assert.equal((src.match(/document\.querySelector\('\.modal\.active\.owner-modal \[data-modal-close\]'\)/g) || []).length, 0);
     // كل نموذج يخزّن مقبض openModal ويغلق به.
-    for (const fn of ['openTaskDetails', 'openNewTask', 'openMemoryForm', 'openNewAgent', 'openNewCollab']) {
+    for (const fn of ['openServerTaskDetails', 'openNewServerTask', 'openServerMemoryForm', 'openNewAgent', 'openNewCollab']) {
         const body = extractFunction(src, fn);
         assert.match(body, /const modal = openModal\(/, `${fn}: لا يخزّن مقبض openModal`);
         assert.match(body, /modal\.close\(\);/, `${fn}: لا يغلق بالمقبض`);
     }
     // تأكيد الحذف يستخدم delModal في المسارين (إلغاء + تأكيد).
-    assert.match(src, /\$\('memDelCancel'\)\.addEventListener\('click', \(\) => delModal\.close\(\)\);/);
+    assert.match(src, /\$\('srvMemDelCancel'\)\.addEventListener\('click', \(\) => delModal\.close\(\)\);/);
     // مسارات الفشل تعيد قبل أي close: عنوان/اسم/هدف فارغ في كل نموذج.
     for (const [fn, re] of [
-        ['openNewTask', /if \(!title\) \{[\s\S]*?return;/],
-        ['openMemoryForm', /if \(!title\) \{[\s\S]*?return;/],
+        ['openNewServerTask', /if \(!title\) \{[\s\S]*?return;/],
+        ['openServerMemoryForm', /if \(!title \|\| !content\) \{[\s\S]*?return;/],
         ['openNewAgent', /if \(!name\) \{[\s\S]*?return;/],
         ['openNewCollab', /if \(!goal\) \{[\s\S]*?return;/],
     ]) {
@@ -996,7 +970,7 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
 
 /* ── (15) حدود Demo/حقيقي ────────────────────────────────────────── */
 
-test('(15) حدود Demo/حقيقي: approve_* موسومة، والتدقيق محلي فقط، والنشاط حي', () => {
+test('(15) حدود حقيقي/محلي: approve_* موسومة، والتدقيق من الخادم، والـ KPIs حيّة بلا أرقام مختلقة', () => {
     const html = pageHtml();
     const src = pageJs();
     // كل مفاتيح approve_* الأربعة تحمل شارة «مفروضة من الخادم» (Phase 3:
@@ -1010,19 +984,24 @@ test('(15) حدود Demo/حقيقي: approve_* موسومة، والتدقيق �
         const row = html.slice(Math.max(0, idx - 400), idx);
         assert.match(row, /مفروضة من الخادم/, `المفتاح ${key} بلا شارة`);
     }
-    // ملاحظة أن سجل التدقيق محلي فقط وليس مدعوماً من الخادم.
-    assert.match(html, /السجل محلي فقط في هذا المتصفح وليس مدعوماً من الخادم/);
+    // سجل تدقيق الموافقات الآن من الخادم — لا «محلي فقط» في الصفحة كلها.
+    assert.match(html, /وهو السجل الرسمي للموافقات/);
+    assert.doesNotMatch(html, /السجل محلي فقط/);
     // قسم النشاط حي منذ Stage 7: أحداث حقيقية من ai_agent_activity عبر
     // list_activity — بلا بذرة ساكنة.
     assert.match(html, /أحداث حقيقية من جدول ai_agent_activity/);
     assert.doesNotMatch(html, /بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية/);
-    // لا أرقام مختلقة: التوكنات/التكلفة/زمن الاستجابة «غير متاح».
-    assert.match(html, /استهلاك التوكنات والتكلفة: غير متاح/);
-    assert.match(html, /زمن استجابة الوكلاء: غير متاح/);
-    // KPI «متصل فعلياً» قيمته 0 في كل ظهور.
-    const kpiHits = [...html.matchAll(/متصل فعلياً<\/p><p class="kpi-value">(\d+)<\/p>/g)].map((m) => m[1]);
-    assert.ok(kpiHits.length >= 1, 'KPI متصل فعلياً مفقود');
-    for (const v of kpiHits) assert.equal(v, '0');
+    // لا أرقام مختلقة: كل الـ KPIs العلوية والتحليلية معرّفات حيّة تُملأ من
+    // الخادم، وقيمتها الأولية «—» لا رقماً.
+    for (const id of ['kpiTotalAgents', 'kpiConnectedAgents', 'kpiActiveTasks', 'kpiPendingApprovals', 'anTotalAgents', 'anConnectedAgents', 'anActiveSessions', 'anCompletedTasks', 'anFailedTasks', 'anAvgLatency']) {
+        assert.ok(html.includes(`id="${id}">—<`), `المعرّف ${id} مفقود أو بلا قيمة أولية «—»`);
+    }
+    // لوحة الاستخدام الحقيقي موجودة (ai_usage_events) بدل كتلة «غير متاح».
+    assert.match(html, /الاستخدام الحقيقي — ai_usage_events/);
+    assert.doesNotMatch(html, /استهلاك التوكنات والتكلفة: غير متاح/);
+    assert.doesNotMatch(html, /زمن استجابة الوكلاء: غير متاح/);
+    // لا بانر عرض ولا كلمة «تجريبي» في الصفحة.
+    assert.doesNotMatch(html, /hub-demo-notice|نسخة عرض|تجريبي/);
     // لا حالة connected في JS.
     assert.doesNotMatch(src, /status:\s*'connected'/);
 });
@@ -1047,27 +1026,6 @@ test('إصلاح: طريقة المصادقة wzAuth تُقرأ وتُحفظ و�
     const d = {};
     capture(1, stubForm({ '#wzAuth': { value: 'oauth' } }), d);
     assert.equal(d.auth, 'oauth');
-});
-
-test('إصلاح: إعادة تعيين بيانات العرض تعيد drafts/settings وترسم كل الأقسام', () => {
-    const src = pageJs();
-    const marker = "$('resetDemoBtn').addEventListener('click', () => {";
-    const start = src.indexOf(marker);
-    assert.ok(start !== -1, 'معالج إعادة التعيين مفقود');
-    const reset = src.slice(start, start + 2000);
-    assert.match(reset, /drafts = \{\};/);
-    assert.match(reset, /settings = \{ \.\.\.DEFAULT_SETTINGS \};/);
-    assert.match(reset, /tasks = deepCopy\(SEED_TASKS\);/);
-    assert.match(reset, /memory = deepCopy\(SEED_MEMORY\);/);
-    assert.match(reset, /approvals = deepCopy\(SEED_APPROVALS\);/);
-    assert.match(reset, /renderIntegrations\(\);/);
-    assert.match(reset, /renderAgents\(\);/);
-    assert.match(reset, /renderDirectory\(\);/);
-    assert.match(reset, /renderParticipants\(\);/);
-    assert.match(reset, /renderApprovals\(\);/);
-    assert.match(reset, /renderAudit\(\);/);
-    assert.match(reset, /renderAnalyticsBars\(\);/);
-    assert.doesNotMatch(reset, /\.slice\(\)/);
 });
 
 test('إصلاح: goSection أُزيلت (كانت كوداً ميتاً)', () => {

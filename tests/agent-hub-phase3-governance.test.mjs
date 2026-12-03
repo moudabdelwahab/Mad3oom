@@ -660,7 +660,7 @@ test('(4) حد المهام المتزامنة: الثانية تُرفَض 429 
 /* ═══════════ 5) فحوصات سلكية ═══════════ */
 
 test('(5) الإجراءات الجديدة مسجلة في الموجّه؛ والهجرة 167 تحوي RLS وتراجعًا', () => {
-    for (const a of ['memory_create', 'memory_list', 'memory_get', 'memory_update', 'memory_delete', 'memory_search', 'memory_grant', 'memory_revoke', 'memory_list_permissions', 'memory_check_access', 'memory_expire', 'request_approval', 'cancel_approval', 'expire_approvals', 'list_tools', 'check_tool', 'get_usage', 'set_budget', 'list_budgets', 'delete_budget']) {
+    for (const a of ['memory_create', 'memory_list', 'memory_get', 'memory_update', 'memory_delete', 'memory_search', 'memory_grant', 'memory_revoke', 'memory_list_permissions', 'memory_check_access', 'memory_expire', 'request_approval', 'cancel_approval', 'expire_approvals', 'list_tools', 'check_tool', 'get_usage', 'set_budget', 'list_budgets', 'delete_budget', 'list_integrations']) {
         assert.ok(HUB_RUNTIME_ACTIONS.includes(a), `الإجراء ${a} غير مسجل`);
     }
     const mig = read('migrations/167_agent_hub_phase3_governance.sql');
@@ -682,7 +682,7 @@ test('(5) الإجراءات الجديدة مسجلة في الموجّه؛ و�
 test('(5) الواجهة: كل معرّفات Phase 3 موجودة في HTML ومربوطة في JS', () => {
     const html = read('owner/agent-hub.html');
     const js = read('assets/js/owner/pages/agent-hub.js');
-    for (const id of ['serverMemoryList', 'refreshServerMemoryBtn', 'newServerMemoryBtn',
+    for (const id of ['memoryList', 'refreshServerMemoryBtn', 'newMemoryBtn',
         'serverUsageBlock', 'refreshServerUsageBtn', 'budgetList', 'budgetForm',
         'budgetScope', 'budgetScopeId', 'budgetPeriod', 'budgetTokens', 'budgetCost',
         'budgetRequests', 'budgetConcurrent', 'budgetError', 'toolRegistryList', 'refreshToolsBtn']) {

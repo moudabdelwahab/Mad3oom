@@ -218,13 +218,13 @@ test('(أ) list_activity: فلاتر (بادئة action، task_id، agent_key) +
     assert.equal(asAdmin.json.activity.length, 3);
 });
 
-test('(أ) list_activity: بلا هوية → 401، وإجراء مسجل في الموجّه (الإجمالي 38)', async () => {
+test('(أ) list_activity: بلا هوية → 401، وإجراء مسجل في الموجّه (الإجمالي 39)', async () => {
     const db = makeFakeDb();
     seedAudit(db, 'owner-a', 'task.created', {});
     const r = await call(makeDeps(db, { caller: null }), { action: 'list_activity' });
     assert.equal(r.status, 401);
     assert.ok(HUB_RUNTIME_ACTIONS.includes('list_activity'));
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 38);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
 });
 
 /* ═══════════════ (ب) اكتمال التدقيق ═══════════════ */

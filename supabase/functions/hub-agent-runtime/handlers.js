@@ -66,6 +66,9 @@ export const HUB_RUNTIME_ACTIONS = [
     "request_approval", "cancel_approval", "expire_approvals",
     "list_tools", "check_tool",
     "get_usage", "set_budget", "list_budgets", "delete_budget",
+    // التكاملات المكوَّنة (قراءة فقط، بلا أسرار): بطاقات التكاملات في الـ Hub
+    // + توفر المزوّدين في المؤلّف — النسخة النهائية ببيانات حقيقية.
+    "list_integrations",
 ];
 
 /** كود يتطلب الهجرة 166 — يُستخدم في الرسالة فقط، لا يُكشَف للعميل كتفصيل. */
@@ -2130,6 +2133,43 @@ async function handleListBudgets(deps, body) {
     return { status: 200, json: { budgets: rows, persisted: true } };
 }
 
+/**
+ * list_integrations: التكاملات المكوَّنة على الخادم — قراءة فقط.
+ * يُعاد provider وdisplay_name وis_active وآخر اختبار/استخدام فقط؛
+ * عمود الاعتماد المشفّر لا يُقرأ إطلاقًا (ولا من الأعمدة المطلوبة) ولا
+ * تُعاد أي أسرار أو مفاتيح. غير الإداري يرى تكاملاته فقط (owner_id)؛
+ * والإداري يرى الكل. اختياريًا provider= لتصفية مزوّد واحد.
+ */
+async function handleListIntegrations(deps, body) {
+    const caller = requireCaller(deps);
+    const rows = await selectRows(
+        deps.adminClient,
+        "external_integrations",
+        "id, owner_id, provider, display_name, protocol, is_active, priority, last_tested_at, last_test_status, last_test_message, last_used_at",
+    );
+    let visible = caller.isAdmin ? rows : rows.filter((r) => r.owner_id === caller.userId);
+    if (typeof body?.provider === "string" && body.provider) {
+        visible = visible.filter((r) => r.provider === body.provider);
+    }
+    return {
+        status: 200,
+        json: {
+            integrations: visible.map((r) => ({
+                id: r.id,
+                provider: r.provider,
+                display_name: r.display_name || r.provider,
+                protocol: r.protocol || null,
+                is_active: r.is_active === true,
+                priority: typeof r.priority === "number" ? r.priority : null,
+                last_tested_at: r.last_tested_at || null,
+                last_test_status: r.last_test_status || null,
+                last_test_message: typeof r.last_test_message === "string" ? r.last_test_message : null,
+                last_used_at: r.last_used_at || null,
+            })),
+        },
+    };
+}
+
 async function handleDeleteBudget(deps, body) {
     const caller = requireCaller(deps);
     const id = String(body?.budget_id || "");
@@ -2389,6 +2429,7 @@ export async function handleHubRuntime(deps, body) {
             case "set_budget": return await handleSetBudget(deps, body);
             case "list_budgets": return await handleListBudgets(deps, body);
             case "delete_budget": return await handleDeleteBudget(deps, body);
+            case "list_integrations": return await handleListIntegrations(deps, body);
             case "dispatch_claim": return await handleDispatchClaim(deps, body);
             case "create_session": return await handleCreateSession(deps, body);
             case "list_activity": return await handleListActivity(deps, body);

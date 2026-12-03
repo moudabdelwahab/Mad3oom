@@ -12,8 +12,8 @@
  * 4) فحوصات سلكية ثابتة: الحقن في index.ts + عدم تسريب المفتاح.
  *
  * بلا أي نداء حي وبلا مفتاح حقيقي: كل الأسرار هنا وهمية، وfetch وهمي.
- * التنفيذ الحي غير مُثبَت (يتطلب تطبيق الهجرة 166 حيًا + أمرًا صريحًا
- * لاختبار محادثة حية — التكلفة على OpenRouter).
+ * التنفيذ الحي غير مُثبَت (يتطلب أمرًا صريحًا لاختبار محادثة حية —
+ * التكلفة على OpenRouter)؛ الهجرات 164/165/166/167 مطبَّقة حيًا.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -705,47 +705,56 @@ test('(7) hermesCardStatus: الحالات الأربع — غير مسجّل/ب
     const ok = fns.hermesCardStatus({ available: true, agent: { has_key: true }, health: { ok: true } });
     assert.equal(ok.statusLabel, 'متاح');
     assert.equal(ok.statusTone, 'status-tone-success');
-    assert.match(ok.note, /بعد تطبيق الهجرة 166/);
+    assert.match(ok.note, /التنفيذ من الـ Hub عبر hub-agent-runtime/);
+    assert.doesNotMatch(ok.note, /166/);
     const down = fns.hermesCardStatus({ available: true, agent: { has_key: true }, health: { ok: false } });
     assert.equal(down.statusLabel, 'تعذّر الوصول');
     assert.equal(down.statusTone, 'status-tone-warning');
 });
 
-test('(7) displayAgent: تراكب بلا تعديل للبذرة — Hermes فقط عند وجود حالة حية', () => {
+test('(7) displayAgent: تراكب بلا تعديل للصف المُعيَّن — Hermes فقط عند وجود حالة حية', () => {
     const src = read('assets/js/owner/pages/agent-hub.js');
     // لا إسناد statusLabel في الملف كله — قاعدة اختبار announce (5) تبقى سليمة.
     assert.doesNotMatch(src, /statusLabel\s*=/);
-    const fns = extractFunction(src, 'hermesCardStatus') + '\n' + extractFunction(src, 'displayAgent');
-    const mk = (status) => new Function('hermesStatus', `${fns}\nreturn displayAgent;`)(status);
-    const hermesSeed = { id: 'hermes-agent', name: 'Hermes Agent', status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral', note: 'بذرة', lastActivity: '—', activity: 'غير متصل' };
-    const otherSeed = { id: 'chatgpt', name: 'ChatGPT', status: 'demo', statusLabel: 'متصل (تجريبي)' };
+    const fns = extractFunction(src, 'hermesCardStatus') + '\n' + extractFunction(src, 'mimoCardStatus') + '\n' + extractFunction(src, 'integrationIsLive') + '\n' + extractFunction(src, 'hasHubServerPointer') + '\n' + extractFunction(src, 'displayAgent');
+    // displayAgent يقرأ الحالة من متغيرات الوحدة: hermesStatus / mimoStatus /
+    // serverIntegrations / drafts — تُمرَّر هنا كوسائط.
+    const mk = (hermesStatus, mimoStatus = null, serverIntegrations = [], drafts = {}) => new Function('hermesStatus', 'mimoStatus', 'serverIntegrations', 'drafts', `${fns}\nreturn displayAgent;`)(hermesStatus, mimoStatus, serverIntegrations, drafts);
+    const hermesRow = { id: 'hermes-agent', slug: 'hermes-agent', name: 'Hermes Agent', status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral', note: 'صف معيَّن', lastActivity: '—', activity: 'غير متصل' };
+    const otherRow = { id: 'muse', slug: 'muse', name: 'Muse', status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral', note: 'صف معيَّن', lastActivity: '—', activity: 'غير متصل' };
     // بلا حالة حية: نفس الكائن نفسه (بلا نسخ وبلا تعديل).
-    assert.equal(mk(null)(hermesSeed), hermesSeed);
-    // وكيل غير Hermes: نفس الكائن حتى مع حالة حية.
+    assert.equal(mk(null)(hermesRow), hermesRow);
+    // وكيل غير Hermes بلا تكامل حي: نفس الكائن حتى مع حالة Hermes حية.
     const live = { available: true, agent: { has_key: true }, health: { ok: true } };
-    assert.equal(mk(live)(otherSeed), otherSeed);
-    // Hermes مع حالة حية: نسخة جديدة بالحالة الحية، والبذرة بلا أي تعديل.
-    const shown = mk(live)(hermesSeed);
-    assert.notEqual(shown, hermesSeed);
+    assert.equal(mk(live)(otherRow), otherRow);
+    // Hermes مع حالة حية: نسخة جديدة بالحالة الحية، والصف بلا أي تعديل.
+    const shown = mk(live)(hermesRow);
+    assert.notEqual(shown, hermesRow);
     assert.equal(shown.statusLabel, 'متاح');
     assert.equal(shown.status, 'local');
     assert.equal(shown.statusTone, 'status-tone-success');
-    assert.match(shown.note, /بعد تطبيق الهجرة 166/);
+    assert.match(shown.note, /التنفيذ من الـ Hub عبر hub-agent-runtime/);
+    assert.doesNotMatch(shown.note, /166/);
     assert.equal(shown.lastActivity, 'يعمل الآن');
-    assert.deepEqual(hermesSeed, { id: 'hermes-agent', name: 'Hermes Agent', status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral', note: 'بذرة', lastActivity: '—', activity: 'غير متصل' });
+    assert.deepEqual(hermesRow, { id: 'hermes-agent', slug: 'hermes-agent', name: 'Hermes Agent', status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral', note: 'صف معيَّن', lastActivity: '—', activity: 'غير متصل' });
     // تبدّل المستخدم يصفّر التراكب (في applyOwnerIsolation).
     assert.ok(src.includes('hermesStatus = null; // تراكب حالة Hermes الحية يُصفَّر مع تبدّل المستخدم'));
 });
 
-test('(7) الواجهة: بطاقة Hermes خامسة + checkbox مهمة الخادم + agentTypeRow + إنشاء مهمة بـ hermes-agent', () => {
+test('(7) الواجهة: بطاقة Hermes من صف ai_agents + agentTypeRow + إنشاء مهمة بـ hermes-agent', () => {
     const src = read('assets/js/owner/pages/agent-hub.js');
-    assert.ok(src.includes("id: 'hermes-agent'"), 'بطاقة Hermes في AGENTS');
+    // بطاقة Hermes تأتي من mapRealAgent على صف ai_agents — لا مصفوفة AGENTS ثابتة.
+    assert.ok(src.includes("'hermes-agent':"), 'معرّف Hermes في افتراضيات الوكلاء الحقيقيين');
     assert.ok(src.includes('hub-agent-icon--hermes'), 'أيقونة Hermes');
-    assert.ok(src.includes('"hermes-agent"'), 'hermes-agent في نموذج مهمة الخادم');
     assert.ok(src.includes('loadHermesStatus'), 'تحميل حالة Hermes عند التهيئة');
     assert.ok(src.includes('hermes_status'), 'إجراء hermes_status يُنادى');
+    // خيارات مهمة الخادم ديناميكية من الوكلاء الحقيقيين + المزوّدين الحيّين —
+    // لا قائمة خوادم مثبّتة.
+    assert.ok(src.includes('serverTaskAgentOptions()'), 'خيارات الوكلاء في نموذج مهمة الخادم ديناميكية');
+    assert.doesNotMatch(src, /\["chatgpt", "muse", "claude", "hermes-agent"\]/);
     const fns = evalFns(src, ['agentTypeRow', 'buildCreateServerTaskBody']);
-    assert.deepEqual(fns.agentTypeRow({ id: 'hermes-agent' }), { type: 'internal', typeLabel: 'وكيل داخلي', endpoint: 'Hermes — عبر hub-agent-runtime', health: 'يُفحَص عبر hermes_status' });
+    assert.deepEqual(fns.agentTypeRow({ id: 'hermes-agent' }), { type: 'api', typeLabel: 'API', endpoint: '— يتطلب إعداد تكامل', health: 'غير متصل' });
+    assert.deepEqual(fns.agentTypeRow({ id: 'orchestrator' }), { type: 'internal', typeLabel: 'داخلي', endpoint: 'محلي — داخل مدعوم', health: 'سليم (محلي)' });
     const b = fns.buildCreateServerTaskBody({ title: 'ت', strategy: 'direct', agentKeys: ['hermes-agent'], priority: 'medium' });
     assert.equal(b.agents[0].agent_key, 'hermes-agent');
     assert.equal(b.agents[0].role, 'assignee');
@@ -766,7 +775,7 @@ test('(8) index.ts: يحقن executeHermes في المسارين + يستورد 
     assert.ok(src.includes('logIntegrationFailure'), 'فشل Hermes يُسجَّل');
 });
 
-test('(8) handlers.js: التماس + hermes_status في الموجّه والإجراءات (الإجمالي 38)', () => {
+test('(8) handlers.js: التماس + hermes_status في الموجّه والإجراءات (الإجمالي 39)', () => {
     const src = read('supabase/functions/hub-agent-runtime/handlers.js');
     assert.ok(src.includes('hermes_status'), 'الإجراء hermes_status موجود');
     assert.ok(src.includes('mimo_status'), 'الإجراء mimo_status موجود');
@@ -776,7 +785,9 @@ test('(8) handlers.js: التماس + hermes_status في الموجّه والإ
     assert.ok(src.includes('handleMimoStatus'), 'معالج mimo_status موجود');
     assert.ok(HUB_RUNTIME_ACTIONS.includes('hermes_status'), 'hermes_status معلن في HUB_RUNTIME_ACTIONS');
     assert.ok(HUB_RUNTIME_ACTIONS.includes('mimo_status'), 'mimo_status معلن في HUB_RUNTIME_ACTIONS');
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 38);
+    assert.ok(HUB_RUNTIME_ACTIONS.includes('list_integrations'), 'list_integrations معلن في HUB_RUNTIME_ACTIONS');
+    assert.ok(src.includes('handleListIntegrations'), 'معالج list_integrations موجود');
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
     assert.doesNotMatch(src, /وكيل Hermes يُنفَّذ عبر agent-manager\/chat/, 'رسالة الرفض القديمة أُزيلت');
 });
 

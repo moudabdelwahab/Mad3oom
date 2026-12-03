@@ -1,38 +1,41 @@
 /**
- * agent-hub.js — مركز الوكلاء (Agent Hub) في لوحة المالك.
+ * agent-hub.js — مركز الوكلاء (Agent Hub) في لوحة المالك — النسخة النهائية
+ * ببيانات حقيقية فقط. لا بانر عرض، ولا بذور تجريبية، ولا أرقام مختلقة:
+ * كل قسم يقرأ مصدره الحي، وكل قسم بلا بيانات حقيقية يعرض حالة فراغ أو
+ * خطأ صادقة — ولا يعود إلى صفوف تجريبية أبدًا.
  *
- * جداول §15 موجودة على الخادم منذ الهجرة 164 (2026-12-03)، وهذه الصفحة
- * تعرض بيانات تجريبية موسومة في معظم أقسامها: المهام والذاكرة والموافقات
- * المحلية تُحفظ في localStorage فقط. الاستثناءات على الخادم (Phase 2):
- * تكاملات المزوّدين (hub_save + اختبار ai-gateway/test)، ومهام الخادم
- * (ai_tasks عبر hub-agent-runtime: إنشاء/تنفيذ/إلغاء/إعادة محاولة +
- * سجل تنفيذات)، ورسائل A2A (ai_messages)، وطلبات موافقة الخادم
- * (ai_approval_requests). التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا؛
- * قبلها يرد الخادم 400 صريحًا. ووكيل Hermes الداخلي (hermes-agent)
- * يُنفَّذ عبر محوّل Hermes داخل hub-agent-runtime (فك تشفير المفتاح على
- * الخادم + POST /v1/chat/completions) — بعد تطبيق 166 أيضًا؛ وحالته
- * تُقرأ عبر إجراء hermes_status (فحص /health العام + has_key منطقي فقط).
- * مؤلّف مساحة التعاون (محادثة حية): رسالة إلى وكيل متاح فعلًا تُنشئ مهمة
- * خادم حقيقية (create_task + execute عبر hub-agent-runtime) ويُعرض ردها في
- * الخط الزمني؛ وغير المتاح يرد المنسّق برسالة نظام محلية صادقة.
- * ميمو (المساعد الداخلي) هدف مؤلّف أيضًا — بلا execute: رسالته تُدرج في
- * جلسة جسر (model_id 'muse-hub') وتُستطلع حتى 240 ثانية، ورده قد يفوّض
- * إلى Hermes (سياج ```delegate-hermes واحد، جولتان كحد أقصى لكل رسالة).
- * الاستثناءات على الخادم (Phase 3):
- * ذاكرة الخادم (CRUD + منح + فحص وصول عبر hub-agent-runtime)، وقرارات
- * الموافقة بسبب قرار وإلغاء وانتهاء، والاستخدام الحقيقي من
- * ai_usage_events، وحدود الميزانية، وسجل الأدوات. إنشاء الذاكرة والمنح
- * والميزانيات يتطلب تطبيق الهجرة 167 حيًا؛ قبلها يرد الخادم 400 صريحًا.
- * المراقبة (Phase 3 — Stage 7): سجل النشاط الحي من ai_agent_activity عبر
- * list_activity + أحداث أمان من نفس السجل + قائمة إعادة محاولة من مهام
- * الخادم + صحة مزوّدين من get_usage + سجل تنفيذ لكل مهمة عبر
- * list_executions؛ تأكيد قبل إلغاء مهمة أو حذف حد ميزانية.
+ * مصادر الأقسام (كلها حية منذ الهجرات 164/165/166/167):
+ * - الوكلاء: صفوف ai_agents الحقيقية عبر agent-manager (إجراء list) +
+ *   المنسّق المحلي (يعمل داخل مدعوم، موسوم «محلي» بصراحة)؛ والحالة من
+ *   التوفر الحقيقي فقط: hermes_status لـ hermes-agent، وmimo_status
+ *   لميمو (muse-assistant)، وقائمة التكاملات المكوَّنة لمزوّد Meta.
+ * - التكاملات: صفوف external_integrations الحقيقية عبر hub-agent-runtime
+ *   (إجراء list_integrations — قراءة فقط، بلا أسرار إطلاقًا)؛ والمسودات
+ *   المحلية في localStorage هي مسودات المستخدم نفسه فقط (بلا أسرار).
+ * - المهام: ai_tasks عبر hub-agent-runtime (list_tasks) — إنشاء وتنفيذ
+ *   وإلغاء وإعادة محاولة + سجل تنفيذات؛ بلا مهام محلية إطلاقًا.
+ * - الذاكرة: ai_shared_memory عبر hub-agent-runtime (memory_list) — CRUD
+ *   + منح + فحص وصول؛ بلا ذاكرة محلية إطلاقًا.
+ * - الموافقات: ai_approval_requests عبر hub-agent-runtime (list_approvals
+ *   + decide_approval)؛ وسجل تدقيق القرارات من ai_agent_activity
+ *   (list_activity — أحداث approval.*) — بلا سجل محلي إطلاقًا.
+ * - النشاط والأمان والتنفيذ: ai_agent_activity عبر list_activity +
+ *   ai_task_executions عبر list_executions.
+ * - الاستخدام والصحة والميزانية والأدوات: ai_usage_events عبر get_usage +
+ *   حدود الميزانية + سجل الأدوات — كلها من الخادم.
+ * - المحادثة (المؤلّف): رسالة إلى وكيل متاح فعلًا تُنشئ مهمة خادم حقيقية
+ *   (create_task + execute عبر hub-agent-runtime) ويُعرض ردها في الخط
+ *   الزمني؛ وغير المتاح يرد المنسّق برسالة نظام محلية صادقة. الخط الزمني
+ *   نفسه يبدأ فارغًا، ويُضاف إليه تاريخ ميمو الحقيقي من جلسة الجسر.
+ * - ميمو (المساعد الداخلي) هدف مؤلّف أيضًا — بلا execute: رسالته تُدرج في
+ *   جلسة جسر (model_id 'muse-hub') وتُستطلع حتى 240 ثانية، ورده قد يفوّض
+ *   إلى Hermes (سياج ```delegate-hermes واحد، جولتان كحد أقصى لكل رسالة).
+ * - جلسة التعاون الجديدة تُنشأ على الخادم فعلًا (create_session) بالأوضاع
+ *   الخمسة والمشاركين المختارين — بلا جلسة وهمية.
  * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
  *
  * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
  * stateBlock + esc + supabase من assets/js/owner/owner-page.js، ونفس قشرة المالك.
- * بيانات الوكلاء الحقيقية مستقبلاً من agent-manager + ai_agents (لا استعلام
- * مباشر من الصفحة)، والاستخدام الحقيقي من ai_usage_events.
  */
 import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock, supabase } from '/assets/js/owner/owner-page.js';
 
@@ -45,7 +48,7 @@ const say = (text, tone = 'info') => { const el = $('pageStatus'); if (el) annou
  * دورة حياة المسودات المؤقتة (تخزين محلي فقط — ليست حداً أمنياً):
  * - المسودة تعيش في localStorage لهذا المتصفح والأصل (mad3oom.com) فقط،
  *   وتُربط بعلامة مالك (OWNER_KEY = معرّف مستخدم Supabase من bootOwnerPage)؛
- *   عند تبدّل المستخدم تُمسح مفاتيح المركز السبعة ويُعاد البدء من البذور.
+ *   عند تبدّل المستخدم تُمسح مفاتيح المركز الثلاثة ويُعاد التحميل من الخادم.
  * - لا تحوي المسودة أي سر أبداً: #wzKey يُقرأ مرة واحدة في خطوة «بيانات
  *   الاعتماد» إلى نسخة العمل في الذاكرة فقط (draft._key)، ويُرسَل مرة واحدة
  *   عند الحفظ النهائي إلى الخادم عبر hub_save ثم يُمسح؛ والحقول المحفوظة
@@ -58,16 +61,31 @@ const say = (text, tone = 'info') => { const el = $('pageStatus'); if (el) annou
  *   ولهذا تُمسح عند تبدّل المستخدم ولا تُعتمد كسجل رسمي.
  * - إغلاق الـ wizard دون حفظ نهائي يتجاهل نسخة العمل؛ الحفظ النهائي وحده
  *   يكتب في drafts + localStorage.
+ * - مفاتيح نظام العرض القديم (tasks/memory/approvals/audit) لم تعد تُقرأ
+ *   إطلاقًا — dropLegacyDemoKeys يزيلها مرة واحدة عند التهيئة حتى لا تبقى
+ *   بذور تجريبية عالقة في متصفحات زارت النسخة الأولى.
  */
 const LS = {
-    tasks: 'mad3oom-agent-hub-tasks-v1',
-    memory: 'mad3oom-agent-hub-memory-v1',
-    approvals: 'mad3oom-agent-hub-approvals-v1',
-    audit: 'mad3oom-agent-hub-audit-v1',
     settings: 'mad3oom-agent-hub-settings-v1',
     drafts: 'mad3oom-agent-hub-drafts-v1',
     mode: 'mad3oom-agent-hub-mode-v1',
 };
+// مفاتيح نظام العرض القديم — تُزال عند التهيئة، ولا تُقرأ بعدها أبدًا.
+const LEGACY_DEMO_KEYS = [
+    'mad3oom-agent-hub-tasks-v1',
+    'mad3oom-agent-hub-memory-v1',
+    'mad3oom-agent-hub-approvals-v1',
+    'mad3oom-agent-hub-audit-v1',
+];
+function dropLegacyDemoKeys(storage) {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store) return 0;
+    let removed = 0;
+    for (const k of LEGACY_DEMO_KEYS) {
+        try { if (store.getItem(k) !== null) { store.removeItem(k); removed++; } } catch (e) { /* تجاهل */ }
+    }
+    return removed;
+}
 // علامة المالك — ليست ضمن LS عمداً: إعادة التعيين تمسح مفاتيح البيانات
 // السبعة فقط، وتبقى العلامة للمستخدم الحالي.
 const OWNER_KEY = 'mad3oom-agent-hub-owner-v1';
@@ -93,110 +111,125 @@ function saveLS(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* مساحة ممتلئة أو وضع خاص — يبقى التغيير في الجلسة فقط */ }
 }
 
-/* ───────────────────────── بيانات العرض (موسومة تجريبي) ───────────────────────── */
-const AGENTS = [
-    {
-        id: 'chatgpt', name: 'ChatGPT', provider: 'OpenAI', iconClass: '',
-        role: 'الاستدلال والتحليل الاستراتيجي',
-        model: 'GPT — عبر ai-gateway (غير مُكوَّن بعد)',
-        status: 'demo', statusLabel: 'متصل (تجريبي)', statusTone: 'status-tone-warning',
-        caps: ['التحليل', 'التخطيط', 'مراجعة الكود', 'البحث'],
-        lastActivity: '— لا نشاط حي بعد', activity: 'في وضع العرض',
-        note: 'مثال توضيحي فقط — ليس اتصالاً حياً بـ OpenAI.',
-    },
-    {
-        id: 'muse', name: 'Meta Muse', provider: 'Meta', iconClass: 'hub-agent-icon--muse',
-        role: 'البرمجة والتنفيذ',
-        model: 'يتطلب تكامل Meta — غير متاح بعد',
-        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
-        caps: ['البرمجة', 'التحليل', 'التنفيذ'],
-        lastActivity: '—', activity: 'غير متصل',
-        note: 'القدرات رهن التكاملات المتاحة. لا توجد نقطة نهاية مخترعة هنا.',
-    },
-    {
-        id: 'claude', name: 'Claude', provider: 'Anthropic', iconClass: 'hub-agent-icon--claude',
-        role: 'التوثيق وتحليل الكود',
-        model: 'يتطلب تكامل Anthropic — غير متاح بعد',
-        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
-        caps: ['الكتابة', 'الاستدلال', 'مراجعة الكود'],
-        lastActivity: '—', activity: 'غير متصل',
-        note: 'القدرات رهن التكاملات المتاحة. لا توجد نقطة نهاية مخترعة هنا.',
-    },
-    {
-        id: 'hermes-agent', name: 'Hermes Agent', provider: 'Hermes', iconClass: 'hub-agent-icon--hermes',
+/* ───────────────────────── الوكلاء الحقيقيون (بلا بذور) ─────────────────────────
+ * المصدر الوحيد: صفوف ai_agents الحية عبر agent-manager (إجراء list) —
+ * تُحمَّل في loadAgents وتُعيَّن في mapRealAgent. لا وكيل ساكن هنا إطلاقًا:
+ * حتى المنسّق (ORCHESTRATOR_AGENT) ليس صفًا في ai_agents بل مكوّن محلي
+ * يعمل داخل مدعوم، وموسوم «محلي» بصراحة في كل عرض.
+ * مفتاح العرض (id): هو slug الصف، إلا muse-assistant فيُعرض بمفتاح 'mimo'
+ * (هوية المساعد الداخلي المثبتة في المؤلّف والحلقة) مع الاحتفاظ بـ slug
+ * الأصلي في الحقل slug لكل نداء خادم يحتاج مفتاح الوكيل الحقيقي.
+ */
+const ORCHESTRATOR_AGENT = {
+    id: 'orchestrator', slug: 'orchestrator', name: 'المنسّق', provider: 'داخلي',
+    iconClass: 'hub-agent-icon--orchestrator',
+    role: 'تنسيق الوكلاء والإشراف',
+    model: 'منسّق محلي — يعمل داخل مدعوم',
+    status: 'local', statusLabel: 'متاح (محلي)', statusTone: 'status-tone-success',
+    caps: ['توجيه المهام', 'إدارة السياق', 'التقييم', 'الأذونات'],
+    lastActivity: 'يعمل الآن', activity: 'يراقب الجلسة',
+    note: 'المنسّق المحلي — ينسّق فقط ولا ينفّذ عبر مزوّد؛ التنفيذ الحساس بموافقة بشرية.',
+    endpoint: 'محلي — داخل مدعوم', connectionType: 'internal', enabled: true, rowStatus: null,
+};
+/** أهداف المزوّدين بلا صف ai_agents — تظهر في المؤلّف فقط عند توفر تكامل حي. */
+const PROVIDER_TARGETS = [
+    { id: 'chatgpt', name: 'ChatGPT', integration: 'openai' },
+    { id: 'claude', name: 'Claude', integration: 'anthropic' },
+];
+/** الوصف الافتراضي لكل slug معروف — يُستخدم عند غياب description في الصف. */
+const REAL_AGENT_DEFAULTS = {
+    'hermes-agent': {
         role: 'التنفيذ عبر وكيل Hermes الداخلي في مدعوم',
-        model: 'hermes-agent — عبر hub-agent-runtime (بعد تطبيق 166)',
-        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
+        model: 'hermes-agent — عبر hub-agent-runtime',
         caps: ['المحادثة', 'التنفيذ', 'التنسيق'],
-        lastActivity: '—', activity: 'غير متصل',
-        note: 'وكيل Hermes الداخلي — التنفيذ من الـ Hub بعد تطبيق الهجرة 166؛ المفتاح محفوظ مشفرًا على الخادم ولا يظهر هنا أبدًا.',
+        note: 'وكيل Hermes الداخلي — التنفيذ من الـ Hub عبر hub-agent-runtime؛ المفتاح محفوظ مشفرًا على الخادم ولا يظهر هنا أبدًا.',
+        iconClass: 'hub-agent-icon--hermes', provider: 'Hermes',
     },
-    {
-        id: 'mimo', name: 'ميمو — المساعد الداخلي', provider: 'داخلي (الجسر)', iconClass: '',
+    'muse-assistant': {
         role: 'المساعد الداخلي الشخصي — يجيب عبر جسر جلسات المالك',
         model: 'muse-hub — عبر جسر جلسات المالك (بلا مزوّد مباشر)',
-        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
         caps: ['المحادثة', 'التخطيط', 'التفويض إلى Hermes'],
-        lastActivity: '—', activity: 'غير متصل',
         note: 'ميمو هو المساعد الداخلي الشخصي (صفحة محادثة المالك)، لا موديلات Meta «Muse» — يرد عبر الجسر خلال دقيقة أو دقيقتين عادةً.',
+        iconClass: '', provider: 'داخلي (الجسر)',
     },
-    {
-        id: 'orchestrator', name: 'Mad3oom Orchestrator', provider: 'داخلي', iconClass: 'hub-agent-icon--orchestrator',
-        role: 'تنسيق الوكلاء والإشراف',
-        model: 'منسّق محلي — يعمل داخل مدعوم',
-        status: 'local', statusLabel: 'متاح (محلي)', statusTone: 'status-tone-success',
-        caps: ['توجيه المهام', 'إدارة السياق', 'التقييم', 'الأذونات'],
-        lastActivity: 'يعمل الآن', activity: 'يراقب الجلسة التجريبية',
-        note: 'المنسّق الوحيد العامل فعلياً في هذه النسخة — محلياً فقط.',
+    'muse': {
+        role: 'البرمجة والتنفيذ',
+        model: 'يتطلب تكامل Meta — عبر ai-gateway',
+        caps: ['البرمجة', 'التحليل', 'التنفيذ'],
+        note: 'وكيل Meta Muse — التنفيذ عبر تكامل Meta في ai-gateway بعد تكوينه؛ بلا تكامل يبقى غير متصل.',
+        iconClass: 'hub-agent-icon--muse', provider: 'Meta',
     },
-];
-const AGENT_NAME = Object.fromEntries(AGENTS.map((a) => [a.id, a.name]));
-
-const TASK_STATUSES = {
-    pending: 'معلّقة', assigned: 'مُسندة', running: 'قيد التنفيذ', waiting: 'بانتظار وكيل',
-    review: 'قيد المراجعة', approval: 'بانتظار الموافقة', completed: 'مكتملة', failed: 'فاشلة',
 };
-const TASK_STATUS_ORDER = ['pending', 'assigned', 'running', 'review', 'approval', 'completed'];
-const PRIORITY_LABEL = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
-const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
-
-const SEED_TASKS = [
-    { id: 'TASK-101', title: 'مراجعة مسودة تصميم مركز الوكلاء', desc: 'مراجعة هيكل الصفحة وبطاقات الوكلاء واقتراح تحسينات.', agent: 'chatgpt', collaborators: ['claude'], priority: 'high', created: '2026-12-03', deadline: '2026-12-05', status: 'review', output: 'مسودة مراجعة تجريبية: البنية سليمة، وملاحظة واحدة على مكان بطاقات الحالة.', review: 'بانتظار مراجعة بشرية', demo: true },
-    { id: 'TASK-102', title: 'كتابة وثيقة سياسات الموافقة', desc: 'صياغة قائمة العمليات الحساسة التي تتطلب موافقة بشرية.', agent: 'claude', collaborators: [], priority: 'medium', created: '2026-12-02', deadline: '', status: 'assigned', output: '', review: '—', demo: true },
-    { id: 'TASK-103', title: 'تنفيذ مخطط تدفق التواصل', desc: 'بناء مخطط Human ← Orchestrator ← Router ← Agents.', agent: 'muse', collaborators: ['orchestrator'], priority: 'medium', created: '2026-12-02', deadline: '2026-12-04', status: 'waiting', output: '', review: '—', demo: true },
-    { id: 'TASK-104', title: 'تلخيص قرارات جلسة المثال', desc: 'تلخيص ما اتفق عليه الوكلاء التجريبيون في جلسة المثال.', agent: 'orchestrator', collaborators: ['chatgpt'], priority: 'low', created: '2026-12-01', deadline: '', status: 'completed', output: 'ملخص تجريبي: اتفاق مبدئي على البنية + نقطة خلاف واحدة.', review: 'مقبول', demo: true },
-];
-const SEED_MESSAGES = [
-    { id: 'm1', from: 'human', type: 'normal', taskId: '', at: '09:12', text: 'نراجع اليوم مسودة تصميم مركز الوكلاء. ChatGPT يبدأ بالتحليل، وClaude يراجع بعده.' },
-    { id: 'm2', from: 'orchestrator', type: 'assignment', taskId: 'TASK-101', at: '09:12', text: 'تم إسناد TASK-101 إلى ChatGPT (تجريبي). المراجعة اللاحقة إلى Claude بعد اكتمال التحليل.' },
-    { id: 'm3', from: 'chatgpt', type: 'normal', taskId: 'TASK-101', at: '09:14', text: 'البنية سليمة: بطاقات الوكلاء واضحة، والتنقّل الداخلي يغطي الأقسام المطلوبة. ملاحظة واحدة: بطاقات الحالة تستحق موضعاً أعلى في الصفحة.' },
-    { id: 'm4', from: 'claude', type: 'review', taskId: 'TASK-101', at: '09:16', text: 'أوافق على التحليل، مع تحفظ: مثال «متصل (تجريبي)» قد يُقرأ كاتصال حي. أقترح شارة أوضح بجانب كل بطاقة.' },
-    { id: 'm5', from: 'chatgpt', type: 'conflict', taskId: 'TASK-101', at: '09:17', text: 'أختلف مع نقل البطاقات للأعلى — الأولوية لمساحة التعاون، لا للحالة. نترك القرار للإنسان.' },
-    { id: 'm6', from: 'orchestrator', type: 'approval', taskId: 'TASK-101', at: '09:18', text: 'نقطة خلاف مسجلة (TASK-101). أُنشئ طلب موافقة APR-201 — القرار النهائي بشري.' },
-];
-const SEED_MEMORY = [
-    { id: 'mem-1', title: 'هوية مدعوم البصرية', cat: 'project', text: 'الأزرق الأساسي #0077CC من توكنز النظام، والواجهة عربية RTL افتراضياً.', agents: ['chatgpt', 'claude', 'orchestrator'], source: 'نظام التصميم', updated: '2026-12-02', demo: true },
-    { id: 'mem-2', title: 'قرار: لا اتصال وهمي', cat: 'decisions', text: 'لا يُعرض أي وكيل تجريبي على أنه متصل فعلياً، ولا يُرسَل رد وهمي باسم وكيل.', agents: ['orchestrator'], source: 'قرار المالك', updated: '2026-12-03', demo: true },
-    { id: 'mem-3', title: 'عقد Hermes عبر agent-manager', cat: 'docs', text: 'POST /v1/chat/completions بصيغة OpenAI، والنموذج الافتراضي hermes-agent. لا يوجد /logs ولا /control.', agents: ['orchestrator', 'muse'], source: 'فحص الكود', updated: '2026-12-03', demo: true },
-    { id: 'mem-4', title: 'تفضيل: الموافقة قبل التنفيذ', cat: 'prefs', text: 'المنسّق يقترح فقط؛ التنفيذ الحساس بموافقة بشرية صريحة.', agents: ['orchestrator'], source: 'إعدادات المركز', updated: '2026-12-03', demo: true },
-    { id: 'mem-5', title: 'سجل TASK-104', cat: 'history', text: 'تلخيص قرارات جلسة المثال — مكتمل ومقبول.', agents: ['chatgpt', 'orchestrator'], source: 'سجل المهام', updated: '2026-12-01', demo: true },
-];
+/**
+ * يعيّن صف ai_agents حقيقيًا إلى وكيل عرض — دالة خالصة قابلة للاختبار.
+ * الحالة الافتراضية «غير متصل» دائمًا (أو «معطّل» عند enabled=false)؛
+ * وتراكب التوفر الحي (hermes_status / mimo_status / تكامل المزوّد) يأتي
+ * لاحقًا في displayAgent — لا تُعرض «متصل» هنا إطلاقًا.
+ */
+function mapRealAgent(row) {
+    const r = row && typeof row === 'object' ? row : {};
+    const slug = typeof r.slug === 'string' && r.slug ? r.slug : (typeof r.id === 'string' ? r.id : '');
+    const id = slug === 'muse-assistant' ? 'mimo' : slug;
+    const defs = REAL_AGENT_DEFAULTS[slug] || {};
+    const enabled = r.enabled !== false;
+    const name = id === 'mimo' ? 'ميمو — المساعد الداخلي' : (typeof r.name === 'string' && r.name ? r.name : (slug || 'وكيل بلا اسم'));
+    return {
+        id, slug, name,
+        provider: defs.provider || (typeof r.type === 'string' && r.type ? r.type : '—'),
+        iconClass: defs.iconClass || '',
+        role: (typeof r.description === 'string' && r.description ? r.description : '') || defs.role || 'وكيل مسجّل في مدعوم',
+        model: defs.model || `${slug || 'وكيل'} — عبر agent-manager`,
+        status: 'not-connected',
+        statusLabel: enabled ? 'غير متصل' : 'معطّل',
+        statusTone: enabled ? 'status-neutral' : 'status-tone-warning',
+        caps: defs.caps || [],
+        lastActivity: '—',
+        activity: enabled ? 'غير متصل' : 'معطّل',
+        note: defs.note || '',
+        endpoint: typeof r.endpoint === 'string' ? r.endpoint : '',
+        connectionType: typeof r.connection_type === 'string' ? r.connection_type : 'http',
+        enabled, rowStatus: typeof r.status === 'string' ? r.status : null,
+    };
+}
+/** هل المزوّد حي في قائمة التكاملات الحقيقية (is_active)؟ — دالة خالصة. */
+function integrationIsLive(integrations, providerId) {
+    if (!Array.isArray(integrations) || !providerId) return false;
+    return integrations.some((i) => i && i.provider === providerId && i.is_active === true);
+}
+// أسماء العرض لكل مفتاح وكيل/هدف — تُعاد بناؤها من الصفوف الحقيقية عند تحميلها.
+let AGENT_NAME = {
+    orchestrator: 'المنسّق',
+    chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude',
+    'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي',
+    'muse-assistant': 'ميمو — المساعد الداخلي',
+};
+function rebuildAgentNames() {
+    const next = {
+        orchestrator: 'المنسّق',
+        chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude',
+        'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي',
+        'muse-assistant': 'ميمو — المساعد الداخلي',
+    };
+    for (const a of realAgents) if (a && a.id) next[a.id] = a.name;
+    AGENT_NAME = next;
+}
 const MEM_CAT_LABEL = { project: 'سياق المشروع', conversation: 'سياق المحادثة', docs: 'وثائق تقنية', prefs: 'تفضيلات الوكلاء', decisions: 'قرارات واتفاقات', history: 'سجل المهام', kb: 'قاعدة المعرفة' };
 /** تسميات Phase 3 لأنواع الذاكرة ومستويات الوصول (مطابقة governance-core.js). */
 const MEMORY_TYPE_LABEL = { agent: 'وكيل', task: 'مهمة', conversation: 'محادثة', workspace: 'مساحة عمل', knowledge: 'معرفة' };
 const MEMORY_LEVEL_LABEL = { private: 'خاص', agent_only: 'وكيل محدد', task_shared: 'مشترك في مهمة', workspace_shared: 'مشترك في مساحة عمل', owner_shared: 'مشترك مع المالك' };
-const SEED_APPROVALS = [
-    { id: 'APR-201', title: 'اعتماد موضع بطاقات الحالة', agent: 'orchestrator', action: 'تغيير واجهة: نقل بطاقات الحالة أعلى صفحة المركز', risk: 'low', riskLabel: 'منخفض', status: 'pending', demo: true },
-    { id: 'APR-202', title: 'إرسال رسالة واتساب تجريبية للعميل', agent: 'chatgpt', action: 'رسالة خارجية إلى عميل تجريبي من جلسة المثال', risk: 'high', riskLabel: 'مرتفع', status: 'pending', demo: true },
-    { id: 'APR-200', title: 'حفظ مسودة إعداد OpenAI', agent: 'human', action: 'حفظ إعداد تكامل (بلا أسرار) كمسودة محلية', risk: 'low', riskLabel: 'منخفض', status: 'approved', demo: true },
-];
+/** كتالوج المزوّدين — الأسماء والأوصاف فقط؛ الحالة تُقرأ حيةً من الخادم
+ *  (list_integrations) في renderIntegrations، لا تُخمَّن هنا. */
 const INTEGRATIONS = [
-    { id: 'openai', name: 'OpenAI', desc: 'ChatGPT عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
-    { id: 'muse', name: 'Meta Model API (Muse models)', desc: 'موديلات Muse عبر Meta Model API (متوافقة مع OpenAI).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'المفتاح يُرسَل مرة واحدة إلى الخادم ليُشفَّر هناك؛ منتج «Muse» كوكيل شخصي بلا واجهة برمجية عامة — الموديلات فقط هي المتاحة.' },
-    { id: 'anthropic', name: 'Anthropic', desc: 'Claude عبر ai-gateway (كاتالوج المزوّدين).', status: 'not-configured', statusLabel: 'غير مُكوَّن', tone: 'status-neutral', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
-    { id: 'mcp', name: 'Custom MCP Servers', desc: 'خوادم MCP مخصصة — تُدار من mcp_servers.', status: 'pending', statusLabel: 'قيد الإعداد', tone: 'status-tone-warning', note: 'خوادم MCP في مدعوم قائمة (mcp_tools_catalog) لكن بلا أدوات خاصة بالوكلاء بعد.' },
-    { id: 'future', name: 'مزوّدون مستقبليون', desc: 'مكان محجوز لمزوّدين جدد يُضافون لاحقاً.', status: 'unavailable', statusLabel: 'غير متاح', tone: 'status-neutral', note: 'يُضاف المزوّد الجديد إلى ai_provider_catalog أولاً.' },
+    { id: 'openai', name: 'OpenAI', desc: 'ChatGPT عبر ai-gateway (كاتالوج المزوّدين).', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
+    { id: 'muse', name: 'Meta Model API (Muse models)', desc: 'موديلات Muse عبر Meta Model API (متوافقة مع OpenAI).', note: 'المفتاح يُرسَل مرة واحدة إلى الخادم ليُشفَّر هناك؛ منتج «Muse» كوكيل شخصي بلا واجهة برمجية عامة — الموديلات فقط هي المتاحة.' },
+    { id: 'anthropic', name: 'Anthropic', desc: 'Claude عبر ai-gateway (كاتالوج المزوّدين).', note: 'يُكوَّن من صفحة التكاملات عبر external_integrations — لا مفتاح في الواجهة.' },
+    { id: 'mcp', name: 'Custom MCP Servers', desc: 'خوادم MCP مخصصة — تُدار من mcp_servers.', note: 'خوادم MCP في مدعوم قائمة (mcp_tools_catalog) لكن بلا أدوات خاصة بالوكلاء بعد.' },
+    { id: 'future', name: 'مزوّدون مستقبليون', desc: 'مكان محجوز لمزوّدين جدد يُضافون لاحقاً.', note: 'يُضاف المزوّد الجديد إلى ai_provider_catalog أولاً.' },
 ];
+/** حالات مهام الخادم (ai_tasks) — تُستخدم في أشرطة التحليلات والفلاتر. */
+const SERVER_TASK_STATUSES = ['pending', 'queued', 'running', 'waiting_for_agent', 'waiting_for_approval', 'completed', 'failed', 'cancelled', 'dead_letter'];
+const PRIORITY_LABEL = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 const MODE_LABEL = { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ', debate: 'نقاش ومراجعة', sequential: 'سير عمل متسلسل', autonomous: 'تنسيق ذاتي' };
 
 /* ── التحقق من شكل بيانات localStorage: JSON سليم بشكل خاطئ يعود للبديل، ولا يرمي أبداً ── */
@@ -207,29 +240,30 @@ function normalizeSettings(v) {
     if (isPlainObject(v)) for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof v[k] === 'boolean') out[k] = v[k];
     return out;
 }
-const isTaskArray = (v) => Array.isArray(v) && v.every((t) => isPlainObject(t) && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.status === 'string');
-const isMemoryArray = (v) => Array.isArray(v) && v.every((m) => isPlainObject(m) && typeof m.id === 'string' && typeof m.title === 'string' && typeof m.text === 'string');
-const isApprovalArray = (v) => Array.isArray(v) && v.every((a) => isPlainObject(a) && typeof a.id === 'string' && typeof a.title === 'string' && typeof a.status === 'string');
-const isAuditArray = (v) => Array.isArray(v) && v.every((e) => isPlainObject(e) && typeof e.at === 'string' && typeof e.action === 'string');
 const isDraftsObject = (v) => isPlainObject(v) && Object.values(v).every((d) => isPlainObject(d));
 const isValidMode = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(MODE_LABEL, v);
 
-/* ───────────────────────── الحالة (محلية) ───────────────────────── */
-let tasks = loadLS(LS.tasks, SEED_TASKS, isTaskArray);
-let memory = loadLS(LS.memory, SEED_MEMORY, isMemoryArray);
-let approvals = loadLS(LS.approvals, SEED_APPROVALS, isApprovalArray);
-let audit = loadLS(LS.audit, [], isAuditArray);
+/* ───────────────────────── الحالة ───────────────────────── */
+// محلي فقط: الإعدادات + مسودات المستخدم + النمط. كل شيء آخر مصدره الخادم.
 let settings = normalizeSettings(loadLS(LS.settings, null, isPlainObject));
 let drafts = loadLS(LS.drafts, {}, isDraftsObject);
 let mode = 'direct';
 try { const storedMode = localStorage.getItem(LS.mode); if (isValidMode(storedMode)) mode = storedMode; } catch (e) { /* تخزين غير متاح — الافتراضي */ }
-let messages = deepCopy(SEED_MESSAGES);
+// الخادم: وكلاء/تكاملات/مهام/ذاكرة/موافقات/نشاط — تُملأ من التحميلات أدناه.
+// null = لم يُفحَص بعد؛ false = فشل الفحص (يُعرض الخطأ بصراحة).
+let realAgents = [];
+let agentsAvailable = null;
+let agentsError = '';
+let serverIntegrations = [];
+let integrationsAvailable = null;
+let integrationsError = '';
+let lastUsageData = null;
+let messages = [];
 let replyTo = null;
 let memCat = '';
 let msgSeq = 100;
 
 const nowStamp = () => new Date().toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
-const todayISO = () => new Date().toISOString().slice(0, 10);
 
 /* ───────────────────────── التنقّل الداخلي ───────────────────────── */
 const SECTIONS = ['overview', 'directory', 'workspace', 'tasks', 'memory', 'activity', 'integrations', 'approvals', 'analytics', 'settings'];
@@ -250,8 +284,49 @@ function saveAgentDraft(draftMap, { key = null, name, provider, type }) {
     return k;
 }
 
+/**
+ * تحميل الوكلاء الحقيقيين من agent-manager (إجراء list) — صفوف ai_agents.
+ * الحقن للاختبار فقط: callManager افتراضيًا callAgentManager. فشل التحميل
+ * لا يسقط الصفحة: البطاقات تعرض الخطأ بصراحة، بلا أي صف بديل.
+ */
+async function loadAgents(callManager) {
+    const call = callManager || callAgentManager;
+    let res;
+    try {
+        res = await call('list', {});
+    } catch (e) {
+        res = { data: null, error: e?.message || 'خطأ غير معروف.' };
+    }
+    if (res.error || !res.data || !Array.isArray(res.data.agents)) {
+        agentsAvailable = false;
+        agentsError = res.error || 'تعذّر الوصول إلى agent-manager.';
+        realAgents = [];
+    } else {
+        agentsAvailable = true;
+        agentsError = '';
+        realAgents = res.data.agents.map(mapRealAgent);
+        rebuildAgentNames();
+    }
+    renderAgents();
+    renderDirectory();
+    renderParticipants();
+    renderComposerTargets();
+    renderFlowAgents();
+    renderKpis();
+}
+
 function renderAgents() {
-    $('agentCards').innerHTML = AGENTS.map(displayAgent).map((a) => `
+    const box = $('agentCards');
+    if (!box) return;
+    if (agentsAvailable === null) {
+        box.innerHTML = '<div class="skeleton skeleton-card"></div>';
+        return;
+    }
+    if (agentsAvailable === false) {
+        box.innerHTML = stateBlock({ text: `تعذّر تحميل الوكلاء — ${agentsError} تحقق من نشر agent-manager وصلاحية الإدارة.` });
+        return;
+    }
+    const cards = [ORCHESTRATOR_AGENT, ...realAgents].map(displayAgent).map((a) => `
         <article class="hub-agent-card" data-agent="${esc(a.id)}">
             <div class="hub-agent-head">
                 <span class="hub-agent-icon ${esc(a.iconClass)}" aria-hidden="true">${esc(a.name.slice(0, 1))}</span>
@@ -271,7 +346,10 @@ function renderAgents() {
                 <button type="button" class="btn btn-outline btn-sm" data-agent-details="${esc(a.id)}">التفاصيل</button>
                 <button type="button" class="btn btn-primary btn-sm" data-agent-open="${esc(a.id)}">فتح مساحة العمل</button>
             </div>
-        </article>`).join('') + agentDraftEntries(drafts).map(([key, d]) => `
+        </article>`).join('');
+    const empty = realAgents.length === 0
+        ? stateBlock({ text: 'لا وكلاء مسجلون بعد — سجّل أول وكيل من صفحة الوكلاء.' }) : '';
+    box.innerHTML = cards + empty + agentDraftEntries(drafts).map(([key, d]) => `
         <article class="hub-agent-card" data-agent-draft="${esc(key)}">
             <div class="hub-agent-head">
                 <span class="hub-agent-icon" aria-hidden="true">${esc((d.name || '?').slice(0, 1))}</span>
@@ -291,10 +369,11 @@ function renderAgents() {
     $('agentCards').querySelectorAll('[data-agent-details]').forEach((b) => b.addEventListener('click', () => openAgentDetails(b.dataset.agentDetails)));
     $('agentCards').querySelectorAll('[data-agent-config]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.agentConfig)));
     $('agentCards').querySelectorAll('[data-agent-open]').forEach((b) => b.addEventListener('click', () => {
-        const agent = AGENTS.find((a) => a.id === b.dataset.agentOpen);
+        const agent = [ORCHESTRATOR_AGENT, ...realAgents].find((a) => a.id === b.dataset.agentOpen);
+        if (!agent) return;
         $('composerAgent').value = agent.id;
         showSection('workspace');
-        say(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
+        say(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name}.`);
     }));
     $('agentCards').querySelectorAll('[data-agent-draft-edit]').forEach((b) => b.addEventListener('click', () => openNewAgent(b.dataset.agentDraftEdit)));
     $('agentCards').querySelectorAll('[data-agent-draft-del]').forEach((b) => b.addEventListener('click', () => {
@@ -306,7 +385,7 @@ function renderAgents() {
     }));
 }
 function openAgentDetails(id) {
-    const a = AGENTS.find((x) => x.id === id);
+    const a = [ORCHESTRATOR_AGENT, ...realAgents].map(displayAgent).find((x) => x.id === id);
     if (!a) return;
     openModal({
         title: `${a.name} — التفاصيل`,
@@ -317,19 +396,25 @@ function openAgentDetails(id) {
             <p><strong>الحالة:</strong> ${esc(a.statusLabel)}</p>
             <p><strong>القدرات:</strong> ${esc(a.caps.join('، '))}</p>
             <p><strong>آخر نشاط:</strong> ${esc(a.lastActivity)}</p>
+            ${a.endpoint ? `<p><strong>نقطة النهاية:</strong> <span dir="ltr">${esc(a.endpoint)}</span></p>` : ''}
             <p class="panel-subtitle">${esc(a.note)}</p>
-            <p class="panel-subtitle">البيانات الحقيقية للوكيل (ai_agents) تُقرأ عبر agent-manager عند توفر الجداول — هذه البطاقة عرض أولي.</p>
+            <p class="panel-subtitle">مصدر البطاقة: صف ai_agents عبر agent-manager — والحالة من التوفر الحي فقط (hermes_status / mimo_status / تكامل المزوّد).</p>
         </div>`,
     });
 }
 
 /* ───────────────────────── دليل الوكلاء ───────────────────────── */
+/** صف الدليل من حقول الوكيل المعيَّن نفسه — دالة خالصة (بلا نداءات). */
 function agentTypeRow(a) {
     if (a.id === 'orchestrator') return { type: 'internal', typeLabel: 'داخلي', endpoint: 'محلي — داخل مدعوم', health: 'سليم (محلي)' };
-    if (a.id === 'hermes-agent') return { type: 'internal', typeLabel: 'وكيل داخلي', endpoint: 'Hermes — عبر hub-agent-runtime', health: 'يُفحَص عبر hermes_status' };
-    if (a.id === 'mimo') return { type: 'internal', typeLabel: 'داخلي', endpoint: 'جسر جلسات المالك — بلا مزوّد مباشر', health: 'يُفحَص عبر mimo_status' };
-    if (a.id === 'chatgpt') return { type: 'api', typeLabel: 'API', endpoint: 'ai-gateway — غير مُكوَّن بعد', health: 'غير معروف — بلا اتصال' };
-    return { type: 'api', typeLabel: 'API', endpoint: '— يتطلب إعداد تكامل', health: 'غير متاح' };
+    const typeByConnection = { http: 'API', cli: 'CLI', mcp: 'MCP', internal: 'داخلي' };
+    const typeLabel = typeByConnection[a.connectionType] || 'API';
+    return {
+        type: typeLabel.toLowerCase(),
+        typeLabel,
+        endpoint: a.endpoint || (a.id === 'mimo' ? 'جسر جلسات المالك — بلا مزوّد مباشر' : '— يتطلب إعداد تكامل'),
+        health: a.statusLabel || 'غير متصل',
+    };
 }
 function renderDirectory() {
     const q = ($('directorySearch').value || '').trim();
@@ -341,9 +426,19 @@ function renderDirectory() {
         endpoint: 'مسودة محلية — بلا نقطة نهاية', caps: [],
         statusTone: 'status-tone-warning', statusLabel: 'مسودة محلية',
     }));
-    const rows = AGENTS.map((a) => ({ ...displayAgent(a), ...agentTypeRow(a) })).concat(draftRows)
+    const box = $('directoryTable');
+    if (!box) return;
+    if (agentsAvailable === null) {
+        box.innerHTML = '<div class="skeleton skeleton-card"></div>';
+        return;
+    }
+    if (agentsAvailable === false) {
+        box.innerHTML = stateBlock({ text: `تعذّر تحميل الوكلاء — ${agentsError} تحقق من نشر agent-manager وصلاحية الإدارة.` });
+        return;
+    }
+    const rows = [ORCHESTRATOR_AGENT, ...realAgents].map((a) => ({ ...displayAgent(a), ...agentTypeRow(displayAgent(a)) })).concat(draftRows)
         .filter((r) => (!q || `${r.name} ${r.provider}`.includes(q)) && (!type || r.type === type));
-    $('directoryTable').innerHTML = table(
+    box.innerHTML = table(
         ['الوكيل', 'المزوّد', 'نوع الاتصال', 'نقطة النهاية', 'القدرات', 'الصلاحيات', 'الوصول للسياق', 'حدود التنفيذ', 'الحالة الصحية'],
         rows,
         (r) => `<tr>
@@ -357,15 +452,15 @@ function renderDirectory() {
             <td>${r.id === 'orchestrator' ? 'محلي' : '—'}</td>
             <td><span class="pill ${esc(r.statusTone)}">${esc(r.statusLabel)}</span></td>
         </tr>`,
-        { empty: 'لا وكلاء مطابقون للبحث. جرّب كلمة أخرى أو ألغِ فلتر النوع.' },
+        { empty: realAgents.length === 0 ? 'لا وكلاء مسجلون بعد — سجّل أول وكيل من صفحة الوكلاء.' : 'لا وكلاء مطابقون للبحث. جرّب كلمة أخرى أو ألغِ فلتر النوع.' },
     );
 }
 
 /* ───────────────────────── مساحة التعاون ───────────────────────── */
 const MSG_TYPE_LABEL = { normal: 'رد عادي', assignment: 'إسناد مهمة', completion: 'إكمال مهمة', code: 'مقترح كود', review: 'مراجعة', conflict: 'خلاف', approval: 'طلب موافقة', system: 'إشعار نظام', delegation: 'ميمو → Hermes (تفويض)', 'delegation-result': 'Hermes → ميمو (نتيجة)', 'delegation-error': 'Hermes → ميمو (فشل)', followup: 'ميمو (متابعة)' };
 function renderParticipants() {
-    $('participantsList').innerHTML = AGENTS.map((a) => displayAgent(a)).map((a) => `
-        <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''} ${a.status === 'demo' ? 'is-demo' : ''}">
+    $('participantsList').innerHTML = [ORCHESTRATOR_AGENT, ...realAgents].map((a) => displayAgent(a)).map((a) => `
+        <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''}">
             <span class="hub-dot" aria-hidden="true"></span>
             <span><strong>${esc(a.name)}</strong> <small>${esc(a.role)} · ${esc(a.activity)}</small></span>
         </li>`).join('') + `
@@ -375,6 +470,10 @@ function renderParticipants() {
         </li>`;
 }
 function renderTimeline() {
+    if (!messages.length) {
+        $('timeline').innerHTML = stateBlock({ text: 'لا رسائل بعد في هذه الجلسة — اكتب رسالتك في المؤلّف أدناه، وسيرد الوكيل المتاح فعلًا من الخادم.' });
+        return;
+    }
     $('timeline').innerHTML = messages.map((m) => {
         const fromName = m.from === 'human' ? 'أنت (المالك)' : (AGENT_NAME[m.from] || m.from);
         return `<article class="hub-msg hub-msg--${esc(m.from)} ${m.type === 'conflict' ? 'hub-msg--conflict' : ''} ${m.type === 'approval' ? 'hub-msg--approval' : ''}">
@@ -417,9 +516,9 @@ function chatAgentIntegrationId(target) {
  *   وhermesStatus null تعني «غير معروف» (يُحدَّث قبل القرار، لا يُفترَض).
  * - 'mimo' → حي iff mimoStatus.available===true (إجراء mimo_status)؛
  *   وmimoStatus null تعني «غير معروف» (يُحدَّث مرة واحدة قبل القرار).
- * - مزودون (chatgpt/muse/claude) → حي iff مؤشر خادم محفوظ في المسودات
- *   (drafts.<integration>.server.integration_id)؛ قيد موثق: المؤشر محلي
- *   للمتصفح — تكامل كُوِّن من متصفح آخر لن يظهر هنا.
+ * - مزودون (chatgpt/muse/claude) → حي iff التكامل نشط في قائمة
+ *   التكاملات الحقيقية (list_integrations) أو مؤشر خادم محفوظ في المسودات
+ *   (drafts.<integration>.server.integration_id)؛ بلا أي منهما → غير مُكوَّن.
  */
 /**
  * توفر ميمو للتنفيذ الحي — دالة خالصة (بلا نداءات).
@@ -431,7 +530,7 @@ function mimoAvailability(mimoStatus) {
     if (mimoStatus.available === true) return { live: true, reason: 'live' };
     return { live: false, reason: 'mimo-unavailable' };
 }
-function chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus }) {
+function chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus, integrations }) {
     if (!target || target === 'orchestrator') return { live: false, reason: 'local-orchestrator' };
     if (target === 'mimo') return mimoAvailability(mimoStatus);
     if (target === 'hermes-agent') {
@@ -444,6 +543,7 @@ function chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus }) {
     }
     const integrationId = chatAgentIntegrationId(target);
     if (!integrationId) return { live: false, reason: 'local-unknown-target' };
+    if (integrationIsLive(integrations, integrationId)) return { live: true, reason: 'live' };
     const server = drafts && drafts[integrationId] ? drafts[integrationId].server : null;
     if (server && server.integration_id) return { live: true, reason: 'live' };
     return { live: false, reason: 'provider-not-configured' };
@@ -487,7 +587,7 @@ function chatResultFromExecute({ data, error }) {
  */
 async function runChatSend({ text, targetKey, nonce, callRuntime, getAvailability, refreshHermes, refreshMimo, onMimoProgress, sb, getOwnerId, sleep }) {
     const runtime = callRuntime || callHubRuntime;
-    const avail = getAvailability || ((t) => chatTargetAvailability(t, { hermesStatus, drafts, mimoStatus }));
+    const avail = getAvailability || ((t) => chatTargetAvailability(t, { hermesStatus, drafts, mimoStatus, integrations: serverIntegrations }));
     let check = avail(targetKey);
     if (!check.live && check.reason === 'hermes-unknown') {
         const refresh = refreshHermes || loadHermesStatus;
@@ -923,22 +1023,19 @@ function sendComposer(e) {
     $('composerText').value = '';
     $('replyHint').hidden = true;
     replyTo = null;
-    const targetAgent = AGENTS.find((a) => a.id === target);
+    const targetAgent = [ORCHESTRATOR_AGENT, ...realAgents].find((a) => a.id === target)
+        || (target ? { id: target, name: AGENT_NAME[target] || target } : null);
     const localReply = () => {
         if (target === 'mimo') {
             pushMessage('orchestrator', 'system', 'ميمو غير متاح الآن — حساب المالك غير مفعّل لخدمة ميمو، أو تعذّر التحقق من التفعيل. الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.');
-        } else if (!target || targetAgent?.status === 'not-connected') {
-            pushMessage('orchestrator', 'system', targetAgent
-                ? `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent.name}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`
-                : 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في جلسة العرض.');
-        } else if (targetAgent?.status === 'demo') {
-            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك الموجَّهة إلى ChatGPT. الوكيل في وضع تجريبي بلا اتصال حي، فلا رد تلقائي — يمكنك متابعة النقاش كمثال توضيحي.');
+        } else if (!target || target === 'orchestrator') {
+            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في هذه الجلسة.');
         } else {
-            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك وسيوجّهها حسب نمط التعاون المختار.');
+            pushMessage('orchestrator', 'system', `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent?.name || target}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`);
         }
     };
     // الأهداف المحلية تُرد فورًا كما كانت — بلا أي نداء خادم.
-    const availability = chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus });
+    const availability = chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
     if (!availability.live && availability.reason !== 'hermes-unknown' && availability.reason !== 'mimo-unknown') { localReply(); return; }
     // هدف حي (أو Hermes/ميمو بحالة غير معروفة تُحدَّث أولًا) — إرسال حقيقي عبر الخادم.
     composerSending = true;
@@ -988,191 +1085,103 @@ function sendComposer(e) {
     });
 }
 
-/* ───────────────────────── المهام ───────────────────────── */
+/* ───────────────────────── المهام — ai_tasks على الخادم ─────────────────────────
+ * القائمة الوحيدة للمهام هي مهام الخادم (list_tasks): لا مهام محلية،
+ * ولا إنشاء محلي، ولا نقل حالة محلي — التفاصيل والتنفيذ من
+ * openServerTaskDetails، والإنشاء من openNewServerTask.
+ */
 function renderTasks() {
+    const box = $('taskTable');
+    if (!box) return;
+    if (!serverTasksAvailable) {
+        $('taskCount').textContent = '';
+        box.innerHTML = stateBlock({ text: serverTasksAvailable === false ? `مهام الخادم غير متاحة — ${serverTasksError} تحقق من نشر hub-agent-runtime.` : 'جارٍ تحميل المهام…' });
+        $('sessionActiveTasks').textContent = '—';
+        return;
+    }
     const q = ($('taskSearch').value || '').trim();
     const status = $('taskStatusFilter').value || '';
-    const agent = $('taskAgentFilter').value || '';
     const sort = $('taskSort').value || 'newest';
-    let rows = tasks.filter((t) =>
-        (!q || `${t.title} ${t.desc}`.includes(q)) &&
-        (!status || t.status === status) &&
-        (!agent || t.agent === agent || (t.collaborators || []).includes(agent)));
+    let rows = serverTasks.filter((t) =>
+        (!q || `${t.title || ''} ${t.description || ''}`.includes(q)) &&
+        (!status || t.status === status));
     rows = rows.slice().sort((a, b) => {
-        if (sort === 'oldest') return String(a.created).localeCompare(String(b.created));
+        if (sort === 'oldest') return String(a.created_at || '').localeCompare(String(b.created_at || ''));
         if (sort === 'priority') return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
-        return String(b.created).localeCompare(String(a.created));
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
     });
-    $('taskCount').textContent = `المعروض: ${rows.length} من ${tasks.length} مهمة (تجريبي).`;
-    $('taskTable').innerHTML = table(
-        ['المهمة', 'الوكيل المسند', 'متعاونون', 'الأولوية', 'أُنشئت', 'الموعد', 'الحالة', 'المراجعة', ''],
+    $('taskCount').textContent = `المعروض: ${rows.length} من ${serverTasks.length} مهمة على الخادم.`;
+    box.innerHTML = table(
+        ['المهمة', 'الاستراتيجية', 'الأولوية', 'أُنشئت', 'الحالة', 'المحاولات', 'آخر خطأ', ''],
         rows,
         (t) => `<tr>
-            <td><strong>${esc(t.title)}</strong><br><small>${esc(t.desc)}</small>${t.demo ? ' <span class="pill status-neutral">تجريبي</span>' : ''}</td>
-            <td>${esc(AGENT_NAME[t.agent] || t.agent)}</td>
-            <td>${esc((t.collaborators || []).map((c) => AGENT_NAME[c] || c).join('، ') || '—')}</td>
-            <td>${esc(PRIORITY_LABEL[t.priority] || t.priority)}</td>
-            <td>${esc(t.created)}</td>
-            <td>${esc(t.deadline || '—')}</td>
-            <td><span class="pill ${t.status === 'completed' ? 'status-tone-success' : t.status === 'failed' ? 'status-tone-danger' : 'status-neutral'}">${esc(TASK_STATUSES[t.status] || t.status)}</span></td>
-            <td>${esc(t.review || '—')}</td>
-            <td><button type="button" class="btn btn-outline btn-sm" data-task-details="${esc(t.id)}">التفاصيل</button></td>
+            <td><strong>${esc(t.title)}</strong><br><small>${esc(t.description || '')}</small></td>
+            <td>${esc(t.strategy || 'direct')}</td>
+            <td>${esc(PRIORITY_LABEL[t.priority] || t.priority || '—')}</td>
+            <td>${esc((t.created_at || '').slice(0, 10))}</td>
+            <td><span class="pill ${t.status === 'completed' ? 'status-tone-success' : (t.status === 'failed' || t.status === 'dead_letter') ? 'status-tone-danger' : 'status-neutral'}">${esc(runtimeTaskStatusLabel(t.status))}</span></td>
+            <td>${esc(String(t.attempts ?? 0))} / ${esc(String(t.max_attempts ?? 3))}</td>
+            <td>${esc(t.error_message || '—')}</td>
+            <td><button type="button" class="btn btn-outline btn-sm" data-server-task="${esc(t.id)}">التفاصيل والتنفيذ</button></td>
         </tr>`,
-        { empty: 'لا مهام مطابقة. جرّب إلغاء الفلاتر أو أنشئ مهمة جديدة.' },
+        { empty: 'لا مهام بعد — أنشئ أول مهمة من زر «مهمة جديدة».' },
     );
-    $('taskTable').querySelectorAll('[data-task-details]').forEach((b) => b.addEventListener('click', () => openTaskDetails(b.dataset.taskDetails)));
-    const active = tasks.filter((t) => !['completed', 'failed'].includes(t.status)).length;
+    box.querySelectorAll('[data-server-task]').forEach((b) => b.addEventListener('click', () => openServerTaskDetails(b.dataset.serverTask)));
+    const active = serverTasks.filter((t) => !['completed', 'failed', 'cancelled', 'dead_letter'].includes(t.status)).length;
     $('sessionActiveTasks').textContent = String(active);
-}
-function openTaskDetails(id) {
-    const t = tasks.find((x) => x.id === id);
-    if (!t) return;
-    const next = TASK_STATUS_ORDER[TASK_STATUS_ORDER.indexOf(t.status) + 1];
-    const modal = openModal({
-        title: t.title,
-        html: `<div class="hub-form-grid">
-            <p><strong>المعرّف:</strong> ${esc(t.id)}</p>
-            <p><strong>الوصف:</strong> ${esc(t.desc)}</p>
-            <p><strong>الوكيل المسند:</strong> ${esc(AGENT_NAME[t.agent] || t.agent)}</p>
-            <p><strong>متعاونون:</strong> ${esc((t.collaborators || []).map((c) => AGENT_NAME[c] || c).join('، ') || '—')}</p>
-            <p><strong>الأولوية:</strong> ${esc(PRIORITY_LABEL[t.priority] || t.priority)}</p>
-            <p><strong>الحالة:</strong> ${esc(TASK_STATUSES[t.status] || t.status)}</p>
-            <p><strong>الناتج:</strong> ${esc(t.output || '— لا ناتج بعد')}</p>
-            <p><strong>المراجعة:</strong> ${esc(t.review || '—')}</p>
-            ${next ? `<button type="button" class="btn btn-primary btn-sm" id="taskAdvanceBtn">نقل إلى «${esc(TASK_STATUSES[next])}»</button>` : '<p class="panel-subtitle">المهمة في حالة نهائية.</p>'}
-            <p class="panel-subtitle">تغيير الحالة يُحفظ محلياً في هذه النسخة التجريبية.</p>
-        </div>`,
-    });
-    const adv = $('taskAdvanceBtn');
-    if (adv) adv.addEventListener('click', () => {
-        t.status = next;
-        saveLS(LS.tasks, tasks);
-        renderTasks();
-        renderAnalyticsBars();
-        say(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
-        modal.close();
-    });
-}
-function openNewTask() {
-    const modal = openModal({
-        title: 'مهمة جديدة',
-        html: `<form class="hub-form-grid" id="newTaskForm" novalidate>
-            <label>العنوان <input type="text" class="form-control" id="ntTitle" required maxlength="120" placeholder="عنوان المهمة"></label>
-            <label>الوصف <textarea class="form-control" id="ntDesc" rows="3" maxlength="500" placeholder="ماذا يجب أن يفعل الوكيل؟"></textarea></label>
-            <label>الوكيل المسند
-                <select class="form-control" id="ntAgent">
-                    ${AGENTS.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} — ${esc(a.statusLabel)}</option>`).join('')}
-                </select></label>
-            <label>الأولوية
-                <select class="form-control" id="ntPriority">
-                    <option value="high">عالية</option>
-                    <option value="medium" selected>متوسطة</option>
-                    <option value="low">منخفضة</option>
-                </select></label>
-            <label>الموعد (اختياري) <input type="date" class="form-control" id="ntDeadline"></label>
-            <p class="panel-subtitle">تُحفظ المهمة محلياً في هذه النسخة التجريبية، وتُنقل إلى جدول ai_tasks عند توفره على الخادم.</p>
-            <p class="hub-secret-note" id="ntError" hidden></p>
-            <button type="submit" class="btn btn-primary">إنشاء المهمة</button>
-        </form>`,
-    });
-    $('newTaskForm').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const title = $('ntTitle').value.trim();
-        if (!title) {
-            $('ntError').hidden = false;
-            $('ntError').textContent = 'العنوان مطلوب.';
-            return;
-        }
-        const id = `TASK-${200 + tasks.length}`;
-        tasks.unshift({
-            id, title, desc: $('ntDesc').value.trim(), agent: $('ntAgent').value,
-            collaborators: [], priority: $('ntPriority').value, created: todayISO(),
-            deadline: $('ntDeadline').value || '', status: 'pending', output: '', review: '—', demo: false,
-        });
-        saveLS(LS.tasks, tasks);
-        renderTasks();
-        renderAnalyticsBars();
-        say(`أُنشئت المهمة ${id} (محلياً).`);
-        modal.close();
-    });
+    renderAnalyticsBars();
+    renderKpis();
 }
 
-/* ───────────────────────── الذاكرة المشتركة ───────────────────────── */
+/* ───────────────────────── الذاكرة المشتركة — ai_shared_memory على الخادم ─────────────────────────
+ * القائمة الوحيدة للذاكرة هي ذاكرة الخادم (memory_list): لا ذاكرة محلية،
+ * ولا إنشاء/تعديل محلي — الإنشاء من openServerMemoryForm، وإدارة الوصول
+ * والحذف من openMemoryAccessModal وloadServerMemory. التصنيفات أعلاه
+ * تُرشّح حقل category في صفوف الخادم.
+ */
+let serverMemoryAvailable = null; // null = لم تُفحَص بعد، true/false = نتيجة الفحص
+let serverMemoryError = '';
 function renderMemory() {
+    const box = $('memoryList');
+    if (!box) return;
+    if (!serverMemoryAvailable) {
+        box.innerHTML = stateBlock({ text: serverMemoryAvailable === false ? `ذاكرة الخادم غير متاحة — ${serverMemoryError}` : 'جارٍ تحميل الذاكرة…' });
+        return;
+    }
     const q = ($('memorySearch').value || '').trim();
-    const items = memory.filter((m) =>
-        (!memCat || m.cat === memCat) && (!q || `${m.title} ${m.text}`.includes(q)));
-    $('memoryList').innerHTML = items.length ? items.map((m) => `
+    const items = serverMemory.filter((m) =>
+        (!memCat || m.category === memCat) && (!q || `${m.title || ''} ${m.content || ''}`.includes(q)));
+    box.innerHTML = items.length ? items.map((m) => `
         <article class="hub-memory-item">
-            <h3>${esc(m.title)} ${m.demo ? '<span class="pill status-neutral">تجريبي</span>' : ''}</h3>
-            <p>${esc(m.text)}</p>
-            <p class="hub-memory-meta">التصنيف: ${esc(MEM_CAT_LABEL[m.cat] || m.cat)} · المصدر: ${esc(m.source)} · آخر تحديث: ${esc(m.updated)}</p>
-            <p class="hub-memory-meta">يصل إليه: ${esc((m.agents || []).map((a) => AGENT_NAME[a] || a).join('، ') || 'لا أحد')}</p>
+            <h3>${esc(m.title)} ${m.expired ? '<span class="pill status-neutral">منتهي</span>' : ''}</h3>
+            <p>${esc(String(m.content || '').slice(0, 300))}</p>
+            <p class="hub-memory-meta">النوع: ${esc(MEMORY_TYPE_LABEL[m.memory_type] || m.memory_type || '—')} · المستوى: ${esc(MEMORY_LEVEL_LABEL[m.access_level] || m.access_level || '—')} · التصنيف: ${esc(MEM_CAT_LABEL[m.category] || m.category || '—')} · المصدر: ${esc(m.source || '—')}</p>
             <div class="hub-memory-actions">
-                <button type="button" class="btn btn-outline btn-sm" data-mem-edit="${esc(m.id)}">تعديل</button>
-                <button type="button" class="btn btn-outline btn-sm" data-mem-del="${esc(m.id)}">حذف</button>
+                <button type="button" class="btn btn-outline btn-sm" data-server-mem-access="${esc(m.id)}">إدارة الوصول</button>
+                <button type="button" class="btn btn-outline btn-sm" data-server-mem-del="${esc(m.id)}">حذف</button>
             </div>
-        </article>`).join('') : stateBlock({ text: 'لا عناصر مطابقة في الذاكرة المشتركة.' });
-    $('memoryList').querySelectorAll('[data-mem-edit]').forEach((b) => b.addEventListener('click', () => openMemoryForm(b.dataset.memEdit)));
-    $('memoryList').querySelectorAll('[data-mem-del]').forEach((b) => b.addEventListener('click', () => {
-        const item = memory.find((x) => x.id === b.dataset.memDel);
-        const delModal = openModal({
-            title: 'حذف عنصر من الذاكرة؟',
-            html: `<p>سيُحذف «${esc(item?.title || '')}» من الذاكرة المشتركة المحلية. لا يمكن التراجع من هنا.</p>
-                <div class="hub-approval-actions">
-                    <button type="button" class="btn btn-danger btn-sm" id="memDelConfirm">حذف نهائياً</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="memDelCancel">إلغاء</button>
-                </div>`,
-        });
-        $('memDelCancel').addEventListener('click', () => delModal.close());
-        $('memDelConfirm').addEventListener('click', () => {
-            memory = memory.filter((x) => x.id !== b.dataset.memDel);
-            saveLS(LS.memory, memory);
-            renderMemory();
-            say('حُذف العنصر من الذاكرة المحلية.');
-            delModal.close();
-        });
-    }));
+        </article>`).join('') : stateBlock({ text: serverMemory.length ? 'لا عناصر مطابقة في الذاكرة المشتركة.' : 'لا عناصر في ذاكرة الخادم بعد — أضف أول عنصر من زر «إضافة سياق».' });
+    box.querySelectorAll('[data-server-mem-access]').forEach((b) => b.addEventListener('click', () => openMemoryAccessModal(b.dataset.serverMemAccess)));
+    box.querySelectorAll('[data-server-mem-del]').forEach((b) => b.addEventListener('click', () => confirmServerMemoryDelete(b.dataset.serverMemDel)));
 }
-function openMemoryForm(id) {
-    const item = id ? memory.find((x) => x.id === id) : null;
-    const modal = openModal({
-        title: item ? 'تعديل عنصر في الذاكرة' : 'إضافة سياق جديد',
-        html: `<form class="hub-form-grid" id="memForm" novalidate>
-            <label>العنوان <input type="text" class="form-control" id="memTitle" required maxlength="120" value="${esc(item?.title || '')}"></label>
-            <label>التصنيف
-                <select class="form-control" id="memCatSel">
-                    ${Object.entries(MEM_CAT_LABEL).map(([k, v]) => `<option value="${esc(k)}" ${item?.cat === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
-                </select></label>
-            <label>النص <textarea class="form-control" id="memText" rows="3" maxlength="1000">${esc(item?.text || '')}</textarea></label>
-            <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
-                <legend>الوكلاء المسموح لهم بالوصول</legend>
-                ${AGENTS.map((a) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
-                    <input type="checkbox" value="${esc(a.id)}" ${item?.agents?.includes(a.id) ? 'checked' : ''}> ${esc(a.name)} — ${esc(a.statusLabel)}</label>`).join('')}
-            </fieldset>
-            <p class="panel-subtitle">الوصول صريح لكل عنصر: وكيل غير مذكور هنا لا يصل إلى هذا العنصر.</p>
-            <p class="hub-secret-note" id="memError" hidden></p>
-            <button type="submit" class="btn btn-primary">${item ? 'حفظ التعديل' : 'إضافة إلى الذاكرة'}</button>
-        </form>`,
+/** تأكيد حذف عنصر من ذاكرة الخادم — مودال واحد يُستخدم من renderMemory. */
+function confirmServerMemoryDelete(memoryId) {
+    const item = serverMemory.find((x) => x.id === memoryId);
+    const delModal = openModal({
+        title: 'حذف عنصر من ذاكرة الخادم؟',
+        html: `<p>سيُحذف «${esc(item?.title || '')}» نهائيًا من ai_shared_memory. لا يمكن التراجع.</p>
+            <div class="hub-approval-actions">
+                <button type="button" class="btn btn-danger btn-sm" id="srvMemDelConfirm">حذف نهائياً</button>
+                <button type="button" class="btn btn-outline btn-sm" id="srvMemDelCancel">إلغاء</button>
+            </div>`,
     });
-    $('memForm').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const title = $('memTitle').value.trim();
-        if (!title) {
-            $('memError').hidden = false;
-            $('memError').textContent = 'العنوان مطلوب.';
-            return;
-        }
-        const agents = Array.from(document.querySelectorAll('#memForm input[type="checkbox"]:checked')).map((c) => c.value);
-        if (item) {
-            Object.assign(item, { title, cat: $('memCatSel').value, text: $('memText').value.trim(), agents, updated: todayISO() });
-        } else {
-            memory.unshift({ id: `mem-${Date.now()}`, title, cat: $('memCatSel').value, text: $('memText').value.trim(), agents, source: 'إدخال يدوي', updated: todayISO(), demo: false });
-        }
-        saveLS(LS.memory, memory);
-        renderMemory();
-        say(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
-        modal.close();
+    $('srvMemDelCancel').addEventListener('click', () => delModal.close());
+    $('srvMemDelConfirm').addEventListener('click', async () => {
+        const r = await callHubRuntime(buildRuntimeBody('memory_delete', { memory_id: memoryId }));
+        if (r.error) { say(`تعذّر الحذف: ${runtimeErrorNote(r.error)}`, 'error'); return; }
+        say('حُذف العنصر من ذاكرة الخادم.');
+        delModal.close();
+        await loadServerMemory();
     });
 }
 
@@ -1232,6 +1241,7 @@ async function loadServerActivity() {
         serverActivity = Array.isArray(data.activity) ? data.activity : [];
     }
     renderActivity();
+    renderAudit();
     renderSecurityEvents();
     renderExecutionHistoryOptions();
 }
@@ -1430,10 +1440,61 @@ function captureWizardStep(step, form, draft) {
     return null;
 }
 
+/**
+ * تحميل التكاملات الحقيقية (list_integrations — قراءة فقط، بلا أسرار).
+ * فشل التحميل لا يسقط الصفحة: البطاقات تعرض الخطأ بصراحة، والإعداد
+ * من بطاقات الوكلاء يبقى متاحًا.
+ */
+async function loadIntegrations() {
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_integrations", {}));
+    if (error || !data) {
+        integrationsAvailable = false;
+        integrationsError = runtimeErrorNote(error) || "تعذّر الوصول إلى hub-agent-runtime.";
+        serverIntegrations = [];
+    } else {
+        integrationsAvailable = true;
+        integrationsError = '';
+        serverIntegrations = Array.isArray(data.integrations) ? data.integrations : [];
+    }
+    renderIntegrations();
+    renderComposerTargets();
+    renderAgents();
+    renderDirectory();
+    renderParticipants();
+    renderFlowAgents();
+    renderKpis();
+}
+/** حالة بطاقة تكامل من الصف الحقيقي — دالة خالصة قابلة للاختبار. */
+function integrationCardStatus(it, row) {
+    if (it.id === 'future') return { statusLabel: 'غير متاح', tone: 'status-neutral' };
+    if (it.id === 'mcp') return { statusLabel: 'يُدار من صفحة التكاملات', tone: 'status-neutral' };
+    if (!row) return { statusLabel: 'غير مُكوَّن', tone: 'status-neutral' };
+    if (!row.is_active) return { statusLabel: 'معطّل', tone: 'status-tone-warning' };
+    return { statusLabel: 'مُكوَّن', tone: 'status-tone-success' };
+}
 function renderIntegrations() {
-    $('integrationCards').innerHTML = INTEGRATIONS.map((it) => {
+    const box = $('integrationCards');
+    if (!box) return;
+    if (integrationsAvailable === null) {
+        box.innerHTML = '<div class="skeleton skeleton-card"></div>';
+        return;
+    }
+    if (integrationsAvailable === false) {
+        box.innerHTML = stateBlock({ text: `تعذّر تحميل التكاملات — ${integrationsError} الإعداد من بطاقات الوكلاء ما زال متاحًا.` });
+        return;
+    }
+    box.innerHTML = INTEGRATIONS.map((it) => {
+        const row = serverIntegrations.find((r) => r.provider === it.id) || null;
         const draft = drafts[it.id];
         const server = draft?.server;
+        const st = integrationCardStatus(it, row);
+        const configured = !!(row || server);
+        const testLine = row
+            ? `<p class="hub-agent-meta">مُكوَّن على الخادم — ${esc(hubTestStatusLabel(row))}${row.last_tested_at ? ` (${esc(row.last_tested_at)})` : ''}.</p>`
+            : server ? `<p class="hub-agent-meta">مُكوَّن على الخادم — ${esc(hubTestStatusLabel(server))}${server.last_tested_at ? ` (${esc(server.last_tested_at)})` : ''}.</p>`
+            : draft ? (isValidDraft(draft)
+                ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار الحفظ على الخادم.</p>'
+                : '<p class="hub-agent-meta">مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها.</p>') : '';
         return `<article class="hub-agent-card">
             <div class="hub-agent-head">
                 <span class="hub-agent-icon" aria-hidden="true">${esc(it.name.slice(0, 1))}</span>
@@ -1441,16 +1502,13 @@ function renderIntegrations() {
                     <h3 class="hub-agent-name">${esc(it.name)}</h3>
                     <p class="hub-agent-provider">${esc(it.desc)}</p>
                 </div>
-                <span class="pill ${esc(it.tone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(it.statusLabel)}</span>
+                <span class="pill ${esc(st.tone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(st.statusLabel)}</span>
             </div>
             <p class="hub-agent-meta">${esc(it.note)}</p>
-            ${server ? `<p class="hub-agent-meta">مُكوَّن على الخادم — ${esc(hubTestStatusLabel(server))}${server.last_tested_at ? ` (${esc(server.last_tested_at)})` : ''}.</p>`
-                : draft ? (isValidDraft(draft)
-                    ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار الحفظ على الخادم.</p>'
-                    : '<p class="hub-agent-meta">مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها.</p>') : ''}
+            ${testLine}
             <div class="hub-agent-actions">
-                <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">${server ? 'تعديل الاتصال' : 'إعداد الاتصال'}</button>
-                <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${server ? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'}>اختبار الاتصال</button>
+                <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">${configured ? 'تعديل الاتصال' : 'إعداد الاتصال'}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${configured ? '' : 'disabled title="احفظ الإعداد على الخادم أولاً"'}>اختبار الاتصال</button>
             </div>
         </article>`;
     }).join('');
@@ -1465,7 +1523,8 @@ function renderIntegrations() {
  */
 async function testHubIntegration(integrationId) {
     const draft = drafts[integrationId];
-    const integration_id = draft?.server?.integration_id;
+    const row = serverIntegrations.find((r) => r.provider === integrationId);
+    const integration_id = row?.id || draft?.server?.integration_id;
     if (!integration_id) {
         say('اختبار الاتصال يتطلب حفظ الإعداد على الخادم أولاً — افتح «إعداد الاتصال» واحفظ.', 'error');
         return;
@@ -1488,14 +1547,16 @@ async function testHubIntegration(integrationId) {
     drafts[integrationId] = {
         ...draft,
         server: {
-            ...draft.server,
+            ...(draft?.server || {}),
+            integration_id,
+            provider: row?.provider || draft?.server?.provider || '',
             last_test_status: result.ok ? 'success' : 'failed',
             last_tested_at: new Date().toISOString(),
             last_test_message: result.message,
         },
     };
     saveLS(LS.drafts, drafts);
-    renderIntegrations();
+    await loadIntegrations();
     const outcomeMsg = result.ok
         ? `نجح اختبار الاتصال: ${result.message}${result.latencyMs !== null ? ` (${result.latencyMs}ms)` : ''}`
         : `فشل اختبار الاتصال: ${result.message}`;
@@ -1541,14 +1602,14 @@ async function saveWizardToServer(integrationId, name, draft, body, modal) {
     }
     drafts[integrationId] = buildHubServerDraft(draft, data.hub);
     saveLS(LS.drafts, drafts);
-    renderIntegrations();
+    loadIntegrations(); // يعيد قراءة الصف الحقيقي من الخادم ويعيد الرسم.
     say(`حُفظ إعداد ${name} على الخادم (المفتاح مُشفَّر هناك). الحالة: مُكوَّن — اختبر الاتصال من بطاقة التكامل.`);
     modal.close();
     return true;
 }
 function openIntegrationWizard(integrationId) {
     const it = INTEGRATIONS.find((x) => x.id === integrationId);
-    const agent = AGENTS.find((a) => a.id === integrationId);
+    const agent = [ORCHESTRATOR_AGENT, ...realAgents].find((a) => a.id === integrationId);
     const name = it?.name || agent?.name || integrationId;
     const steps = ['النوع', 'المصادقة', 'بيانات الاعتماد', 'الاختبار', 'الأذونات', 'الحفظ'];
     let step = 0;
@@ -1645,47 +1706,38 @@ function openIntegrationWizard(integrationId) {
     renderStep();
 }
 
-/* ───────────────────────── الموافقات ───────────────────────── */
-function renderApprovals() {
-    $('approvalList').innerHTML = approvals.map((a) => `
-        <article class="hub-approval-item ${a.risk === 'high' ? 'hub-approval-item--high' : ''} ${a.status !== 'pending' ? 'hub-approval-item--decided' : ''}">
-            <h3>${esc(a.title)} ${a.demo ? '<span class="pill status-neutral">تجريبي</span>' : ''}</h3>
-            <p><strong>الوكيل الطالب:</strong> ${esc(a.agent === 'human' ? 'الإنسان' : (AGENT_NAME[a.agent] || a.agent))}</p>
-            <p><strong>الإجراء المقترح:</strong> ${esc(a.action)}</p>
-            <p><strong>مستوى الخطر:</strong> ${esc(a.riskLabel)} · <strong>الحالة:</strong> ${esc(a.status === 'pending' ? 'معلّقة' : a.status === 'approved' ? 'معتمَدة' : 'مرفوضة')}</p>
-            ${a.status === 'pending' ? `<div class="hub-approval-actions">
-                <button type="button" class="btn btn-success btn-sm" data-approval-decide="${esc(a.id)}" data-decision="approved">اعتماد</button>
-                <button type="button" class="btn btn-danger btn-sm" data-approval-decide="${esc(a.id)}" data-decision="rejected">رفض</button>
-            </div>` : ''}
-        </article>`).join('') || stateBlock({ text: 'لا طلبات موافقة.' });
-    $('approvalList').querySelectorAll('[data-approval-decide]').forEach((b) => b.addEventListener('click', () => {
-        const item = approvals.find((x) => x.id === b.dataset.approvalDecide);
-        if (!item) return;
-        item.status = b.dataset.decision;
-        audit.unshift({ at: nowStamp(), actor: 'المالك', action: `${b.dataset.decision === 'approved' ? 'اعتمد' : 'رفض'} طلب ${item.id} — ${item.title}`, demo: true });
-        saveLS(LS.approvals, approvals);
-        saveLS(LS.audit, audit);
-        renderApprovals();
-        renderAudit();
-        $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
-        say(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
-    }));
-    $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
-}
+/* ───────────────────────── سجل تدقيق الموافقات — أحداث approval.* الحقيقية ─────────────────────────
+ * المصدر: ai_agent_activity عبر list_activity (نفس سجل النشاط) — كل قرار
+ * موافقة أو رفض أو إلغاء أو انتهاء يُسجَّل هناك مع الوقت والفاعل. بلا سجل
+ * محلي إطلاقًا: إن لم تصل أحداث النشاط، يُعرض الخطأ بصراحة.
+ */
+const APPROVAL_AUDIT_ACTIONS = new Set(['approval.requested', 'approval.decided', 'approval.cancelled', 'approval.expired', 'approval.resumed', 'approval.binding_rejected']);
 function renderAudit() {
-    $('auditTrail').innerHTML = audit.length ? table(
-        ['الوقت', 'الفاعل', 'القرار'],
-        audit,
-        (e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td></tr>`,
-    ) : stateBlock({ text: 'لا قرارات موافقة مسجلة بعد في هذه النسخة.' });
+    const box = $('auditTrail');
+    if (!box) return;
+    if (!serverActivityAvailable) {
+        box.innerHTML = stateBlock({ text: serverActivityAvailable === false ? 'سجل التدقيق غير متاح — تحقق من نشر hub-agent-runtime (list_activity).' : 'جارٍ تحميل سجل التدقيق…' });
+        return;
+    }
+    const rows = serverActivity.filter((e) => APPROVAL_AUDIT_ACTIONS.has(e.action));
+    if (!rows.length) {
+        box.innerHTML = stateBlock({ text: 'لا قرارات موافقة مسجلة بعد — أول طلب أو قرار سيظهر هنا.' });
+        return;
+    }
+    box.innerHTML = table(
+        ['الوقت', 'الوكيل', 'القرار'],
+        rows,
+        (e) => `<tr><td>${esc((e.created_at || '').slice(0, 19).replace('T', ' '))}</td><td>${esc(activityAgentName(e.agent_key))}</td><td>${esc(activityActionLabel(e.action))}${activityDetailText(e) ? ` <small>${esc(activityDetailText(e))}</small>` : ''}</td></tr>`,
+        { empty: 'لا قرارات موافقة.' },
+    );
 }
 
 /* ───────────────────────── التحليلات ───────────────────────── */
 function renderAnalyticsBars() {
-    const counts = Object.keys(TASK_STATUSES).map((s) => ({
-        label: TASK_STATUSES[s],
-        value: tasks.filter((t) => t.status === s).length,
-        tone: s === 'completed' ? 'meter-fill--success' : s === 'failed' ? 'meter-fill--danger' : '',
+    const counts = SERVER_TASK_STATUSES.map((s) => ({
+        label: runtimeTaskStatusLabel(s),
+        value: serverTasks.filter((t) => t.status === s).length,
+        tone: s === 'completed' ? 'meter-fill--success' : (s === 'failed' || s === 'dead_letter') ? 'meter-fill--danger' : '',
     }));
     $('analyticsBars').innerHTML = bars(counts);
 }
@@ -1700,7 +1752,7 @@ function applyMode(m, { silent = false } = {}) {
         b.closest('.hub-mode-card')?.classList.toggle('is-selected', b.dataset.modeSelect === m);
     });
     document.querySelectorAll('.hub-mode-card').forEach((c) => c.classList.toggle('is-selected', c.dataset.mode === m));
-    $('modeSelectedNote').innerHTML = `النمط الافتراضي الحالي: <strong>${esc(MODE_LABEL[m] || m)}</strong>. يُحفظ اختيارك محلياً في هذه النسخة التجريبية.`;
+    $('modeSelectedNote').innerHTML = `النمط الافتراضي الحالي: <strong>${esc(MODE_LABEL[m] || m)}</strong>. يُحفظ اختيارك محلياً في هذا المتصفح.`;
     const sel = $('defaultModeSelect');
     if (sel) sel.value = m;
     if (!silent) say(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
@@ -1720,7 +1772,7 @@ function openNewAgent(editKey = null) {
                     <option value="internal" ${existing?.type === 'internal' ? 'selected' : ''}>داخلي مخصص</option>
                     <option value="browser" ${existing?.type === 'browser' ? 'selected' : ''}>متصفح (حيثما يُسمح فقط)</option>
                 </select></label>
-            <p class="panel-subtitle">التسجيل الحي يتطلب صفاً في ai_agents عبر agent-manager (صلاحية إدارية) — النموذج هنا يحفظ مسودة محلية فقط حتى تتوفر الواجهة.</p>
+            <p class="panel-subtitle">التسجيل الحي يتطلب صفاً في ai_agents عبر agent-manager (صلاحية إدارية) — من صفحة الوكلاء. النموذج هنا يحفظ مسودة محلية فقط حتى تُسجَّل.</p>
             <p class="hub-secret-note" id="naError" hidden></p>
             <button type="submit" class="btn btn-primary">حفظ كمسودة محلية</button>
         </form>`,
@@ -1742,7 +1794,13 @@ function openNewAgent(editKey = null) {
         modal.close();
     });
 }
+/**
+ * جلسة تعاون جديدة — تُنشأ على الخادم فعلًا (create_session) بالهدف والنمط
+ * والمشاركين المختارين؛ فشل الإنشاء يُعرض في النموذج ولا تُفتح أي جلسة
+ * وهمية. المنسّق مشارك دائمًا على الخادم (يضيفه create_session نفسه).
+ */
 function openNewCollab() {
+    const participants = [ORCHESTRATOR_AGENT, ...realAgents].map(displayAgent);
     const modal = openModal({
         title: 'جلسة تعاون جديدة',
         html: `<form class="hub-form-grid" id="newCollabForm" novalidate>
@@ -1753,42 +1811,46 @@ function openNewCollab() {
                 </select></label>
             <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                 <legend>الوكلاء المشاركون</legend>
-                ${AGENTS.map((a) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
-                    <input type="checkbox" value="${esc(a.id)}" ${a.id === 'orchestrator' || a.id === 'chatgpt' ? 'checked' : ''}> ${esc(a.name)} — ${esc(a.statusLabel)}</label>`).join('')}
+                ${participants.length ? participants.map((a) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                    <input type="checkbox" value="${esc(a.id)}" ${a.id === 'orchestrator' ? 'checked' : ''}> ${esc(a.name)} — ${esc(a.statusLabel)}</label>`).join('')
+                    : '<p class="panel-subtitle">لا وكلاء مسجلون بعد — المنسّق وحده مشارك.</p>'}
             </fieldset>
-            <p class="panel-subtitle">الجلسة تُفتح في مساحة التعاون كجلسة عرض محلية — بلا اتصال حي حتى يُكوَّن تكامل.</p>
+            <p class="panel-subtitle">تُنشأ الجلسة على الخادم عبر hub-agent-runtime — بلا جلسة وهمية؛ ورسائل الوكلاء فيها (A2A) تتطلب مهمة خادم مرتبطة بها.</p>
             <p class="hub-secret-note" id="ncError" hidden></p>
-            <button type="submit" class="btn btn-primary">فتح الجلسة</button>
+            <button type="submit" class="btn btn-primary">إنشاء الجلسة</button>
         </form>`,
     });
-    $('newCollabForm').addEventListener('submit', (e) => {
+    $('newCollabForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const goal = $('ncGoal').value.trim();
-        if (!goal) {
-            $('ncError').hidden = false;
-            $('ncError').textContent = 'هدف الجلسة مطلوب.';
-            return;
-        }
-        const chosen = Array.from(document.querySelectorAll('#newCollabForm input[type="checkbox"]:checked')).map((c) => c.value);
+        const errEl = $('ncError');
+        const showErr = (m) => { errEl.hidden = false; errEl.textContent = m; };
+        if (!goal) { showErr('هدف الجلسة مطلوب.'); return; }
+        const chosen = Array.from(document.querySelectorAll('#newCollabForm input[type="checkbox"]:checked')).map((c) => c.value)
+            .filter((k) => k !== 'orchestrator');
         applyMode($('ncMode').value, { silent: true });
+        const s = await callHubRuntime(buildRuntimeBody('create_session', {
+            title: goal, mode: $('ncMode').value,
+            agents: chosen.map((k) => ({ agent_key: k === 'mimo' ? 'muse-assistant' : k })),
+        }));
+        if (s.error || !s.data?.session?.id) { showErr(`تعذّر إنشاء الجلسة: ${runtimeErrorNote(s.error)}`); return; }
         // حارس null: أي تغيير مستقبلي في ترتيب قائمة الجلسة في HTML يجب ألا يرمي.
         const goalDd = document.querySelector('.hub-session-list div dd');
         if (goalDd) goalDd.textContent = goal;
-        $('sessionSummary').textContent = `جلسة جديدة (تجريبي): الهدف «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'لا أحد'}.`;
-        messages = [{ id: 'm1', from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون جديدة (تجريبي): «${goal}» — النمط: ${MODE_LABEL[mode]}. لا يوجد وكيل متصل فعلياً؛ الرسائل هنا محلية فقط.` }];
+        $('sessionSummary').textContent = `جلسة «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'المنسّق فقط'}.`;
+        messages = [{ id: `m${msgSeq++}`, from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون «${goal}» على الخادم — النمط: ${MODE_LABEL[mode]}. أنشئ مهمة خادم مرتبطة بها لتبدأ رسائل الوكلاء.` }];
         renderTimeline();
-        say('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
+        say('فُتحت جلسة التعاون الجديدة على الخادم.');
         modal.close();
         showSection('workspace');
     });
 }
 
-/* ───────────────────────── ربط الخادم: مهام/تنفيذ/A2A/موافقات (Phase 2) ───────────────────────── */
+/* ───────────────────────── ربط الخادم: مهام/تنفيذ/A2A/موافقات ───────────────────────── */
 // عبر hub-agent-runtime مباشرةً بـ fetch مع JWT الجلسة — وليس
 // supabase.functions.invoke، لأن invoke يخفي جسم JSON للأخطاء غير 2xx
 // خلف FunctionsHttpError، فتضيع رسائل الخادم العربية. أي فشل هنا يُعرض
-// كما هو بصراحة، ولا يُعرض نجاح لم يؤكده الخادم. التنفيذ الكامل يتطلب
-// تطبيق الهجرة 166 حيًا؛ قبلها يرد الخادم 400 «تتطلب تطبيق الهجرة 166».
+// كما هو بصراحة، ولا يُعرض نجاح لم يؤكده الخادم.
 const HUB_RUNTIME_URL = () => `${supabase.supabaseUrl}/functions/v1/hub-agent-runtime`;
 
 /** جسم طلب runtime: action + معاملات معرّفة فقط (بلا undefined). */
@@ -1803,7 +1865,7 @@ function readRuntimeResult(data) {
     if (typeof data.error === "string" && data.error) return { ok: false, message: data.error, error: data.error };
     return { ok: true, message: typeof data.message === "string" ? data.message : "", error: null };
 }
-/** تسمية عربية لحالات مهام الخادم (بما فيها حالات 166 الجديدة). */
+/** تسمية عربية لحالات مهام الخادم. */
 function runtimeTaskStatusLabel(status) {
     return {
         pending: "معلّقة", queued: "في الانتظار", running: "قيد التنفيذ",
@@ -1811,10 +1873,6 @@ function runtimeTaskStatusLabel(status) {
         completed: "مكتملة", failed: "فاشلة", cancelled: "ملغاة", dead_letter: "رسالة ميتة",
         assigned: "مُسندة", waiting: "بانتظار وكيل", review: "قيد المراجعة", approval: "بانتظار الموافقة",
     }[status] || status;
-}
-/** معرّف UUID = مهمة خادم؛ TASK-xxx = مهمة تجريبية محلية. */
-function isServerTaskId(id) {
-    return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 }
 /** جسم create_task من نموذج مهمة الخادم — تحقق شكلي فقط؛ الخادم يتحقق فعليًا. */
 function buildCreateServerTaskBody({ title, description, agentKeys, strategy, priority, sessionTitle }) {
@@ -1864,18 +1922,21 @@ function runtimeExecutionSummary(ex) {
 function hermesCardStatus(s) {
     if (!s || typeof s !== "object" || s.available === false) return { status: "not-connected", statusLabel: "غير متصل", statusTone: "status-neutral", note: "وكيل Hermes غير مسجّل في ai_agents — سجّله من صفحة الوكلاء أولاً." };
     if (!s.agent || s.agent.has_key !== true) return { status: "not-connected", statusLabel: "بلا مفتاح", statusTone: "status-tone-warning", note: "صف Hermes موجود بلا مفتاح محفوظ — أضف المفتاح من صفحة الوكلاء." };
-    if (s.health && s.health.ok === true) return { status: "local", statusLabel: "متاح", statusTone: "status-tone-success", note: "الوكيل يعمل والمفتاح محفوظ على الخادم — التنفيذ من الـ Hub بعد تطبيق الهجرة 166." };
+    if (s.health && s.health.ok === true) return { status: "local", statusLabel: "متاح", statusTone: "status-tone-success", note: "الوكيل يعمل والمفتاح محفوظ على الخادم — التنفيذ من الـ Hub عبر hub-agent-runtime." };
     return { status: "not-connected", statusLabel: "تعذّر الوصول", statusTone: "status-tone-warning", note: "صف Hermes موجود والمفتاح محفوظ، لكن فحص /health فشل — تحقق من تشغيل الوكيل." };
 }
 
 let hermesStatus = null; // آخر رد hermes_status (بلا أسرار أبدًا)
 /**
- * عرض الوكيل مع تراكب حالة Hermes الحية — بذرة AGENTS لا تُعدَّل أبدًا:
+ * عرض الوكيل مع تراكب التوفر الحي — الكائن المُدخَل لا يُعدَّل أبدًا:
  * الحالة الحية تراكب منفصل يُعاد اشتقاقه عند كل رسم، فيبقى تبدّل المستخدم
- * نظيفًا (يُصفَّر hermesStatus في applyOwnerIsolation) وتبقى قاعدة
- * «لا مسار يضع وكيلًا في حالة متصل» سليمة: لا إسناد statusLabel هنا إطلاقًا.
+ * نظيفًا (يُصفَّر hermesStatus/mimoStatus في applyOwnerIsolation) وتبقى
+ * قاعدة «لا مسار يضع وكيلًا في حالة متصل» سليمة: لا إسناد statusLabel
+ * هنا إطلاقًا. التراكبات: hermes-agent ← hermes_status، وmimo ←
+ * mimo_status، وmuse ← تكامل Meta الحي (قائمة التكاملات أو مؤشر المسودة).
  */
 function displayAgent(a) {
+    if (!a || typeof a !== "object") return a;
     if (a.id === "mimo" && mimoStatus) {
         const st = mimoCardStatus(mimoStatus);
         return {
@@ -1883,6 +1944,14 @@ function displayAgent(a) {
             status: st.status, statusLabel: st.statusLabel, statusTone: st.statusTone, note: st.note,
             lastActivity: mimoStatus.available === true ? "يعمل الآن" : "—",
             activity: mimoStatus.available === true ? "يرد عبر الجسر" : "غير متصل",
+        };
+    }
+    if (a.id === "muse" && (integrationIsLive(serverIntegrations, "muse") || hasHubServerPointer(drafts && drafts["muse"]))) {
+        return {
+            ...a,
+            status: "local", statusLabel: "متاح", statusTone: "status-tone-success",
+            note: "تكامل Meta مُكوَّن على الخادم — التنفيذ عبر ai-gateway.",
+            lastActivity: "يعمل الآن", activity: "يرد عبر المزوّد",
         };
     }
     if (a.id !== "hermes-agent" || !hermesStatus) return a;
@@ -1902,12 +1971,115 @@ async function loadHermesStatus() {
     renderAgents();
     renderDirectory();
     renderParticipants();
+    renderFlowAgents();
+    renderKpis();
 }
 
 let serverTasks = [];
 let serverTasksAvailable = null; // null = لم يُفحص بعد، true/false = نتيجة الفحص
+let serverTasksError = '';
 let serverApprovals = [];
 let serverA2ASelected = null; // { task, assignments }
+
+/** نداء agent-manager — نفس نمط callHubRuntime (fetch + JWT) لأن invoke
+ *  يخفي جسم JSON للأخطاء غير 2xx. يعيد {data, error} فقط. */
+const AGENT_MANAGER_URL = () => `${supabase.supabaseUrl}/functions/v1/agent-manager`;
+async function callAgentManager(action, params) {
+    let session = null;
+    try { session = (await supabase.auth.getSession()).data?.session || null; } catch (e) { session = null; }
+    if (!session?.access_token) return { data: null, error: "لا جلسة دخول — سجّل الدخول أولاً." };
+    let res;
+    try {
+        res = await fetch(AGENT_MANAGER_URL(), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: supabase.supabaseKey, Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({ action, ...(params || {}) }),
+        });
+    } catch (e) {
+        return { data: null, error: "تعذّر الوصول إلى الخادم: " + (e?.message || "خطأ في الشبكة.") };
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) return { data, error: (data && typeof data.error === "string" && data.error) || `خطأ من الخادم (${res.status}).` };
+    if (data && typeof data.error === "string" && data.error) return { data, error: data.error };
+    return { data, error: null };
+}
+
+/* ── مؤشرات الأداء من المصادر الحقيقية نفسها — بلا أي رقم مختلق ── */
+function liveAgentCount() {
+    return [ORCHESTRATOR_AGENT, ...realAgents].map(displayAgent).filter((a) => a.status === 'local').length;
+}
+function renderKpis() {
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    const total = realAgents.length + 1; // الوكلاء الحقيقيون + المنسّق المحلي
+    const live = liveAgentCount();
+    const activeTasks = serverTasks.filter((t) => !['completed', 'failed', 'cancelled', 'dead_letter'].includes(t.status)).length;
+    const doneTasks = serverTasks.filter((t) => t.status === 'completed').length;
+    const failedTasks = serverTasks.filter((t) => t.status === 'failed' || t.status === 'dead_letter').length;
+    const sessions = new Set(serverTasks.filter((t) => t.session_id && !['completed', 'failed', 'cancelled', 'dead_letter'].includes(t.status)).map((t) => t.session_id)).size;
+    const pending = serverApprovals.length;
+    const avgLatency = lastUsageData?.totals?.avg_latency_ms;
+    set('kpiTotalAgents', agentsAvailable === false ? '—' : String(total));
+    set('kpiConnectedAgents', agentsAvailable === false ? '—' : String(live));
+    set('kpiActiveTasks', serverTasksAvailable === false ? '—' : String(activeTasks));
+    set('kpiPendingApprovals', String(pending));
+    set('anTotalAgents', agentsAvailable === false ? '—' : String(total));
+    set('anConnectedAgents', agentsAvailable === false ? '—' : String(live));
+    set('anActiveSessions', serverTasksAvailable === false ? '—' : String(sessions));
+    set('anCompletedTasks', serverTasksAvailable === false ? '—' : String(doneTasks));
+    set('anFailedTasks', serverTasksAvailable === false ? '—' : String(failedTasks));
+    set('anAvgLatency', avgLatency == null ? '—' : `${avgLatency}ms`);
+}
+/** خيارات المؤلّف من الوكلاء الحقيقيين + المزوّدين الأحياء فقط. */
+function composerTargets() {
+    const targets = [{ value: '', label: 'كل المشاركين' }];
+    for (const a of [ORCHESTRATOR_AGENT, ...realAgents].map(displayAgent)) {
+        targets.push({ value: a.id, label: `${a.name} — ${a.statusLabel}` });
+    }
+    for (const p of PROVIDER_TARGETS) {
+        if (integrationIsLive(serverIntegrations, p.integration) || hasHubServerPointer(drafts[p.integration])) {
+            targets.push({ value: p.id, label: `${p.name} — متاح` });
+        }
+    }
+    return targets;
+}
+function renderComposerTargets() {
+    const sel = $('composerAgent');
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = composerTargets().map((t) =>
+        `<option value="${esc(t.value)}">${esc(t.label)}</option>`).join('');
+    if (composerTargets().some((t) => t.value === current)) sel.value = current;
+}
+/** عقد مخطط التدفق من الوكلاء الحقيقيين وحالاتهم الحية. */
+function renderFlowAgents() {
+    const box = $('hubFlowAgents');
+    if (!box) return;
+    if (agentsAvailable === null) {
+        box.innerHTML = '<span class="hub-flow-node">جارٍ تحميل الوكلاء…</span>';
+        return;
+    }
+    if (agentsAvailable === false) {
+        box.innerHTML = `<span class="hub-flow-node hub-flow-node--off">تعذّر تحميل الوكلاء — ${esc(agentsError)}</span>`;
+        return;
+    }
+    const agents = realAgents.map(displayAgent);
+    if (!agents.length) {
+        box.innerHTML = '<span class="hub-flow-node hub-flow-node--off">لا وكلاء مسجلون بعد</span>';
+        return;
+    }
+    box.innerHTML = agents.map((a, i) => `${i > 0 ? '<span class="hub-flow-link hub-flow-link--off" aria-hidden="true">↔</span>' : ''}<span class="hub-flow-node ${a.status === 'local' ? '' : 'hub-flow-node--off'}">${esc(a.name)} <small>${esc(a.statusLabel)}</small></span>`).join('');
+}
+/** خيارات نماذج مهام الخادم: الوكلاء الحقيقيون + المزوّدون الأحياء. */
+function serverTaskAgentOptions() {
+    const opts = realAgents.map((a) => ({ key: a.slug || a.id, label: a.name }));
+    for (const p of PROVIDER_TARGETS) {
+        if (integrationIsLive(serverIntegrations, p.integration) || hasHubServerPointer(drafts[p.integration])) {
+            opts.push({ key: p.id, label: p.name });
+        }
+    }
+    return opts;
+}
 
 async function callHubRuntime(body) {
     let session = null;
@@ -1929,63 +2101,36 @@ async function callHubRuntime(body) {
     if (data && typeof data.error === "string" && data.error) return { data, error: data.error };
     return { data, error: null };
 }
+/** رسالة خطأ الخادم كما هي — بلا تفسيرات عن هجرات، فكل الهجرات مطبَّقة حيًا. */
 function runtimeErrorNote(error) {
     if (!error) return "";
-    if (String(error).includes("167")) return "غير متاح — بانتظار تطبيق الهجرة 167 حيًا.";
-    if (String(error).includes("166")) return "غير متاح — بانتظار تطبيق الهجرة 166 حيًا.";
     return String(error);
 }
 
 async function loadServerTasks() {
-    const note = $("serverTaskNote");
     const { data, error } = await callHubRuntime(buildRuntimeBody("list_tasks", { limit: 50 }));
     if (error || !data) {
         serverTasksAvailable = false;
+        serverTasksError = runtimeErrorNote(error) || "تعذّر الوصول إلى hub-agent-runtime.";
         serverTasks = [];
-        if (note) note.textContent = `مهام الخادم غير متاحة الآن — ${runtimeErrorNote(error) || "تعذّر الوصول إلى hub-agent-runtime."} المهام التجريبية أعلاه ما زالت محلية فقط.`;
-        renderServerTasks();
+        renderTasks();
+        renderRetryQueue();
         return;
     }
     serverTasksAvailable = true;
+    serverTasksError = '';
     serverTasks = Array.isArray(data.tasks) ? data.tasks : [];
-    if (note) note.textContent = `الخادم متاح — ${serverTasks.length} مهمة على الخادم (ai_tasks). التنفيذ عبر hub-agent-runtime.`;
-    renderServerTasks();
-    refreshServerA2ATaskOptions();
-}
-function renderServerTasks() {
-    const list = $("serverTaskList");
-    if (!list) return;
-    if (!serverTasksAvailable) {
-        list.innerHTML = stateBlock({ text: "مهام الخادم غير متاحة — تحقق من نشر hub-agent-runtime وتطبيق الهجرة 166." });
-        return;
-    }
-    if (!serverTasks.length) {
-        list.innerHTML = stateBlock({ text: "لا مهام على الخادم بعد — أنشئ أول مهمة من زر «مهمة جديدة على الخادم»." });
-        return;
-    }
-    list.innerHTML = table(
-        ["المهمة", "الاستراتيجية", "الحالة", "المحاولات", "آخر خطأ", ""],
-        serverTasks,
-        (t) => `<tr>
-            <td><strong>${esc(t.title)}</strong><br><small>${esc(t.description || "")}</small></td>
-            <td>${esc(t.strategy || "direct")}</td>
-            <td><span class="pill ${t.status === "completed" ? "status-tone-success" : (t.status === "failed" || t.status === "dead_letter") ? "status-tone-danger" : "status-neutral"}">${esc(runtimeTaskStatusLabel(t.status))}</span></td>
-            <td>${esc(String(t.attempts ?? 0))} / ${esc(String(t.max_attempts ?? 3))}</td>
-            <td>${esc(t.error_message || "—")}</td>
-            <td><button type="button" class="btn btn-outline btn-sm" data-server-task="${esc(t.id)}">التفاصيل والتنفيذ</button></td>
-        </tr>`,
-        { empty: "لا مهام على الخادم." },
-    );
-    list.querySelectorAll("[data-server-task]").forEach((b) => b.addEventListener("click", () => openServerTaskDetails(b.dataset.serverTask)));
+    renderTasks();
     renderRetryQueue();
     renderExecutionHistoryOptions();
+    refreshServerA2ATaskOptions();
 }
 /* ── قائمة إعادة المحاولة (Stage 7): failed/dead_letter من مهام الخادم ── */
 function renderRetryQueue() {
     const list = $("retryQueueList");
     if (!list) return;
     if (!serverTasksAvailable) {
-        list.innerHTML = stateBlock({ text: "قائمة إعادة المحاولة غير متاحة — تحقق من نشر hub-agent-runtime وتطبيق الهجرة 166." });
+        list.innerHTML = stateBlock({ text: "قائمة إعادة المحاولة غير متاحة — تحقق من نشر hub-agent-runtime." });
         return;
     }
     const queued = serverTasks.filter((t) => ["failed", "dead_letter"].includes(t.status));
@@ -2111,8 +2256,9 @@ function openNewServerTask() {
             <label>الوصف <textarea class="form-control" id="nstDesc" rows="3" maxlength="2000" placeholder="ماذا يجب أن يفعل الوكيل؟"></textarea></label>
             <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                 <legend>الوكلاء (اختر واحدًا لـ Direct، اثنين لـ Review، اثنين أو أكثر لغيرهما)</legend>
-                ${["chatgpt", "muse", "claude", "hermes-agent"].map((k) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
-                    <input type="checkbox" value="${esc(k)}" ${k === "chatgpt" ? "checked" : ""}> ${esc(AGENT_NAME[k] || k)}</label>`).join("")}
+                ${serverTaskAgentOptions().length ? serverTaskAgentOptions().map((o, i) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                    <input type="checkbox" value="${esc(o.key)}" ${i === 0 ? "checked" : ""}> ${esc(o.label)}</label>`).join("")
+                    : '<p class="panel-subtitle">لا وكلاء متاحون — سجّل وكيلاً من صفحة الوكلاء أو كوّن تكامل مزوّد أولاً.</p>'}
             </fieldset>
             <label>الاستراتيجية
                 <select class="form-control" id="nstStrategy">
@@ -2130,7 +2276,7 @@ function openNewServerTask() {
                 </select></label>
             <label>عنوان جلسة تعاون جديدة (اختياري — يلزم لرسائل A2A بين الوكلاء)
                 <input type="text" class="form-control" id="nstSession" maxlength="200" placeholder="مثال: جلسة مراجعة التصميم"></label>
-            <p class="panel-subtitle">تُنشأ المهمة في ai_tasks على الخادم (مالكها أنت). التنفيذ ينادي المزوّد عبر hub-agent-runtime بعد تطبيق الهجرة 166.</p>
+            <p class="panel-subtitle">تُنشأ المهمة في ai_tasks على الخادم (مالكها أنت). التنفيذ ينادي المزوّد عبر hub-agent-runtime.</p>
             <p class="hub-secret-note" id="nstError" hidden></p>
             <button type="submit" class="btn btn-primary">إنشاء على الخادم</button>
         </form>`,
@@ -2168,21 +2314,21 @@ function openNewServerTask() {
     });
 }
 
-/* ── موافقات الخادم ── */
+/* ── موافقات الخادم — القائمة الوحيدة للموافقات ── */
 async function loadServerApprovals() {
     const { data, error } = await callHubRuntime(buildRuntimeBody("list_approvals", { status: "pending" }));
-    const list = $("serverApprovalList");
+    const list = $("approvalList");
     if (!list) return;
     if (error || !data) {
         serverApprovals = [];
         list.innerHTML = stateBlock({ text: `طلبات موافقة الخادم غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        $('sessionPendingApprovals').textContent = '—';
+        renderKpis();
         return;
     }
     serverApprovals = Array.isArray(data.approvals) ? data.approvals : [];
-    const note = $("serverApprovalNote");
-    if (note) note.textContent = serverApprovals.length
-        ? `${serverApprovals.length} طلب معلّق على الخادم — القرار بشري عبر hub-agent-runtime.`
-        : "لا طلبات موافقة معلّقة على الخادم.";
+    $('sessionPendingApprovals').textContent = String(serverApprovals.length);
+    renderKpis();
     list.innerHTML = serverApprovals.length ? serverApprovals.map((a) => `
         <article class="hub-approval-item ${a.risk === "high" ? "hub-approval-item--high" : ""}">
             <h3>${esc(a.proposed_action || a.action_kind || "طلب موافقة")}</h3>
@@ -2237,45 +2383,17 @@ async function loadServerApprovals() {
 let serverMemory = [];
 
 async function loadServerMemory() {
-    const list = $("serverMemoryList");
-    if (!list) return;
     const { data, error } = await callHubRuntime(buildRuntimeBody("memory_list", { limit: 50 }));
     if (error || !data) {
+        serverMemoryAvailable = false;
+        serverMemoryError = runtimeErrorNote(error) || "تعذّر الوصول.";
         serverMemory = [];
-        list.innerHTML = stateBlock({ text: `ذاكرة الخادم غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
-        return;
+    } else {
+        serverMemoryAvailable = true;
+        serverMemoryError = '';
+        serverMemory = Array.isArray(data.memory) ? data.memory : [];
     }
-    serverMemory = Array.isArray(data.memory) ? data.memory : [];
-    list.innerHTML = serverMemory.length ? serverMemory.map((m) => `
-        <article class="hub-memory-item">
-            <h3>${esc(m.title)} ${m.expired ? '<span class="pill status-neutral">منتهي</span>' : ''}</h3>
-            <p>${esc(String(m.content || "").slice(0, 300))}</p>
-            <p class="hub-memory-meta">النوع: ${esc(MEMORY_TYPE_LABEL[m.memory_type] || m.memory_type || "—")} · المستوى: ${esc(MEMORY_LEVEL_LABEL[m.access_level] || m.access_level || "—")} · التصنيف: ${esc(MEM_CAT_LABEL[m.category] || m.category || "—")} · المصدر: ${esc(m.source || "—")}</p>
-            <div class="hub-memory-actions">
-                <button type="button" class="btn btn-outline btn-sm" data-server-mem-access="${esc(m.id)}">إدارة الوصول</button>
-                <button type="button" class="btn btn-outline btn-sm" data-server-mem-del="${esc(m.id)}">حذف</button>
-            </div>
-        </article>`).join("") : stateBlock({ text: "لا عناصر في ذاكرة الخادم." });
-    list.querySelectorAll("[data-server-mem-access]").forEach((b) => b.addEventListener("click", () => openMemoryAccessModal(b.dataset.serverMemAccess)));
-    list.querySelectorAll("[data-server-mem-del]").forEach((b) => b.addEventListener("click", async () => {
-        const item = serverMemory.find((x) => x.id === b.dataset.serverMemDel);
-        const delModal = openModal({
-            title: "حذف عنصر من ذاكرة الخادم؟",
-            html: `<p>سيُحذف «${esc(item?.title || "")}» نهائيًا من ai_shared_memory. لا يمكن التراجع.</p>
-                <div class="hub-approval-actions">
-                    <button type="button" class="btn btn-danger btn-sm" id="srvMemDelConfirm">حذف نهائياً</button>
-                    <button type="button" class="btn btn-outline btn-sm" id="srvMemDelCancel">إلغاء</button>
-                </div>`,
-        });
-        $("srvMemDelCancel").addEventListener("click", () => delModal.close());
-        $("srvMemDelConfirm").addEventListener("click", async () => {
-            const r = await callHubRuntime(buildRuntimeBody("memory_delete", { memory_id: b.dataset.serverMemDel }));
-            if (r.error) { say(`تعذّر الحذف: ${runtimeErrorNote(r.error)}`, "error"); return; }
-            say("حُذف العنصر من ذاكرة الخادم.");
-            delModal.close();
-            await loadServerMemory();
-        });
-    }));
+    renderMemory();
 }
 
 function openServerMemoryForm() {
@@ -2293,7 +2411,7 @@ function openServerMemoryForm() {
                 </select></label>
             <label>النص <textarea class="form-control" id="srvMemText" rows="3" maxlength="20000" required></textarea></label>
             <label>ينتهي في (اختياري) <input type="datetime-local" class="form-control" id="srvMemExpires"></label>
-            <p class="panel-subtitle">الافتراضي «خاص»: لا وكيل يصل إليه حتى تمنحه صراحةً من «إدارة الوصول». يتطلب تطبيق الهجرة 167 حيًا.</p>
+            <p class="panel-subtitle">الافتراضي «خاص»: لا وكيل يصل إليه حتى تمنحه صراحةً من «إدارة الوصول».</p>
             <p class="hub-secret-note" id="srvMemError" hidden></p>
             <button type="submit" class="btn btn-primary">حفظ على الخادم</button>
         </form>`,
@@ -2327,7 +2445,7 @@ async function openMemoryAccessModal(memoryId) {
             <form class="hub-form-grid" id="memGrantForm" novalidate>
                 <label>الوكيل
                     <select class="form-control" id="memGrantAgent">
-                        ${AGENTS.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}
+                        ${[ORCHESTRATOR_AGENT, ...realAgents].map((a) => `<option value="${esc(a.slug || a.id)}">${esc(a.name)}</option>`).join("")}
                     </select></label>
                 <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                     <legend>الصلاحيات الممنوحة</legend>
@@ -2377,9 +2495,13 @@ async function loadServerUsage() {
     if (!block) return;
     const { data, error } = await callHubRuntime(buildRuntimeBody("get_usage", { days: 30 }));
     if (error || !data) {
+        lastUsageData = null;
         block.innerHTML = stateBlock({ text: `الاستخدام غير متاح — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        renderKpis();
         return;
     }
+    lastUsageData = data;
+    renderKpis();
     const t = data.totals || {};
     const providers = Object.entries(data.by_provider || {});
     block.innerHTML = `
@@ -2425,7 +2547,7 @@ async function loadServerBudgets() {
         return;
     }
     const rows = Array.isArray(data.budgets) ? data.budgets : [];
-    list.innerHTML = (data.persisted === false ? `<p class="panel-subtitle">${esc(data.note || "غير مطبَّقة بعد (الهجرة 167).")}</p>` : "")
+    list.innerHTML = (data.persisted === false ? `<p class="panel-subtitle">${esc(data.note || "غير مطبَّقة بعد.")}</p>` : "")
         + (rows.length ? rows.map((b) => `
         <article class="hub-memory-item">
             <h3>${esc(b.scope_type)}${b.scope_id ? ` — ${esc(b.scope_id)}` : ""} · ${esc(b.period)}</h3>
@@ -2550,7 +2672,8 @@ async function sendServerA2A(e) {
 /* ───────────────────────── التهيئة ───────────────────────── */
 // عزل المستخدم: الهوية من bootOwnerPage (session.user.id من Supabase) —
 // لا مصدر هوية مخترعاً. عند تبدّل المستخدم على نفس المتصفح تُمسح مفاتيح
-// المركز السبعة فقط ويُعاد البدء من البذور.
+// المركز المحلية فقط وتُصفَّر الحالة في الذاكرة؛ البيانات الحقيقية
+// تُعاد قراءتها من الخادم للمالك الجديد.
 function applyOwnerIsolation(boot) {
     const ownerId = boot?.session?.user?.id;
     if (typeof ownerId !== 'string' || !ownerId) return;
@@ -2562,18 +2685,25 @@ function applyOwnerIsolation(boot) {
         // جلسة ميمو وجلسة تعاونه مرجعان للمالك السابق — يُمسحان أيضًا
         // (المفتاحان حرفيًا هنا لأن حارس العزل يُنفَّذ في رمل بلا ثوابت الوحدة).
         try { localStorage.removeItem('mad3oom-agent-hub-mimo-session-v1'); localStorage.removeItem('mad3oom-agent-hub-mimo-collab-session-v1'); } catch (e) { /* تجاهل */ }
-        tasks = deepCopy(SEED_TASKS);
-        memory = deepCopy(SEED_MEMORY);
-        approvals = deepCopy(SEED_APPROVALS);
-        audit = [];
         settings = { ...DEFAULT_SETTINGS };
         drafts = {};
         mode = 'direct';
-        messages = deepCopy(SEED_MESSAGES);
+        messages = [];
+        realAgents = [];
+        agentsAvailable = null;
+        serverTasks = [];
+        serverTasksAvailable = null;
+        serverMemory = [];
+        serverMemoryAvailable = null;
+        serverApprovals = [];
+        serverActivity = [];
+        serverActivityAvailable = null;
+        serverIntegrations = [];
+        integrationsAvailable = null;
         hermesStatus = null; // تراكب حالة Hermes الحية يُصفَّر مع تبدّل المستخدم
         mimoStatus = null; // تراكب حالة ميمو الحية يُصفَّر مع تبدّل المستخدم
         try { localStorage.setItem(OWNER_KEY, ownerId); } catch (e) { /* تجاهل */ }
-        say('هذا المتصفح كان يحوي بيانات عرض لمستخدم آخر — مُسحت بيانات المركز المحلية وبدأت من البذرة التجريبية.');
+        say('هذا المتصفح كان يحوي بيانات مستخدم آخر — مُسحت البيانات المحلية وستُعاد قراءة بياناتك من الخادم.');
     } else if (!storedOwner) {
         try { localStorage.setItem(OWNER_KEY, ownerId); } catch (e) { /* تجاهل */ }
     }
@@ -2582,6 +2712,7 @@ function applyOwnerIsolation(boot) {
 async function init() {
     const boot = await bootOwnerPage();
     if (!boot) return;
+    dropLegacyDemoKeys();
     applyOwnerIsolation(boot);
     renderAgents();
     renderDirectory();
@@ -2591,17 +2722,18 @@ async function init() {
     renderMemory();
     renderActivity();
     renderIntegrations();
-    renderApprovals();
     renderAudit();
     renderAnalyticsBars();
     applyMode(mode, { silent: true });
 
-    // ربط الخادم (Phase 2): مهام/موافقات/A2A — فشلها لا يسقط الصفحة أبدًا،
-    // بل يُعرض كـ «غير متاح» مع السبب في اللوحات نفسها.
+    // ربط الخادم: وكلاء/تكاملات/مهام/موافقات/ذاكرة/نشاط — فشل أي منها
+    // لا يسقط الصفحة أبدًا، بل يُعرض كـ «غير متاح» مع السبب في اللوحات نفسها.
+    loadAgents();
+    loadIntegrations();
     loadServerTasks();
     loadServerApprovals();
     loadHermesStatus();
-    loadMimoStatus().then((s) => { if (s) { renderAgents(); renderDirectory(); renderParticipants(); } });
+    loadMimoStatus().then((s) => { if (s) { renderAgents(); renderDirectory(); renderParticipants(); renderKpis(); } });
     loadMimoHistory();
     loadServerMemory();
     loadServerUsage();
@@ -2612,16 +2744,12 @@ async function init() {
     if (refreshActivityBtn) refreshActivityBtn.addEventListener("click", loadServerActivity);
     const executionHistoryTask = $("executionHistoryTask");
     if (executionHistoryTask) executionHistoryTask.addEventListener("change", loadExecutionHistory);
-    const newServerTaskBtn = $("newServerTaskBtn");
-    if (newServerTaskBtn) newServerTaskBtn.addEventListener("click", openNewServerTask);
     const refreshServerTasksBtn = $("refreshServerTasksBtn");
     if (refreshServerTasksBtn) refreshServerTasksBtn.addEventListener("click", loadServerTasks);
     const refreshServerApprovalsBtn = $("refreshServerApprovalsBtn");
     if (refreshServerApprovalsBtn) refreshServerApprovalsBtn.addEventListener("click", loadServerApprovals);
     const refreshServerMemoryBtn = $("refreshServerMemoryBtn");
     if (refreshServerMemoryBtn) refreshServerMemoryBtn.addEventListener("click", loadServerMemory);
-    const newServerMemoryBtn = $("newServerMemoryBtn");
-    if (newServerMemoryBtn) newServerMemoryBtn.addEventListener("click", openServerMemoryForm);
     const refreshServerUsageBtn = $("refreshServerUsageBtn");
     if (refreshServerUsageBtn) refreshServerUsageBtn.addEventListener("click", loadServerUsage);
     const refreshToolsBtn = $("refreshToolsBtn");
@@ -2681,8 +2809,8 @@ async function init() {
     $('newAgentBtn').addEventListener('click', () => openNewAgent());
     $('newCollabBtn').addEventListener('click', openNewCollab);
     $('directoryNewBtn').addEventListener('click', () => openNewAgent());
-    $('newTaskBtn').addEventListener('click', openNewTask);
-    $('newMemoryBtn').addEventListener('click', () => openMemoryForm(null));
+    $('newTaskBtn').addEventListener('click', openNewServerTask);
+    $('newMemoryBtn').addEventListener('click', openServerMemoryForm);
     $('newDiscussionBtn').addEventListener('click', openNewCollab);
 
     // أنماط التعاون
@@ -2691,7 +2819,7 @@ async function init() {
     // الفلاتر
     $('directorySearch').addEventListener('input', renderDirectory);
     $('directoryTypeFilter').addEventListener('change', renderDirectory);
-    ['taskSearch', 'taskStatusFilter', 'taskAgentFilter', 'taskSort'].forEach((id) => $(id).addEventListener('input', renderTasks));
+    ['taskSearch', 'taskStatusFilter', 'taskSort'].forEach((id) => $(id).addEventListener('input', renderTasks));
     $('memorySearch').addEventListener('input', renderMemory);
     document.querySelectorAll('[data-mem-cat]').forEach((b) => b.addEventListener('click', () => {
         memCat = b.dataset.memCat;
@@ -2710,29 +2838,6 @@ async function init() {
         $('composerText').focus();
     });
     $('attachBtn').addEventListener('click', () => say('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
-
-    // إعادة تعيين بيانات العرض
-    $('resetDemoBtn').addEventListener('click', () => {
-        Object.values(LS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* تجاهل */ } });
-        // نسخ عميقة: كائنات البذور لا تُشارك أبداً — تعديل المهمة في مكانها
-        // كان يفسد البذرة نفسها فلا تعود بعد «إعادة التعيين».
-        // drafts = {} تمسح أيضاً مسودات الوكلاء اليتيمة (draft-agent-*) لأنها
-        // تعيش داخل drafts.
-        tasks = deepCopy(SEED_TASKS);
-        memory = deepCopy(SEED_MEMORY);
-        approvals = deepCopy(SEED_APPROVALS);
-        audit = [];
-        settings = { ...DEFAULT_SETTINGS };
-        drafts = {};
-        messages = deepCopy(SEED_MESSAGES);
-        mode = 'direct';
-        renderAgents(); renderDirectory(); renderParticipants(); renderTimeline();
-        renderTasks(); renderMemory(); renderActivity(); renderIntegrations();
-        renderApprovals(); renderAudit(); renderAnalyticsBars();
-        applyMode('direct', { silent: true });
-        document.querySelectorAll('[data-setting]').forEach((c) => { c.checked = !!settings[c.dataset.setting]; });
-        say('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
-    });
 }
 
 init().catch((err) => {
