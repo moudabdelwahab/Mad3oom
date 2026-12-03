@@ -203,7 +203,12 @@
                         <div class="hub-header-actions">
                             <button type="button" class="btn btn-outline btn-sm" id="dialogueStartBtn">ابدأ النقاش</button>
                             <button type="button" class="btn btn-sm hub-dialogue-stop" id="dialogueStopBtn" hidden>أوقف النقاش</button>
+                            <button type="button" class="btn btn-outline btn-sm" id="dialogueJoinBtn" hidden>شارك في النقاش</button>
                             <button type="button" class="btn btn-secondary btn-sm" id="newDiscussionBtn">بدء نقاش جديد</button>
+                        </div>
+                        <div class="hub-header-actions hub-export-actions">
+                            <button type="button" class="btn btn-outline btn-sm" id="exportMdBtn">تصدير المحادثة (Markdown)</button>
+                            <button type="button" class="btn btn-outline btn-sm" id="exportJsonBtn">تصدير المحادثة (JSON)</button>
                         </div></div>
                         <div class="hub-workspace">
                             <aside class="hub-participants" aria-label="المشاركون">
@@ -214,6 +219,7 @@
                                 <div class="hub-timeline" id="timeline" aria-live="polite"></div>
                                 <form class="hub-composer" id="composerForm" novalidate>
                                     <p class="hub-reply-hint" id="replyHint" hidden></p>
+                                    <p class="hub-dialogue-join-hint" id="dialogueJoinHint" hidden>النقاش جارٍ — رسالتك هنا تدخل الخيط المشترك مباشرةً، وسيرد عليها الوكيل في الدور التالي. الإيقاف ما زال من زر «أوقف النقاش».</p>
                                     <div class="hub-composer-row">
                                         <label class="visually-hidden" for="composerAgent">الوكيل الموجَّه إليه</label>
                                         <select class="form-control" id="composerAgent">

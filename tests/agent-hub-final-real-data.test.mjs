@@ -371,9 +371,9 @@ function seedIntegration(db, overrides) {
     return row;
 }
 
-test('(6) list_integrations: مسجّل في الموجّه (الإجمالي 39)؛ وبلا هوية → 401', async () => {
+test('(6) list_integrations: مسجّل في الموجّه (الإجمالي 40)؛ وبلا هوية → 401', async () => {
     assert.ok(HUB_RUNTIME_ACTIONS.includes('list_integrations'), 'list_integrations معلن');
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 40);
     const r = await handleHubRuntime(makeDeps(makeFakeDb(), null), { action: 'list_integrations' });
     assert.equal(r.status, 401);
 });
@@ -455,8 +455,8 @@ test('(7) JS: بلا بذور ولا زر إعادة تعيين ولا حالة 
     assert.ok(init.includes('loadAgents();'), 'init لا تحمّل الوكلاء الحقيقيين');
     assert.ok(init.includes('loadIntegrations();'), 'init لا تحمّل التكاملات الحقيقية');
     assert.ok(init.indexOf('dropLegacyDemoKeys();') < init.indexOf('loadAgents();'), 'الحذف يجب أن يسبق التحميل');
-    // الإجراء الجديد معلن (39 إجراءً) وبلا قراءة للعمود المشفّر في handlers.
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
+    // الإجراء الجديد معلن (40 إجراءً بعد إضافة rename_agent) وبلا قراءة للعمود المشفّر في handlers.
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 40);
     assert.ok(HUB_RUNTIME_ACTIONS.includes('list_integrations'));
     assert.doesNotMatch(read('supabase/functions/hub-agent-runtime/handlers.js'), /credentials_encrypted/);
 });
