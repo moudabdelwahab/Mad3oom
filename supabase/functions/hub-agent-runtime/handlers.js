@@ -72,6 +72,11 @@ function toHubError(error) {
     if (error instanceof HubError) return error;
     if (isMissingSchemaError(error)) return badRequest(REQUIRES_MIGRATION_166);
     if (error?.code === "23505") return conflict("طلب مكرر — يوجد سجل بنفس المفتاح بالفعل.");
+    // أخطاء خالصة (مثل assertLegalTransition) تحمل status/code رقميين
+    // بلا أن تكون HubError — يُحترم status بدل تحويلها إلى 500.
+    if (typeof error?.status === "number" && error.status >= 400 && error.status < 600) {
+        return new HubError(error.status, error.message || "خطأ", error.code ? { code: error.code } : undefined);
+    }
     return new HubError(500, "حدث خطأ غير متوقع: " + (error?.message || "سبب غير معروف"));
 }
 
@@ -683,10 +688,10 @@ async function handleExecute(deps, body) {
         memoryIds: body?.memory_ids, sessionId: task.session_id,
     });
     if (step.deduped && step.ok) {
-        return { status: 200, json: { execution_id: step.execution.id, task_id: task.id, status: task.status, reply: step.text, usage: step.usage, latency_ms: step.latency_ms, model: step.model, provider: step.provider, deduped: true } };
+        return { status: 200, json: { execution_id: step.execution.id, task_id: task.id, status: running.status, reply: step.text, usage: step.usage, latency_ms: step.latency_ms, model: step.model, provider: step.provider, deduped: true } };
     }
     if (step.deduped && !step.ok) {
-        return { status: 502, json: { error: step.error, failure_code: step.failureCode, retryable: step.retryable, execution_id: step.execution.id, task_id: task.id, status: task.status, deduped: true } };
+        return { status: 502, json: { error: step.error, failure_code: step.failureCode, retryable: step.retryable, execution_id: step.execution.id, task_id: task.id, status: running.status, deduped: true } };
     }
     const finalTask = await applyStepOutcome(deps.adminClient, deps, running, step);
     await audit(deps.adminClient, deps, {
@@ -704,13 +709,20 @@ async function handleExecute(deps, body) {
 async function handleRunStrategy(deps, body) {
     const caller = requireCaller(deps);
     const taskId = String(body?.task_id || "");
-    const strategy = String(body?.strategy || "");
     if (!taskId) throw badRequest("task_id مطلوب.");
     const task = await loadTaskOr404(deps.adminClient, caller, taskId);
     const norm = normalizeTaskStatus(task.status);
     if (isTerminalTaskStatus(task.status)) throw badRequest(`المهمة في حالة نهائية («${norm}») — لا استراتيجية جديدة.`);
     if (norm === "running") throw conflict("المهمة قيد التنفيذ بالفعل.");
-    const plan = planStrategy(strategy, body?.agents);
+    // الاستراتيجية والوكلاء: من الطلب أولًا، وإلا من المهمة المخزنة
+    // (استراتيجيتها + إسناداتها) — بلا strategy مجهولة «» عند إغفالها.
+    const strategy = String(body?.strategy || task.strategy || "direct");
+    let agentRefs = Array.isArray(body?.agents) ? body.agents : [];
+    if (!agentRefs.length) {
+        const assignments = await selectRows(deps.adminClient, "ai_task_assignments", "*", [["task_id", task.id]]);
+        agentRefs = assignments.map((a) => ({ agent_id: a.agent_id || null, agent_key: a.agent_key || null, role: a.role || "assignee" }));
+    }
+    const plan = planStrategy(strategy, agentRefs);
     if (!plan.ok) throw badRequest(plan.error);
     const promptErrors = validatePromptInput(body);
     if (promptErrors.length) throw badRequest(promptErrors[0]);
@@ -767,9 +779,25 @@ async function handleRunStrategy(deps, body) {
         return [...baseMessages, { role: "user", content: `نتائج الخطوات السابقة (ابنِ عليها ولا تعِدها):\n${prior}` }];
     };
 
+    // خطوة قد ترمي (وكيل غير موجود، تكامل مفقود) — تُحوَّل إلى خطوة فاشلة
+    // بدل ترك المهمة عالقة في running بلا نتيجة.
+    const safeRunOne = async (...args) => {
+        try {
+            return await runOne(...args);
+        } catch (e) {
+            return {
+                ok: false, kind: args[3] || "execute", agent: args[0]?.agent_key || null,
+                error: String(e?.message || "فشلت الخطوة"),
+                failureCode: typeof e?.code === "string" ? e.code : "unknown",
+                retryable: e?.retryable === true,
+                execution: { id: null },
+            };
+        }
+    };
+
     if (strategy === "parallel") {
         const settled = await Promise.allSettled(
-            plan.steps[0].agents.map((a, i) => runOne(a, baseMessages, `parallel-${i}`, "execute")),
+            plan.steps[0].agents.map((a, i) => safeRunOne(a, baseMessages, `parallel-${i}`, "execute")),
         );
         for (const s of settled) {
             if (s.status === "fulfilled") stepsOut.push(s.value);
@@ -796,10 +824,14 @@ async function handleRunStrategy(deps, body) {
         const st = plan.steps[i];
         if (st.kind === "await-approval") break;
         if (st.kind === "coordinate") {
-            const coord = await runOne(st.agent, [
+            const coord = await safeRunOne(st.agent, [
                 { role: "user", content: `خطط لتنفيذ هذه المهمة في خطوات قصيرة قابلة للتنفيذ، ثم أعد الخطة كنص:\n${baseMessages.map((m) => m.content).join("\n")}` },
             ], "coordinate", "coordinate");
             stepsOut.push(coord);
+            if (!coord.ok) {
+                const finalTask = await applyStepOutcome(deps.adminClient, deps, running, coord);
+                return { status: 502, json: { error: coord.error, failure_code: coord.failureCode, task_id: task.id, status: finalTask.status, strategy, steps: stepsOut.map((s) => ({ kind: s.kind, agent: s.agent, ok: s.ok })) } };
+            }
             if (coord.ok && !coord.skipped && coord.text) coordinatorContext = coord.text.slice(0, 2000);
             if (coord.ok && coord.skipped) coordinatorContext = `${task.title}\n${task.description || ""}`.slice(0, 2000);
             continue;
@@ -809,7 +841,7 @@ async function handleRunStrategy(deps, body) {
             const reviewMessages = [
                 { role: "user", content: `راجع ناتج العامل أدناه على المهمة «${task.title}» — اذكر الملاحظات والعيوب والاقتراحات. القرار النهائي بشري ولن يُتخذ من نصك:\n\n${String(workerOutput).slice(0, 4000)}` },
             ];
-            const rev = await runOne(st.agent, reviewMessages, "review", "review");
+            const rev = await safeRunOne(st.agent, reviewMessages, "review", "review");
             stepsOut.push(rev);
             if (!rev.ok) {
                 const finalTask = await applyStepOutcome(deps.adminClient, deps, running, rev);
@@ -821,7 +853,7 @@ async function handleRunStrategy(deps, body) {
         const messages = coordinatorContext
             ? [...contextMessages(), { role: "user", content: `خطة المنسّق:\n${coordinatorContext}` }]
             : contextMessages();
-        const one = await runOne(st.agent, messages, `step-${i}`, "execute");
+        const one = await safeRunOne(st.agent, messages, `step-${i}`, "execute");
         stepsOut.push(one);
         if (!one.ok) {
             const finalTask = await applyStepOutcome(deps.adminClient, deps, running, one);
