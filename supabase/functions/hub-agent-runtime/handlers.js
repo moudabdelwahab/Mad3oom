@@ -50,6 +50,9 @@ export const HUB_RUNTIME_ACTIONS = [
     "list_executions", "send_message", "list_messages",
     "list_approvals", "decide_approval", "dispatch_claim",
     "create_session",
+    // المراقبة (Phase 3 — Stage 7): قراءة سجل التدقيق (ai_agent_activity)
+    // للمالك/الإداري فقط — بلا كتابة من هذا الإجراء.
+    "list_activity",
     // Phase 3 — الحوكمة: ذاكرة + موافقات + أدوات + ميزانية.
     "memory_create", "memory_list", "memory_get", "memory_update", "memory_delete",
     "memory_search", "memory_grant", "memory_revoke", "memory_list_permissions",
@@ -97,7 +100,10 @@ function toHubError(error) {
     if (typeof error?.status === "number" && error.status >= 400 && error.status < 600) {
         return new HubError(error.status, error.message || "خطأ", error.code ? { code: error.code } : undefined);
     }
-    return new HubError(500, "حدث خطأ غير متوقع: " + (error?.message || "سبب غير معروف"));
+    // 500 عامدًا بلا نص خطأ خام: نص قاعدة البيانات/المزوّد قد يكشف تفاصيل
+    // مخطط داخلية؛ التفصيل يبقى في سجل التنفيذات (error_message) والتدقيق
+    // (failure_code) — لا يُعاد إلى العميل.
+    return new HubError(500, "حدث خطأ غير متوقع — راجع سجلات الخادم.");
 }
 
 // ----------------------------------------------------------------------------
@@ -527,6 +533,16 @@ async function executeStep(deps, ctx) {
 
     // (3) الذاكرة المسموحة فقط (deny-by-default) تُلحَق كسياق نظام.
     const mem = await loadPermittedMemoryContext(db, deps, task, agent, ctx.memoryIds);
+    // رفض الوصول حدث أمني قابل للمراقبة: يُدوَّن مجمَّعًا (عدد فقط — بلا
+    // محتوى ذاكرة وبلا معرّفات عناصر، فبعضها قد يخص مالكًا آخر).
+    if (mem.denied > 0) {
+        await audit(db, deps, {
+            owner_id: task.owner_id, session_id: task.session_id,
+            agent_id: agent.agent_id, agent_key: agent.agent_key,
+            action: "memory.access_denied",
+            details: { task_id: task.id, denied: mem.denied, loaded: mem.loaded.length },
+        });
+    }
     const messages = ctx.messages.slice();
     const systemText = [ctx.system || "", mem.context].filter(Boolean).join("\n");
     if (systemText) messages.unshift({ role: "system", content: systemText });
@@ -561,6 +577,7 @@ async function executeStep(deps, ctx) {
         result = await deps.executeProvider({
             provider: ctx.provider,
             integrationId: ctx.integrationId,
+            ownerId: task.owner_id,
             model: ctx.model || null,
             messages,
             maxTokens: ctx.maxTokens,
@@ -625,7 +642,10 @@ async function executeStep(deps, ctx) {
     };
 }
 
-/** يطبّق نتيجة خطوة على المهمة (نجاح/فشل/إعادة محاولة/رسالة ميتة). */
+/** يطبّق نتيجة خطوة على المهمة (نجاح/فشل/إعادة محاولة/رسالة ميتة).
+ *  التدقيق هنا مركزي لكل المسارات (execute/run_strategy/dispatch_claim):
+ *  نجاح → task.executed؛ رسالة ميتة → task.dead_letter؛ الفشل نفسه
+ *  مدوَّن في executeStep (task.execution_failed) فلا يُكرَّر هنا. */
 async function applyStepOutcome(db, deps, task, step) {
     const attempts = (task.attempts || 0) + 1;
     if (step.ok) {
@@ -639,6 +659,11 @@ async function applyStepOutcome(db, deps, task, step) {
             error_message: null,
             updated_at: nowIso(deps),
         }, [["id", task.id]]);
+        await audit(db, deps, {
+            owner_id: task.owner_id, session_id: task.session_id,
+            action: "task.executed",
+            details: { task_id: task.id, execution_id: step.execution?.id || null, status: "completed" },
+        });
         return updated[0];
     }
     const maxAttempts = task.max_attempts || DEFAULT_MAX_ATTEMPTS;
@@ -665,6 +690,11 @@ async function applyStepOutcome(db, deps, task, step) {
             dead_letter_reason: `استُنفدت المحاولات (${attempts}/${maxAttempts}) — آخر خطأ: ${(step.error || "").slice(0, 200)}`,
             updated_at: nowIso(deps),
         }, [["id", task.id]]);
+        await audit(db, deps, {
+            owner_id: task.owner_id, session_id: task.session_id,
+            action: "task.dead_letter",
+            details: { task_id: task.id, execution_id: step.execution?.id || null, attempts, max_attempts: maxAttempts, failure_code: step.failureCode || "unknown" },
+        });
         return updated[0];
     }
     // قابل لإعادة المحاولة ومحاولات باقية → يعود pending مع موعد التراجع.
@@ -965,13 +995,10 @@ async function handleExecute(deps, body) {
     if (step.deduped && !step.ok) {
         return { status: 502, json: { error: step.error, failure_code: step.failureCode, retryable: step.retryable, execution_id: step.execution.id, task_id: task.id, status: running.status, deduped: true } };
     }
+    // النتيجة النهائية يطبّقها applyStepOutcome مع تدقيقها المركزي
+    // (task.executed / task.dead_letter)؛ والفشل مدوَّن في executeStep
+    // (task.execution_failed) — لا تدقيق مكرر هنا.
     const finalTask = await applyStepOutcome(deps.adminClient, deps, running, step);
-    await audit(deps.adminClient, deps, {
-        owner_id: task.owner_id, session_id: task.session_id,
-        agent_id: target.agent.agent_id, agent_key: target.agent.agent_key,
-        action: step.ok ? "task.executed" : "task.execution_failed",
-        details: { task_id: task.id, execution_id: step.execution.id, status: finalTask.status },
-    });
     if (step.ok) {
         return { status: 200, json: { execution_id: step.execution.id, task_id: task.id, status: finalTask.status, reply: step.text, usage: step.usage, latency_ms: step.latency_ms, model: step.model, provider: step.provider, deduped: false, memory_loaded: step.memoryLoaded || [], memory_denied: step.memoryDenied || 0 } };
     }
@@ -1243,6 +1270,31 @@ async function handleListExecutions(deps, body) {
     const rows = await selectRows(deps.adminClient, "ai_task_executions", "*", [["task_id", taskId]]);
     rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
     return { status: 200, json: { task_id: task.id, executions: rows.slice(0, 50) } };
+}
+
+async function handleListActivity(deps, body) {
+    const caller = requireCaller(deps);
+    const db = deps.adminClient;
+    let rows = await selectRows(db, "ai_agent_activity", "*");
+    // عزل المالك: غير الإداري يرى صفوفه فقط (owner_id = هويته)؛ صفوف بلا
+    // مالك (لا يكتبها هذا الـ runtime أصلًا) إدارية فقط. الإداري يرى الكل
+    // ويمكنه التصفية بـ owner_id. التفاصيل المعادة آمنة أصلًا (معرّفات
+    // وأكواد فقط — بلا محتوى مطالبات أو ذاكرة أو أسرار).
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    if (body?.owner_id && caller.isAdmin) rows = rows.filter((r) => r.owner_id === body.owner_id);
+    if (body?.task_id) rows = rows.filter((r) => (r.details?.task_id || null) === body.task_id);
+    if (body?.session_id) rows = rows.filter((r) => r.session_id === body.session_id);
+    // ملاحظة: body.action هو اسم إجراء الموجّه (list_activity) — لا يُستخدم
+    // كفلتر؛ فلتر بادئة فعل التدقيق يأتي في body.activity_action.
+    if (body?.activity_action) rows = rows.filter((r) => String(r.action || "").startsWith(String(body.activity_action)));
+    if (body?.agent_key) rows = rows.filter((r) => r.agent_key === body.agent_key);
+    rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const limit = Math.min(Math.max(1, Number(body?.limit) || 50), 100);
+    const safe = rows.slice(0, limit).map((r) => ({
+        id: r.id, action: r.action, agent_key: r.agent_key || null,
+        session_id: r.session_id || null, details: r.details || {}, created_at: r.created_at,
+    }));
+    return { status: 200, json: { activity: safe, total: rows.length } };
 }
 
 async function handleSendMessage(deps, body) {
@@ -2100,7 +2152,7 @@ async function sweepStaleExecutions(db, deps) {
         await audit(db, deps, {
             owner_id: task.owner_id, session_id: task.session_id,
             action: "dispatcher.stale_swept",
-            details: { task_id: task.id, attempts },
+            details: { task_id: task.id, attempts, outcome: attempts >= maxAttempts ? "dead_letter" : "requeued" },
         });
     }
     return swept;
@@ -2143,6 +2195,11 @@ async function handleDispatchClaim(deps, body) {
                 error_message: String(e?.message || "").slice(0, 500),
                 updated_at: nowIso(deps),
             }, [["id", task.id]]);
+            await audit(db, deps, {
+                owner_id: task.owner_id, session_id: task.session_id,
+                action: "dispatcher.skipped",
+                details: { task_id: task.id, reason: "no_agent_or_integration" },
+            });
             skipped.push({ task_id: task.id, reason: String(e?.message || "") });
             continue;
         }
@@ -2191,6 +2248,11 @@ async function handleDispatchClaim(deps, body) {
             return { status: 200, json: { claimed: false, deduped: true, task_id: task.id, swept, skipped } };
         }
         const finalTask = await applyStepOutcome(db, deps, task, step);
+        await audit(db, deps, {
+            owner_id: task.owner_id, session_id: task.session_id,
+            action: "dispatcher.claimed",
+            details: { task_id: task.id, execution_id: step.execution?.id || null, status: finalTask.status, ok: step.ok },
+        });
         return {
             status: 200,
             json: {
@@ -2250,6 +2312,7 @@ export async function handleHubRuntime(deps, body) {
             case "delete_budget": return await handleDeleteBudget(deps, body);
             case "dispatch_claim": return await handleDispatchClaim(deps, body);
             case "create_session": return await handleCreateSession(deps, body);
+            case "list_activity": return await handleListActivity(deps, body);
             default: throw badRequest("action غير معروف.");
         }
     } catch (e) {

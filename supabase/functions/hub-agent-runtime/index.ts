@@ -200,15 +200,51 @@ async function executeProviderReal(adminClient: any, params: {
     };
 }
 
+/** كتابة فشل مزوّد في ai_integration_logs (best-effort) — مصدر صحة المزوّدين
+ *  مع ai_usage_events (النجاح). التفصيل كود + رسالة مقتطعة فقط: بلا مفاتيح
+ *  وبلا محتوى مطالبات وبلا أسرار. النجاح لا يُكتب هنا (logUsage يغطيه). */
+async function logIntegrationFailure(adminClient: any, params: {
+    ownerId?: string | null; userId?: string | null; provider: string; error: any;
+}) {
+    try {
+        const code = typeof params.error?.code === "string" && params.error.code ? params.error.code : "unknown";
+        const detail = `${code}: ${String(params.error?.message || "فشل نداء المزوّد")}`.slice(0, 500);
+        await adminClient.from("ai_integration_logs").insert({
+            owner_id: params.ownerId || params.userId || null,
+            provider: params.provider,
+            event: "provider_call_failed",
+            success: false,
+            detail,
+        });
+    } catch { /* best-effort — فشل التدقيق لا يُفشل الطلب */ }
+}
+
 Deno.serve(async (req: Request) => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
     if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
+    // سجل منظم: سطر JSON واحد لكل طلب (بلا أسرار وبلا محتوى مطالبات) —
+    // معرّف الارتباط من الترويسة x-request-id أو مولَّد؛ يُعاد في 500.
+    const requestId = req.headers.get("x-request-id") || crypto.randomUUID();
+    const startedAt = Date.now();
+    const logLine = (action: string, status: number, taskId?: string | null) => {
+        console.log(JSON.stringify({
+            level: "info", fn: "hub-agent-runtime", request_id: requestId,
+            action: action || "", status, latency_ms: Date.now() - startedAt,
+            ...(taskId ? { task_id: taskId } : {}),
+        }));
+    };
+    const done = (body: unknown, status: number, action = "", taskId?: string | null) => {
+        logLine(action, status, taskId);
+        return jsonResponse(body, status);
+    };
+
     try {
         let body: Record<string, any>;
-        try { body = await req.json(); } catch { return jsonResponse({ error: "Invalid JSON body" }, 400); }
+        try { body = await req.json(); } catch { return done({ error: "Invalid JSON body" }, 400); }
 
         const action = String(body?.action || "");
+        const taskId = typeof body?.task_id === "string" ? body.task_id : null;
         const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
         // dispatch_claim: المجدول فقط — سرّ الترويسة أو service_role داخلي.
@@ -219,9 +255,9 @@ Deno.serve(async (req: Request) => {
             const viaInternal = !!caller?.internal;
             if (!viaSecret && !viaInternal) {
                 if (!SCHEDULER_SECRET) {
-                    return jsonResponse({ error: "الموزّع غير مهيأ: HUB_SCHEDULER_SECRET غير مضبوط — لا مطالبة بلا سرّ." }, 503);
+                    return done({ error: "الموزّع غير مهيأ: HUB_SCHEDULER_SECRET غير مضبوط — لا مطالبة بلا سرّ." }, 503, action, taskId);
                 }
-                return jsonResponse({ error: "dispatch_claim للمجدول فقط (x-scheduler-secret غير صالح)." }, 403);
+                return done({ error: "dispatch_claim للمجدول فقط (x-scheduler-secret غير صالح)." }, 403, action, taskId);
             }
             const result = await handleHubRuntime({
                 adminClient,
@@ -231,13 +267,20 @@ Deno.serve(async (req: Request) => {
                 random: Math.random,
                 newId: () => crypto.randomUUID(),
                 resolveIntegration: (provider: string) => resolveIntegration(adminClient, provider),
-                executeProvider: (params: any) => executeProviderReal(adminClient, { ...params, userId: caller?.userId || null }),
+                executeProvider: async (params: any) => {
+                    try {
+                        return await executeProviderReal(adminClient, { ...params, userId: caller?.userId || null });
+                    } catch (e) {
+                        await logIntegrationFailure(adminClient, { ownerId: params?.ownerId || null, userId: caller?.userId || null, provider: params?.provider || "unknown", error: e });
+                        throw e;
+                    }
+                },
             }, body);
-            return jsonResponse(result.json, result.status);
+            return done(result.json, result.status, action, taskId);
         }
 
         const caller = await resolveCaller(req, body);
-        if (!caller) return jsonResponse({ error: "Unauthorized — يلزم JWT مستخدم صالح." }, 401);
+        if (!caller) return done({ error: "Unauthorized — يلزم JWT مستخدم صالح." }, 401, action, taskId);
 
         const result = await handleHubRuntime({
             adminClient,
@@ -247,15 +290,27 @@ Deno.serve(async (req: Request) => {
             random: Math.random,
             newId: () => crypto.randomUUID(),
             resolveIntegration: (provider: string) => resolveIntegration(adminClient, provider),
-            executeProvider: (params: any) => executeProviderReal(adminClient, {
-                ...params,
-                sessionId: body.session_id || null,
-                userId: caller.userId,
-            }),
+            executeProvider: async (params: any) => {
+                try {
+                    return await executeProviderReal(adminClient, {
+                        ...params,
+                        sessionId: body.session_id || null,
+                        userId: caller.userId,
+                    });
+                } catch (e) {
+                    await logIntegrationFailure(adminClient, { ownerId: params?.ownerId || null, userId: caller.userId, provider: params?.provider || "unknown", error: e });
+                    throw e;
+                }
+            },
         }, body);
-        return jsonResponse(result.json, result.status);
+        return done(result.json, result.status, action, taskId);
     } catch (err) {
-        console.error("[hub-agent-runtime] unexpected error:", err);
-        return jsonResponse({ error: "حدث خطأ غير متوقع: " + (err as Error).message }, 500);
+        // نص الخطأ الخام لا يُعاد إلى العميل (قد يكشف تفاصيل داخلية)؛
+        // يُسجَّل مقتطعًا في سجلات الدالة فقط، مع معرّف الارتباط.
+        console.error(JSON.stringify({
+            level: "error", fn: "hub-agent-runtime", request_id: requestId,
+            message: String((err as Error)?.message || err).slice(0, 500),
+        }));
+        return jsonResponse({ error: "حدث خطأ غير متوقع — راجع سجلات الخادم.", request_id: requestId }, 500);
     }
 });
