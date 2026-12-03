@@ -89,20 +89,21 @@ test('168: role CHECK covers every role the runtime writes (coordinator fix)', (
   assert.match(runner, /reapply-coordinator verified/);
 });
 
-test('168: FK delete semantics — nullable + SET NULL + end-orphan trigger (blocker 1)', () => {
+test('168: FK delete semantics — NOT NULL + RESTRICT, no orphan trigger (decision B)', () => {
   const sql = read(M168);
-  assert.match(sql, /parent_agent_id uuid references public\.ai_agents\(id\) on delete set null/);
-  assert.match(sql, /child_agent_id uuid references public\.ai_agents\(id\) on delete set null/);
-  assert.doesNotMatch(sql, /parent_agent_id uuid not null/);
-  assert.doesNotMatch(sql, /child_agent_id uuid not null/);
-  assert.match(sql, /trg_end_orphaned_relationship/);
-  assert.match(sql, /end_orphaned_relationship\(\)/);
-  assert.match(sql, /parent_deleted/);
-  assert.match(sql, /child_deleted/);
-  // التراجع يسقط الـ trigger والدالة الجديدين.
+  assert.match(sql, /parent_agent_id uuid not null references public\.ai_agents\(id\) on delete restrict/);
+  assert.match(sql, /child_agent_id uuid not null references public\.ai_agents\(id\) on delete restrict/);
+  assert.doesNotMatch(sql, /on delete set null/i);
+  assert.doesNotMatch(sql, /trg_end_orphaned_relationship/);
+  assert.doesNotMatch(sql, /end_orphaned_relationship\(\)/);
+  assert.doesNotMatch(sql, /parent_deleted/);
+  assert.doesNotMatch(sql, /child_deleted/);
+  // التراجع لا يسقط trigger/دالة الإنهاء — أُلغيا مع البديل (أ).
   const r168 = read(R168);
-  assert.match(r168, /drop trigger if exists trg_end_orphaned_relationship/);
-  assert.match(r168, /drop function if exists public\.end_orphaned_relationship\(\)/);
+  assert.doesNotMatch(r168, /trg_end_orphaned_relationship/);
+  assert.doesNotMatch(r168, /end_orphaned_relationship/);
+  // لماذا RESTRICT لا NO ACTION؟ الفحص فوري عند الحذف، بلا تأجيل.
+  assert.match(sql, /لماذا RESTRICT لا NO ACTION/);
 });
 
 test('168: cycle guard serializes concurrent writers — advisory lock (blocker 2)', () => {
@@ -160,8 +161,9 @@ test('Rollback files drop only the new objects (§12)', () => {
   const r168 = read(R168);
   assert.match(r168, /drop trigger if exists trg_prevent_agent_cycle/);
   assert.match(r168, /drop function if exists public\.prevent_agent_cycle\(\)/);
-  assert.match(r168, /drop trigger if exists trg_end_orphaned_relationship/);
-  assert.match(r168, /drop function if exists public\.end_orphaned_relationship\(\)/);
+  // بلا trigger/دالة إنهاء يتيم — أُلغيا مع البديل (أ) في قرار (ب).
+  assert.doesNotMatch(r168, /trg_end_orphaned_relationship/);
+  assert.doesNotMatch(r168, /end_orphaned_relationship/);
   assert.match(r168, /drop table if exists public\.ai_agent_team_settings/);
   assert.match(r168, /drop table if exists public\.ai_agent_relationships/);
   assert.match(r168, /drop constraint if exists ai_session_participants_role_check/);

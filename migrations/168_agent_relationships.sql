@@ -17,11 +17,13 @@
 --      المباشرة (CHECK) وغير المباشرة (CTE تكراري + أقفال صفوف، §2.4).
 --      + قفل استشاري واحد يسرّع كل كتّاب العلاقات (إصلاح مانع التزامن
 --      2026-12-03: سلسلة فارغة = لا صفوف تُقفل — انظر §2.4-2).
---   3ب. end_orphaned_relationship() + trigger — دلالات حذف FK (مانع 1):
---      parent/child قابلان لـ NULL عمدًا (ON DELETE SET NULL)؛ وحذف وكيل
---      يُنهي علاقاته (status='ended' + ended_reason 'parent_deleted' /
---      'child_deleted') عبر trigger — التاريخ محفوظ لا محذوف، والصف اليتيم
---      المنتهي لا يحجب أبًا جديدًا (الفهرس الجزئي active فقط).
+--   3ب. دلالات حذف FK — البديل (ب) بقرار صريح من محمود 2026-12-03 (انظر
+--      HYBRID_FK_REWRITE_B_REPORT.md): parent/child ‏NOT NULL‏ مع
+--      ON DELETE RESTRICT؛ وحذف وكيل له أي علاقة يُرفض (23503) — بما فيها
+--      الصفوف المنتهية، لأن RESTRICT يفحص وجود الصف لا حالته (مثبت تنفيذًا:
+--      حذف بعد الإنهاء → 23503 مجددًا). فالطريق الوحيد لحذف الوكيل هو حذف
+--      صفوف علاقاته أولًا — وهذا يمحو التاريخ (ثمن (ب)). ولا trigger إنهاء
+--      يتيم: أُلغي مع البديل (أ).
 --   4. الفهرس الفريد الجزئي لأب نشط واحد (قرار أ).
 --   5. CHECK الدور على ai_session_participants.role ‏(participant/child/invitee/coordinator)‏
 --      (§2.3 — القيم الحية participant ‏×5‏ + coordinator ‏×2‏، بلا NULL —
@@ -62,14 +64,16 @@
 -- ----------------------------------------------------------------------------
 
 -- ── 1) جدول العلاقات — مصدر الحقيقة الوحيد للأبوة ──────────────────────────
--- parent/child قابلان لـ NULL عمدًا (بلا NOT NULL): FK بـ ON DELETE SET NULL
--- يحتاج NULL عند حذف وكيل — وإلا فشل الحذف بانتهاك NOT NULL (مثبت تنفيذًا
--- 2026-12-03 قبل الإصلاح). والإدراج بطرف NULL مرفوض بـ trigger أدناه
--- (end_orphaned_relationship) — فالـ NULL لا يأتي إلا من فعل FK عند الحذف.
+-- parent/child ‏NOT NULL‏ مع ON DELETE RESTRICT (قرار (ب)): حذف وكيل له أي
+-- علاقة يُرفض (23503 foreign_key_violation) حتى تُحذف صفوف علاقاته — بما
+-- فيها المنتهية (RESTRICT يفحص وجود الصف لا حالته؛ والإنهاء الصريح وحده
+-- لا يرفع الحجب — مثبت تنفيذًا 2026-12-03). لماذا RESTRICT لا NO ACTION؟
+-- RESTRICT يُفحص فورًا عند الحذف ولا يمكن تأجيله لنهاية المعاملة، فيفشل
+-- الحذف المحظور بخطأ واضح في البيان نفسه لا عند COMMIT.
 create table if not exists public.ai_agent_relationships (
     id uuid primary key default gen_random_uuid(),
-    parent_agent_id uuid references public.ai_agents(id) on delete set null,
-    child_agent_id uuid references public.ai_agents(id) on delete set null,
+    parent_agent_id uuid not null references public.ai_agents(id) on delete restrict,
+    child_agent_id uuid not null references public.ai_agents(id) on delete restrict,
     relationship_type text not null default 'independent'
         check (relationship_type in ('independent')),
     status text not null default 'active'
@@ -89,8 +93,8 @@ comment on table public.ai_agent_relationships is
     'العامل (ai_workers) ليس صف ai_agents فلا يدخل هذا الجدول أبدًا (F3) — '
     'أبوة العامل عمود parent_agent_id في ai_workers وحده. '
     'إنهاء العلاقة وإعادة التعيين يحفظان التاريخ (صفوف ended لا حذف). '
-    'حذف وكيل يُصفّر طرفه (FK SET NULL) ويُنهي الصف عبر trigger '
-    'end_orphaned_relationship (ended_reason parent_deleted/child_deleted).';
+    'حذف وكيل له علاقة يُرفض (ON DELETE RESTRICT) — بما فيها الصفوف المنتهية؛ '
+    'والطريق الوحيد للحذف هو حذف صفوف العلاقات أولًا (يمحو التاريخ).';
 
 -- أب نشط واحد لكل ابن (قرار أ): فهرس فريد جزئي — يرفض أبًا نشطًا ثانيًا
 -- على مستوى قاعدة البيانات. إعادة التعيين = إنهاء الصف النشط
@@ -204,52 +208,6 @@ create trigger trg_prevent_agent_cycle
     on public.ai_agent_relationships
     for each row execute function public.prevent_agent_cycle();
 
--- ── 2ب) دالة إنهاء العلاقة اليتيمة + trigger (دلالات حذف FK — مانع 1) ─────
--- عند حذف وكيل: فعل FK يصفّر طرفه (SET NULL) فيُنهي هذا الـ trigger الصف
--- في نفس البيان (status='ended' + ended_at + ended_reason صريح) — فالصف
--- اليتيم المنتهي: (أ) تاريخ محفوظ لا محذوف؛ (ب) لا يحجب أبًا جديدًا للابن
--- الباقي (الفهرس الجزئي active فقط)؛ (ج) لا يدخل فحص الدائرة (active فقط).
--- والإدراج بطرف NULL مرفوض: العلاقة تُنشأ بين وكيلين قائمين دائمًا.
--- ترتيب التنفيذ الأبجدي ('trg_end_...' قبل 'trg_prevent_...') يجعل هذا
--- الـ trigger يعمل أولًا، فيرى prevent_agent_cycle الصف منتهيًا فيتخطاه.
--- وإن عُكس الترتيب لسبب ما: فحص الدائرة مع أب NULL لا يجد سلسلة فيمرّ
--- أيضًا — فلا مسار يرفض تصفير FK.
-create or replace function public.end_orphaned_relationship()
-returns trigger
-language plpgsql
-as $$
-begin
-    if tg_op = 'INSERT' then
-        if new.parent_agent_id is null or new.child_agent_id is null then
-            raise exception 'علاقة بلا طرف مرفوضة: parent_agent_id و child_agent_id إلزاميان عند الإنشاء'
-                using errcode = 'check_violation';
-        end if;
-        return new;
-    end if;
-    -- UPDATE: تصفير طرف (فعل FK عند حذف وكيل) يُنهي الصف — إلا إن كان
-    -- منتهيًا أصلًا (فيُحفَظ سبب الإنهاء الأصلي وتاريخه بلا كتابة فوقهما).
-    if (new.parent_agent_id is null or new.child_agent_id is null)
-        and old.status <> 'ended' then
-        new.status := 'ended';
-        new.ended_at := now();
-        new.ended_reason := case when new.parent_agent_id is null
-            then 'parent_deleted' else 'child_deleted' end;
-    end if;
-    return new;
-end;
-$$;
-
-comment on function public.end_orphaned_relationship() is
-    'إنهاء علاقة يتيمة عند حذف وكيل (§2.4-3): FK SET NULL يُنهي الصف '
-    '(ended + ended_reason parent_deleted/child_deleted)؛ والإدراج بطرف '
-    'NULL مرفوض.';
-
-drop trigger if exists trg_end_orphaned_relationship on public.ai_agent_relationships;
-create trigger trg_end_orphaned_relationship
-    before insert or update of parent_agent_id, child_agent_id
-    on public.ai_agent_relationships
-    for each row execute function public.end_orphaned_relationship();
-
 -- ── 3) جدول إعدادات الفريق لكل أب (إصلاح F1 + إغلاق D11) ───────────────────
 -- السقف صفةٌ للأب لا لصف علاقة واحدة. max_children NULL = الافتراضي 3
 -- (قرار 1؛ النطاق 1–10 يضبطه المالك البشري وحده).
@@ -320,5 +278,6 @@ end $$;
 -- select conname from pg_constraint where conrelid = 'public.ai_session_participants'::regclass and conname = 'ai_session_participants_role_check';
 -- -- يجب أن يفشل (CHECK الذاتية): insert بعلاقة وكيل أبًا لنفسه.
 -- -- يجب أن يفشل (الفهرس الجزئي): أب نشط ثانٍ لنفس الابن.
--- -- يجب أن يفشل (end_orphaned_relationship): insert بطرف NULL.
--- -- يجب أن ينجح: حذف وكيل له علاقة يُنهي الصف (parent_deleted/child_deleted).
+-- -- يجب أن يفشل (NOT NULL): insert بطرف NULL (23502).
+-- -- يجب أن يفشل (RESTRICT 23503): حذف وكيل له علاقة — نشطة أو منتهية.
+-- -- يجب أن ينجح: حذف وكيل بعد حذف صفوف علاقاته (يمحو التاريخ — ثمن (ب)).
