@@ -7,10 +7,12 @@
 // لا شيء في index.ts أو router.ts أو usage.ts يتغيّر.
 // ============================================================================
 
-import {
-    CatalogRow, IntegrationRow, resolveBaseUrl, resolvePath,
+import type {
+    CatalogRow, IntegrationRow,
 } from "./catalog.ts";
-import { DiscoveredModel, enrichCapabilities, isChatLikeModel } from "./capabilities.ts";
+import { resolveBaseUrl, resolvePath } from "./catalog.ts";
+import type { DiscoveredModel } from "./capabilities.ts";
+import { enrichCapabilities, isChatLikeModel } from "./capabilities.ts";
 
 export interface ChatTurn {
     role: "user" | "assistant" | "system";
@@ -263,10 +265,14 @@ const geminiAdapter: ProtocolAdapter = {
         })
         .filter((m: DiscoveredModel) => m.model_id && isChatLikeModel(m.model_id)),
 
-    probe: (base, row, creds) => ({
-        url: `${base}${resolvePath(row, "gemini", "models", "/models")}?key=${encodeURIComponent(creds.api_key || "")}`,
-        init: { headers: creds.api_key ? { "x-goog-api-key": String(creds.api_key) } : {} },
-    }),
+    probe: (base, row, creds) => {
+        const headers: Record<string, string> = {};
+        if (creds.api_key) headers["x-goog-api-key"] = String(creds.api_key);
+        return {
+            url: `${base}${resolvePath(row, "gemini", "models", "/models")}?key=${encodeURIComponent(creds.api_key || "")}`,
+            init: { headers },
+        };
+    },
 };
 
 // ----------------------------------------------------------------------------

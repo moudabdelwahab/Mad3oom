@@ -4,14 +4,16 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { CORS_HEADERS, jsonResponse } from "./cors.ts";
 import { decryptJson } from "./crypto.ts";
 import {
-    loadCatalog, getCatalogRow, resolveProtocol, resolveBaseUrl, resolveDiscoveryProtocols,
+    loadCatalog, getCatalogRow, resolveProtocol, resolveDiscoveryProtocols,
     CatalogRow, IntegrationRow,
 } from "./catalog.ts";
 import {
-    callProvider, discoverModels, listProtocols, resolveProtocolAdapter, readProviderError,
-    chatEndpointFor, maskUrl, detectBotChallenge,
-    ChatTurn, GenerateRequest, DiscoveryAttempt,
+    callProvider, discoverModels, listProtocols,
+    ChatTurn, GenerateRequest,
 } from "./protocols.ts";
+import {
+    testProviderConnection, normalizeProviderError, TestOutcome,
+} from "./providers.ts";
 import { categorize, computeCost, DiscoveredModel } from "./capabilities.ts";
 import { resolveChain, Candidate } from "./router.ts";
 import { logUsage, lookupModelPricing } from "./usage.ts";
@@ -488,107 +490,49 @@ async function handleTest(adminClient: any, catalog: Map<string, CatalogRow>, bo
     if (!integration) return jsonResponse({ error: "التكامل غير موجود" }, 404);
 
     const catalogRow = getCatalogRow(catalog, integration.provider);
-    const protocol = resolveProtocol(integration, catalogRow);
-    const discoveryProtocols = resolveDiscoveryProtocols(integration, catalogRow);
-
-    let ok = false;
-    let message = "";
-    let endpoint: string | null = null;
-    let method = "";
-    const attempts: DiscoveryAttempt[] = [];
     const startedAt = Date.now();
 
+    // الفحص نفسه في providers.ts (testProviderConnection) — يُعاد استخدامه
+    // من Hub ووظائف أخرى بلا نسخة ثانية. هنا يبقى فقط تحميل الصف، وتحديث
+    // حالة الاختبار، وبناء الرد.
+    let outcome: TestOutcome;
     try {
         const creds = await decryptCredentials(integration);
-
-        // (1) أرخص فحص وأدقّه: قائمة الموديلات. نجرّبها على كل بروتوكول يدعمه
-        //     المزوّد لأن البوابات المجمِّعة قد تعرضها على مسار بروتوكول آخر.
-        for (const p of discoveryProtocols) {
-            const adapter = resolveProtocolAdapter(p);
-            if (!adapter.probe) continue;
-            method = "models";
-            let url = "";
-            try {
-                const base = resolveBaseUrl(integration, catalogRow, p);
-                const probe = adapter.probe(base, catalogRow, creds);
-                url = probe.url;
-                endpoint = maskUrl(url);
-                const res = await fetch(url, probe.init);
-
-                // res.ok وحده لا يكفي: مواقع الويب تُرجع صفحة SPA بكود 200 لأي
-                // مسار غير معروف، فكان الفحص يعلن "متصل" وهو لم يلمس API إطلاقًا.
-                const contentType = res.headers.get("content-type") || "";
-                if (!res.ok) {
-                    message = `${catalogRow.label} رفض الاتّصال (${await readProviderError(res)})`;
-                } else if (!/json/i.test(contentType)) {
-                    const body = await res.text().catch(() => "");
-                    const challenge = detectBotChallenge(body);
-                    message = challenge
-                        ? `المضيف ردّ بصفحة تحقّق بشري (${challenge}) — يحجب الطلبات من الخوادم ويطلب كابتشا في متصفّح. `
-                          + `الرابط والمفتاح ليسا السبب؛ يلزم استثناء عناوين خوادمك لدى المزوّد أو مضيف API للاتّصال من خادم إلى خادم.`
-                        : `الرابط رجّع ${contentType || "محتوى غير معروف"} بدل JSON — هذا مسار موقع وليس واجهة API.`;
-                } else {
-                    ok = true;
-                    message = `تم الاتّصال بنجاح مع ${catalogRow.label} عبر بروتوكول ${p}`;
-                }
-            } catch (probeErr) {
-                message = (probeErr as Error).message;
-            }
-            attempts.push({ protocol: p, endpoint: endpoint, ok, count: 0, error: ok ? undefined : message });
-            if (ok) break;
-        }
-
-        // (2) بوابات كثيرة لا تعرض قائمة موديلات على أي مسار (AgentRouter كان
-        //     يبدو كذلك)، فالفحص الصادق الوحيد المتبقي هو نداء توليد حقيقي
-        //     بأقل تكلفة ممكنة. لا نُسقط الفحص لمجرد أن القائمة غير متاحة.
-        if (!ok) {
-            method = "generate";
-            const model = await resolveTestModel(adminClient, integration, catalogRow);
-            if (!model) {
-                message = message || "لا يوجد موديل للاختبار — أضِف موديلًا يدويًا من تبويب الموديلات أولًا.";
-            } else {
-                endpoint = chatEndpointFor(integration, catalogRow, protocol, model, creds);
-                try {
-                    await callProvider(integration, catalogRow, protocol, creds, {
-                        model,
-                        messages: [{ role: "user", content: "ping" }],
-                        max_tokens: 8,
-                        temperature: 0,
-                    }, 30_000);
-                    ok = true;
-                    message = `تم الاتّصال بنجاح مع ${catalogRow.label} عبر نداء توليد بالموديل ${model}`;
-                } catch (callErr) {
-                    const detail = (callErr as Error).message || "";
-                    // رد فارغ ما زال دليلًا على أن الـ API استُدعي وردّ JSON صالحًا
-                    if (/رد فارغ/.test(detail)) {
-                        ok = true;
-                        message = `تم الاتّصال بنجاح مع ${catalogRow.label} (رد قصير) بالموديل ${model}`;
-                    } else {
-                        message = `${catalogRow.label} رفض النداء: ${detail}`;
-                    }
-                }
-                attempts.push({ protocol, endpoint, ok, count: 0, error: ok ? undefined : message });
-            }
-        }
+        outcome = await testProviderConnection(
+            integration,
+            catalogRow,
+            creds,
+            () => resolveTestModel(adminClient, integration, catalogRow),
+        );
     } catch (err) {
-        message = "تعذّر الاتّصال: " + (err as Error).message;
+        outcome = {
+            ok: false,
+            message: "تعذّر الاتّصال: " + (err as Error).message,
+            protocol: resolveProtocol(integration, catalogRow),
+            endpoint: null,
+            method: "",
+            attempts: [],
+            latencyMs: Date.now() - startedAt,
+            failureCode: normalizeProviderError(err).code,
+        };
     }
 
     await adminClient.from("external_integrations").update({
         last_tested_at: new Date().toISOString(),
-        last_test_status: ok ? "success" : "failed",
-        last_test_message: message,
+        last_test_status: outcome.ok ? "success" : "failed",
+        last_test_message: outcome.message,
     }).eq("id", id);
 
     return jsonResponse({
-        success: ok,
-        message,
-        protocol,
-        endpoint,
-        method,
-        attempts,
-        hint: ok ? null : buildEndpointHint(protocol, endpoint),
-        latency_ms: Date.now() - startedAt,
+        success: outcome.ok,
+        message: outcome.message,
+        protocol: outcome.protocol,
+        endpoint: outcome.endpoint,
+        method: outcome.method,
+        attempts: outcome.attempts,
+        failure_code: outcome.failureCode || null,
+        hint: outcome.ok ? null : buildEndpointHint(outcome.protocol, outcome.endpoint),
+        latency_ms: outcome.latencyMs,
     });
 }
 
