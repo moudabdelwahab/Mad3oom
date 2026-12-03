@@ -43,6 +43,7 @@ import {
     TOOL_REGISTRY_SEED, evaluateToolPolicy,
     BUDGET_SCOPES, BUDGET_PERIODS, windowStartMs, checkBudgetLimits,
 } from "./governance-core.js";
+import { checkHermesHealth, HERMES_PROVIDER } from "./hermes-adapter.js";
 
 export const HUB_RUNTIME_ACTIONS = [
     "create_task", "list_tasks", "get_task", "update_task_status",
@@ -50,6 +51,8 @@ export const HUB_RUNTIME_ACTIONS = [
     "list_executions", "send_message", "list_messages",
     "list_approvals", "decide_approval", "dispatch_claim",
     "create_session",
+    // Hermes الداخلي: حالة الوكيل (فحص /health العام + has_key منطقي فقط).
+    "hermes_status",
     // المراقبة (Phase 3 — Stage 7): قراءة سجل التدقيق (ai_agent_activity)
     // للمالك/الإداري فقط — بلا كتابة من هذا الإجراء.
     "list_activity",
@@ -231,8 +234,9 @@ async function resetTaskForRetry(db, deps, task, delayMs) {
  * يحلّ مرجع وكيل إلى { agent_id, agent_key, provider, coordinator, row }.
  * الترتيب: agent_id → صف ai_agents؛ agent_key → slug في ai_agents، ثم مفاتيح
  * Hub (chatgpt/muse/claude → مزوّد)، ثم orchestrator (منسّق محلي بلا مزوّد).
- * صف ai_agents بلا مزوّد (مثل Hermes) لا يُنفَّذ عبر هذا الـ runtime — مساره
- * agent-manager/chat؛ يُقبل كهوية/إسناد فقط.
+ * صف ai_agents من نوع hermes يُنفَّذ عبر محوّل Hermes داخل هذا الـ runtime
+ * (hermes-adapter.js — فك تشفير المفتاح على الخادم + نداء /v1/chat/completions)؛
+ * ويُقبل كهوية/إسناد أيضًا.
  */
 async function resolveAgent(db, ref) {
     if (!ref || (!ref.agent_id && !ref.agent_key)) return null;
@@ -571,19 +575,35 @@ async function executeStep(deps, ctx) {
         return { deduped: false, execution, ok: false, text: "", error: message, failureCode: "budget_exceeded", retryable: false, memoryLoaded: mem.loaded, memoryDenied: mem.denied };
     }
 
-    // (4) نداء المزوّد عبر المحوّل الموحّد (deps.executeProvider).
+    // (4) نداء التنفيذ: Hermes عبر محوّل Hermes داخل الـ runtime، وغيره عبر
+    // المحوّل الموحّد (deps.executeProvider) — نفس شكل النتيجة تمامًا.
     let result;
     try {
-        result = await deps.executeProvider({
-            provider: ctx.provider,
-            integrationId: ctx.integrationId,
-            ownerId: task.owner_id,
-            model: ctx.model || null,
-            messages,
-            maxTokens: ctx.maxTokens,
-            temperature: ctx.temperature,
-            timeoutMs: ctx.timeoutMs,
-        });
+        if (ctx.provider === HERMES_PROVIDER) {
+            if (typeof deps.executeHermes !== "function") {
+                throw badRequest("منفّذ Hermes غير مهيأ في هذا النشر — أعد نشر hub-agent-runtime.");
+            }
+            result = await deps.executeHermes({
+                agent: ctx.agent,
+                ownerId: task.owner_id,
+                model: ctx.model || null,
+                messages,
+                maxTokens: ctx.maxTokens,
+                temperature: ctx.temperature,
+                timeoutMs: ctx.timeoutMs,
+            });
+        } else {
+            result = await deps.executeProvider({
+                provider: ctx.provider,
+                integrationId: ctx.integrationId,
+                ownerId: task.owner_id,
+                model: ctx.model || null,
+                messages,
+                maxTokens: ctx.maxTokens,
+                temperature: ctx.temperature,
+                timeoutMs: ctx.timeoutMs,
+            });
+        }
     } catch (err) {
         const code = typeof err?.code === "string" && err.code ? err.code : "unknown";
         const retryable = err?.retryable === true ? true : isRetryableFailure(code);
@@ -742,8 +762,10 @@ async function resolveExecutionTarget(db, deps, task, body) {
     }
     let provider = agent.provider || null;
     if (!provider && body.provider) provider = String(body.provider);
-    if (!provider && agent.row?.type === "hermes") {
-        throw badRequest("وكيل Hermes يُنفَّذ عبر agent-manager/chat وليس عبر runtime المزوّدين — لا مزوّد AI مرتبط بهذا الصف.");
+    if (agent.row?.type === "hermes") {
+        // وكيل Hermes يُنفَّذ عبر محوّل Hermes داخل الـ runtime (بلا تكامل
+        // مزوّد) — integrationId null دائمًا؛ المفتاح يُفك على الخادم.
+        return { agent, provider: HERMES_PROVIDER, integrationId: null };
     }
     if (!provider) throw badRequest("هذا الوكيل بلا مزوّد مرتبط — حدّد provider أو integration_id.");
     const integrationId = body.integration_id
@@ -2267,6 +2289,43 @@ async function handleDispatchClaim(deps, body) {
 }
 
 // ----------------------------------------------------------------------------
+// Hermes الداخلي — حالة الوكيل لبطاقة الواجهة
+// ----------------------------------------------------------------------------
+
+/**
+ * hermes_status: صف وكيل Hermes + فحص /health العام + has_key منطقي فقط.
+ * لا يُعاد المفتاح أبدًا (ولا مقنَّعًا) — has_key منطقي فقط. فشل فحص الصحة
+ * بيانات في الرد (health.ok=false) لا خطأ 500 — الوكيل المتوقف حالة
+ * تُعرَض، لا عطل خادم.
+ */
+async function handleHermesStatus(deps, body) {
+    const caller = requireCaller(deps);
+    const db = deps.adminClient;
+    const row = await selectOne(db, "ai_agents", "*", [["slug", "hermes-agent"]]);
+    if (!row) {
+        return { status: 200, json: { available: false, agent: null, health: { ok: false, error: "وكيل Hermes غير مسجّل في ai_agents." }, note: "سجّل وكيل Hermes من صفحة الوكلاء أولاً." } };
+    }
+    const fetchFn = typeof deps.fetchImpl === "function" ? deps.fetchImpl : undefined;
+    const health = await checkHermesHealth({ agentRow: row, fetchImpl: fetchFn });
+    return {
+        status: 200,
+        json: {
+            available: true,
+            agent: {
+                id: row.id, slug: row.slug, name: row.name || "Hermes Agent",
+                status: row.status || null, enabled: row.enabled !== false,
+                endpoint: row.endpoint || null, has_key: !!row.api_key_encrypted,
+                version: row.version || null,
+            },
+            health,
+            note: health.ok
+                ? "الوكيل يعمل والمفتاح محفوظ على الخادم — التنفيذ من الـ Hub بعد تطبيق الهجرة 166."
+                : "صف Hermes موجود، لكن فحص /health فشل — تحقق من تشغيل الوكيل.",
+        },
+    };
+}
+
+// ----------------------------------------------------------------------------
 // الموجّه
 // ----------------------------------------------------------------------------
 
@@ -2313,6 +2372,7 @@ export async function handleHubRuntime(deps, body) {
             case "dispatch_claim": return await handleDispatchClaim(deps, body);
             case "create_session": return await handleCreateSession(deps, body);
             case "list_activity": return await handleListActivity(deps, body);
+            case "hermes_status": return await handleHermesStatus(deps, body);
             default: throw badRequest("action غير معروف.");
         }
     } catch (e) {

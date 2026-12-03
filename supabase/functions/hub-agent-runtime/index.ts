@@ -36,6 +36,7 @@ import { createProviderAdapter } from "../ai-gateway/providers.ts";
 import { loadCatalog, getCatalogRow } from "../ai-gateway/catalog.ts";
 import { decryptJson } from "../ai-gateway/crypto.ts";
 import { logUsage, lookupModelPricing } from "../ai-gateway/usage.ts";
+import { executeHermes as executeHermesAdapter } from "./hermes-adapter.js";
 
 const CORS_HEADERS: Record<string, string> = {
     "Access-Control-Allow-Origin": "*",
@@ -219,6 +220,60 @@ async function logIntegrationFailure(adminClient: any, params: {
     } catch { /* best-effort — فشل التدقيق لا يُفشل الطلب */ }
 }
 
+/**
+ * تنفيذ Hermes عبر المحوّل داخل الـ runtime (hermes-adapter.js) — يفك
+ * المفتاح على الخادم (AI_AGENTS_ENC_KEY) وينادي /v1/chat/completions.
+ * النجاح يُسجَّل في ai_usage_events بنفس اتفاق المزوّدين (provider
+ * "hermes"، integration_id null، source "hub-runtime")؛ والتكلفة null
+ * دائمًا (بلا سعر موثّق — وlogUsage يحوّلها إلى 0 كاتفاق غياب التسعير).
+ */
+async function executeHermesReal(adminClient: any, params: {
+    agent: any;
+    ownerId: string;
+    model: string | null;
+    messages: { role: string; content: string }[];
+    maxTokens: number;
+    temperature: number;
+    timeoutMs: number;
+    sessionId?: string | null;
+    userId?: string | null;
+}) {
+    const envKey = Deno.env.get("AI_AGENTS_ENC_KEY") || "";
+    if (!envKey) {
+        const e = new Error("AI_AGENTS_ENC_KEY غير مضبوط — لا يمكن فك تشفير مفتاح Hermes.") as Error & { code?: string; retryable?: boolean };
+        e.code = "invalid_credentials"; e.retryable = false; throw e;
+    }
+    const result = await executeHermesAdapter({
+        adminClient,
+        envKey,
+        agent: params.agent,
+        model: params.model,
+        messages: params.messages,
+        maxTokens: params.maxTokens,
+        temperature: params.temperature,
+        timeoutMs: params.timeoutMs,
+    });
+    await logUsage(adminClient, {
+        integration_id: null,
+        provider: "hermes",
+        protocol: "openai-chat-completions",
+        model_id: result.model || params.model || "hermes-agent",
+        mode: null,
+        source: "hub-runtime",
+        session_id: params.sessionId || null,
+        request_id: crypto.randomUUID(),
+        user_id: params.userId || null,
+        status: "success",
+        input_tokens: result.input_tokens,
+        output_tokens: result.output_tokens,
+        total_tokens: result.total_tokens,
+        cost: null,
+        latency_ms: result.latency_ms,
+        attempt: 1,
+    });
+    return result;
+}
+
 Deno.serve(async (req: Request) => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
     if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
@@ -275,6 +330,14 @@ Deno.serve(async (req: Request) => {
                         throw e;
                     }
                 },
+                executeHermes: async (params: any) => {
+                    try {
+                        return await executeHermesReal(adminClient, { ...params, sessionId: body.session_id || null, userId: caller?.userId || null });
+                    } catch (e) {
+                        await logIntegrationFailure(adminClient, { ownerId: params?.ownerId || null, userId: caller?.userId || null, provider: "hermes", error: e });
+                        throw e;
+                    }
+                },
             }, body);
             return done(result.json, result.status, action, taskId);
         }
@@ -299,6 +362,18 @@ Deno.serve(async (req: Request) => {
                     });
                 } catch (e) {
                     await logIntegrationFailure(adminClient, { ownerId: params?.ownerId || null, userId: caller.userId, provider: params?.provider || "unknown", error: e });
+                    throw e;
+                }
+            },
+            executeHermes: async (params: any) => {
+                try {
+                    return await executeHermesReal(adminClient, {
+                        ...params,
+                        sessionId: body.session_id || null,
+                        userId: caller.userId,
+                    });
+                } catch (e) {
+                    await logIntegrationFailure(adminClient, { ownerId: params?.ownerId || null, userId: caller.userId, provider: "hermes", error: e });
                     throw e;
                 }
             },
