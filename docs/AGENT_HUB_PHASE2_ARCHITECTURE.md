@@ -1,9 +1,10 @@
-# Agent Hub — Phase 2 Foundation (Stage 1): المعمارية
+# Agent Hub — Phase 2 (Stages 1 + 2 + 3 + 5-core): المعمارية
 
-> **الحالة:** أساس المرحلة 2 مكتمل في المستودع على الفرع `agent-hub-phase2-phase3`
-> (لم يُدمج في `main`)، **ولم يُنشر حيًا بعد** — ما عدا إصلاح الأمان في
-> `manage-external-integration` (v38، انظر §5). التواريخ بتوقيت القاهرة (EET).
-> آخر تحديث: 2026-12-03.
+> **الحالة:** أساس المرحلة 2 (Stage 1) + Agent Runtime وA2A والتنسيق والمتانة
+> (Stages 2 و3 و5-core) مكتملة في المستودع على الفرع `agent-hub-phase2-phase3`
+> (لم تُدمج في `main`)، **ولم تُنشر حيًا بعد** — ما عدا إصلاح الأمان في
+> `manage-external-integration` (v38، انظر §5) ونشر `hub-agent-runtime` الجديد
+> (انظر §17). التواريخ بتوقيت القاهرة (EET). آخر تحديث: 2026-12-03.
 
 ## 1. ما الذي بُني في هذه المرحلة
 
@@ -16,6 +17,13 @@
 | اختبار الاتصال الحقيقي عبر `ai-gateway/test` من زر بطاقة التكامل | **Implemented** (مستودع فقط) | `tests/agent-hub-phase2.test.mjs` §4 |
 | اتصال حي بأي مزوّد (OpenAI/Anthropic/Meta) | **Not verified** — لا مفتاح مزوّد موجود أصلًا؛ يحتاج مفتاحًا من المالك عبر المسار الآمن | — |
 | نشر `ai-gateway` الجديد / `manage-external-integration` الجديد / هجرة 165 | **Not implemented** (لم يُطلَب في هذه المرحلة) | — |
+| Agent Runtime `hub-agent-runtime` — تنفيذ مهام عبر محوّلات `ai-gateway` | **Implemented** (مستودع + منشور v1 — انظر §17) | `tests/agent-hub-phase2-runtime.test.mjs` — 31/31 |
+| رسائل A2A بين الوكلاء (مغلف + تفويض ≤ 3 + منع انتحال) | **Implemented** (مستودع + منشور v1) | نفس الجناح — 31/31 |
+| التنسيق: Direct / Sequential / Parallel / Coordinator / Review | **Implemented** (مستودع + منشور v1) | نفس الجناح — 31/31 |
+| المتانة: مفاتيح عدم تكرار + مطالبة ذرية + تراجع + رسالة ميتة + موزّع | **Implemented** (مستودع + منشور v1) | نفس الجناح — 31/31 |
+| واجهة Hub: مهام/مساحة عمل/موافقات خادم مربوطة بالـruntime | **Implemented** (مستودع فقط) | `tests/agent-hub-announce.test.mjs` — 30/30 |
+| هجرة 166 (تنفيذات + حالات/أنواع جديدة + وظيفة جدولة معلّقة) | **Implemented** (مسودة فرع فقط — **لم تُطبَّق حيًا**) | فحوصات سلكية ثابتة في جناح الـruntime |
+| تنفيذ حي عبر مزوّد حقيقي (يحتاج 166 + مفتاح مزوّد + `HUB_SCHEDULER_SECRET`) | **Not verified** | — |
 
 ## 2. واجهة المزوّد الموحّدة — `supabase/functions/ai-gateway/providers.ts`
 
@@ -255,9 +263,12 @@ deepseek, together, mistral, xai, telegram_bot, webhook, custom) — **بلا ص
 | الجناح | العدد | النتيجة |
 |---|---|---|
 | `tests/helpers/agent-hub-phase2-providers-probe.mts` (عقد المحوّل، fetch وهمي) | 60 فحصًا | **60/60** |
+| `tests/agent-hub-phase2-runtime.test.mjs` (runtime + A2A + تنسيق + متانة، قاعدة وهمية + مزوّد وهمي) | 31 اختبارًا | **31/31** |
 | `tests/agent-hub-phase2.test.mjs` (تعيين Hub، دوال الواجهة الخالصة، الأسلاك) | 16 اختبارًا | **16/16** |
 | `tests/agent-hub-announce.test.mjs` (أمان الإعلان + السر — مُحدَّث للمرحلة 2) | 30 اختبارًا | **30/30** |
 | أجنحة مجاورة (لا انحدار): `manage-external-integration-authz` + `integrations-model` + `agent-manager-hermes` | 48 اختبارًا | **48/48** |
+
+الإجمالي بعد هذه المرحلة: **77/77** عبر أجنحة Hub الثلاثة (31 + 30 + 16).
 
 ملاحظات عن الاختبارات:
 
@@ -278,18 +289,155 @@ deepseek, together, mistral, xai, telegram_bot, webhook, custom) — **بلا ص
 - **لا تطبيق حي لهجرة 165** — الملف موجود (`migrations/165_agent_hub_meta_provider.sql`،
   `ON CONFLICT (id) DO NOTHING`) ويحتاج أمرًا صريحًا من المالك + تسجيلًا يدويًا
   في `schema_migrations` بعد التطبيق.
-- **لا نشر لـ `ai-gateway` / `manage-external-integration` بكود المرحلة 2** —
-  النشر الوحيد كان إصلاح الأمان (§5).
 - **لا دمج في `main`** — الفرع `agent-hub-phase2-phase3` فقط.
 - **لا اختبار متصفح حي** للـwizard — الادعاء القديم «المرحلة 1 مُختبَرة بالمتصفح
   8/8» غير صحيح حسب السجل؛ الاختبار الحي للمالك ما زال معلَّقًا.
+- **لا نشر لـ `ai-gateway` / `manage-external-integration` بكود المرحلة 2** —
+  النشر الوحيد كان إصلاح الأمان (§5) + الدالة الجديدة `hub-agent-runtime` (§17).
+- **لا تطبيق حي لهجرة 166** — الملف موجود (`migrations/166_agent_hub_runtime_orchestration.sql`)
+  ويحتاج أمرًا صريحًا من المالك + تسجيلًا يدويًا في `schema_migrations` بعد
+  التطبيق. قبلها يرد الـruntime المنشور 400 «تتطلب تطبيق الهجرة 166» على
+  الإجراءات التي تحتاج جداولها — بلا فشل صامت.
+- **لا وظيفة pg_cron حيّة للموزّع** — تعريفها معلّق في 166 فقط؛ لا تُنشأ إلا
+  بعد نشر الدالة + ضبط `HUB_SCHEDULER_SECRET` + أمر صريح.
+- **لم يُضبط `HUB_SCHEDULER_SECRET` حيًا** — بدونه يرفض `dispatch_claim` بـ 503
+  (فشل مغلق مقصود).
+- **لا تنفيذ حي عبر مزوّد حقيقي** — لا مفتاح مزوّد موجود؛ كل التنفيذات
+  المُختبَرة وهمية حتمية.
 - **لا تعديل لـ `owner-workspace.js` أو `owner-page.js`** — كما طُلب.
 - **لا لمس لدليل `~/workspace/Mad3oom`** (فرع آخر غير ذي صلة).
 - حدود معروفة: `test-integration-connection` بلا `is_admin` (موثَّق في §4)؛
-  `ai_memory_permissions` لا يفرضه كود؛ لا عامل مهام وكلاء بعد؛ لا تدوير
-  لمفتاح التشفير (انظر §7).
+  `ai_memory_permissions` يفرضه الـruntime في القراءة فقط (الحوكمة الكاملة
+  لفريق C)؛ لا تدوير لمفتاح التشفير (انظر §7)؛ التخطيط المنسّق المحلي بلا
+  مزوّد (يُسجَّل كتخطٍّ، لا يُدَّعى كتخطيط نموذج).
 
-## 10. الملفات
+## 10. Agent Runtime — `hub-agent-runtime` (دالة جديدة، لا توسيع agent-manager)
+
+**لماذا دالة جديدة:** `agent-manager` مركَّز على Hermes وإداري فقط؛ الـruntime
+مركَّز على المهام، بمزوّدين عبر `ai-gateway`، وبتفويض owner-or-admin **لكل مهمة**.
+يعيد استخدام `providers.ts` / `catalog.ts` / `protocols.ts` / `capabilities.ts` /
+`crypto.ts` / `usage.ts` باستيرادات نسبية (`../ai-gateway/...`) — بلا طبقة
+محوّلات مكررة. الملفات: `supabase/functions/hub-agent-runtime/index.ts`
+(محوّل Deno رفيع: JWT + `is_admin` + سرّ الجدولة) و`handlers.js` (المنطق،
+بلا اعتماد على Deno — يُختبَر في Node مباشرة) و`runtime-core.js` (منطق خالص).
+
+**دورة التنفيذ** (`execute` / `run_strategy` / `dispatch_claim`):
+مصادقة المتصل (JWT) ← تفويض owner-or-admin على المهمة (الغائب والممنوع 404
+واحد — لا يُستنتج وجود صف لا يخصّك) ← تحقق من إعداد الوكيل ← حلّ المزوّد/
+الموديل ← تحميل السياق المسموح فقط (§14) ← بناء الطلب ← تنفيذ عبر المحوّل
+(`callProvider` + `logUsage` من `ai-gateway`) ← تطبيع النتيجة ← حفظ النتيجة
+في `ai_task_executions` + `ai_tasks` ← ردّ آمن (بلا أسرار، بلا نصوص خام طويلة).
+
+**لماذا `verify_jwt: false`:** على سابقة `ai-gateway` — المجدول `pg_cron` لا
+يحمل JWT مستخدم؛ المصادقة داخل الكود (JWT مستخدم + `is_admin`؛ و`dispatch_claim`
+يحتاج `x-scheduler-secret` أو نداء داخلي service-role). إن لم يُضبط
+`HUB_SCHEDULER_SECRET` بيئيًا يفشل `dispatch_claim` مغلقًا (503).
+
+**آلة الحالات** (قانونية، بلا إكراه صامت): `pending → queued → running →
+waiting_for_agent / waiting_for_approval → completed / failed`، و`failed →
+dead_letter` تلقائيًا عند استنفاد المحاولات، و`cancelled` من أي حالة غير نهائية.
+الانتقال غير القانوني → 400 + حدث `task.illegal_transition` في التدقيق،
+بلا تغيير للحالة. `failed/dead_letter → pending` يتم **فقط** عبر `retry_task`
+— لا انتقال مباشر. الحالات القديمة من 164 تُطبَّع عند القراءة فقط
+(`assigned→queued`، `waiting→waiting_for_agent`، `review/approval→
+waiting_for_approval`) ولا تُكتب أبدًا.
+
+**حدود صريحة:** لا تنفيذ JS/SQL مولَّد من نموذج (لا `eval`، لا SQL نصي
+مُركَّب)؛ تنفيذ الأدوات بقائمة سماح **فارغة افتراضيًا** — أي `tools` في الطلب
+→ 400 (لا أدوات موجودة بعد)؛ حدود الرموز/الحرارة/المهلة تُقصّ إلى
+(4096 / 2 / 120s)؛ المنسّق المحلي `orchestrator` بلا مزوّد — أي تنفيذ
+باسمه يُرفَض، وتخطيطه في استراتيجية المنسّق يُسجَّل كخطوة متخطاة بسياق
+المهمة نفسها، بلا نداء مزوّد وهمي.
+
+## 11. رسائل A2A بين الوكلاء
+
+المغلف: `message_id, conversation_id (= session_id), task_id, sender_agent_id,
+recipient_agent_id, message_type, payload, correlation_id, created_at, status`.
+الأنواع: `task.request / task.accepted / task.started / task.completed /
+task.failed` و`agent.message / agent.result / agent.delegation`. تُحفَظ في
+`ai_messages` (محتوى نصي مقصوص 4000 حرف في `content` + `payload` JSONB)،
+والمشاركون في `ai_session_participants`.
+
+**الضوابط (خادمًا):** المرسِل يجب أن يكون مشاركًا في الجلسة أو مُسندًا
+للمهمة — وإلا **403 + حدث `a2a.impersonation_rejected`**؛ المستلم كذلك؛
+المرسِل والمستلم لا يكونان الوكيل نفسه؛ الحمولة ≤ 32KB JSON؛ عمق التفويض
+≤ 3 (يُخزَّن في `ai_tasks.delegation_depth` ويُرفَض الرابع)؛ ≤ 5 وكلاء
+لكل مهمة؛ عدم تكرار على `(task_id, correlation_id, message_type)` —
+الطلب المكرر يعيد الرسالة نفسها بلا صف جديد.
+
+## 12. محرك التنسيق — الاستراتيجيات الخمس
+
+| الاستراتيجية | السلوك | الفشل |
+|---|---|---|
+| Direct | وكيل واحد، نداء واحد | فشل الخطوة = نتيجة المهمة (§13) |
+| Sequential | الوكلاء بالترتيب، كل خطوة ترى نتائج السابقة في سياقها | أول فشل يوقف السلسلة |
+| Parallel | الكل معًا (`Promise.allSettled`) | تكتمل فقط إن نجح الكل؛ وإلا `failed` مع بقاء نتائج الناجحين محفوظة |
+| Coordinator | الأول `role=coordinator` يخطط، والعمال ينفذون بخطته (عمق تفويض +1) | فشل التخطيط يفشل الاستراتيجية قبل أي عامل |
+| Review | عامل ثم مراجع، تنتهي **دائمًا** `waiting_for_approval` + صف في `ai_approval_requests` | لا اكتمال أبدًا من تحليل نص حر؛ القرار بشري عبر `decide_approval` |
+
+كل استراتيجية قابلة للملاحظة (خطوات + تنفيذات موثّقة لكل خطوة) ومحدودة
+(حد الوكلاء 5، حد التفويض 3، بلا تفويض متكرر غير محدود). خطوة ترمي
+(وكيل غير موجود، تكامل مفقود) تتحول إلى خطوة فاشلة بدل ترك المهمة عالقة
+في `running`.
+
+## 13. المتانة (Stage 5-core) — عدم التكرار، المطالبة، التراجع، الرسالة الميتة
+
+- **مفاتيح عدم التكرار:** `execute` و`create_task` و`send_message` وكل خطوة
+  استراتيجية لها مفتاح؛ الطلب المكرر يعيد النتيجة نفسها بلا آثار جانبية
+  مكررة (نداء مزوّد واحد مهما تكرر الطلب). التنفيذ الجاري بنفس المفتاح
+  → 409. الفهارس الفريدة في 166 (`ai_tasks(owner_id, idempotency_key)`،
+  `ai_task_executions(task_id, idempotency_key)`، `ai_messages(task_id,
+  correlation_id, message_type)`) تجعل الضمان على مستوى قاعدة البيانات.
+- **المطالبة الآمنة:** `UPDATE ... WHERE id AND status='pending' RETURNING`
+  في جملة واحدة — الفائز واحد فقط. قفل استشاري (advisory lock) مرفوض:
+  قفل على مستوى الجلسة يتسرب عند انقطاع الاتصال.
+- **تصنيف إعادة المحاولة** مطابق لـ `providers.ts` `normalizeProviderError`
+  تمامًا: قابلة — `rate_limit / timeout / provider_down / network` فقط؛
+  غير قابلة — `invalid_credentials / permissions / unsupported_model /
+  quota / unknown` (و`unknown` **ليست** قابلة — جدول المعمارية القديم كان
+  مخطئًا؛ الكود مرجع). التراجع: `min(30s·2^(n-1), 10min) + jitter 0–5s`؛
+  أقصى محاولات افتراضي 3 (1–5).
+- **التنفيذ القديم:** عتبة 10 دقائق بلا تحديث (`claimed_at`)؛ يُعاد إلى
+  الطابور مع تراجع، أو إلى `dead_letter` إن استُنفدت المحاولات.
+- **لا ادعاء exactly-once:** الضمان at-most-once + إعادة تشغيل خاملة
+  (idempotent replay) — لا أكثر.
+- **الإلغاء وإعادة المحاولة اليدوية:** `cancel_task` من أي حالة غير نهائية
+  (ويعلّم التنفيذات الجارية `cancelled`)؛ `retry_task` من `failed`/
+  `dead_letter` فقط، بمفتاح عدم تكرار جديد `retry:<id>:attempt:<n>`.
+
+## 14. الموزّع الدائم — `dispatch_claim` + pg_cron
+
+على نمط وظيفة 21 القائمة (`net.http_post` كل دقيقة إلى دالة Edge مع سرّ
+في الترويسة): الدالة تطالب بمهمة واحدة وتنفذها **متزامنًا** في كل نداء
+(إنفاق محدود لكل جولة — لا حلقة مفتوحة). كل جولة: تكنيس التنفيذات القديمة
+(§13) ← مطالبة أقدم مهمة `pending` مستحقة ← تنفيذها ← حفظ النتيجة.
+مهمة بلا وكيل/تكامل قابل للحل تُعاد `pending` بلا عقوبة محاولة وتُسجَّل
+في `skipped`.
+
+تعريف وظيفة `pg_cron` **معلّق في الهجرة 166 فقط** — لا يُنشأ حيًا إلا بعد:
+نشر الدالة + ضبط `HUB_SCHEDULER_SECRET` + أمر صريح. بلا علامة تبويب
+مفتوحة، بلا بنية جديدة.
+
+## 15. خطاف الذاكرة (الحد الأدنى — للـruntime فقط)
+
+خطوة «تحميل السياق المسموح» في الـruntime تفحص `ai_memory_permissions`
+(منح `agent_key`/`agent_id`) و**تمنع افتراضيًا**: بلا منح صريح لا يُحمَّل
+شيء؛ والمنح المرفوض (`can_read=false`) يُستبعد ويُعَدّ في `memory_denied`.
+تُحمَّل العناصر المسموحة فقط كرسالة `system` في نداء المزوّد (بحد 5 عناصر
+و4000 حرف لكل عنصر). **الحوكمة الكاملة للذاكرة (CRUD + واجهة أذونات +
+إنفاذ عام) من نطاق فريق C — لا نظام ذاكرة موازٍ هنا.**
+
+## 16. ربط الواجهة — مهام/مساحة عمل/موافقات الخادم
+
+`agent-hub.js` يستدعي `hub-agent-runtime` عبر `fetch` خام واحد مع JWT
+الجلسة (لا `supabase.functions.invoke` — يخفي أجسام أخطاء non-2xx خلف
+`FunctionsHttpError`). الأقسام: مهام خادم (إنشاء/تنفيذ/إلغاء/إعادة محاولة/
+سجل تنفيذات)، عارض رسائل A2A + إرسال كمنسّق، موافقات خادم (اعتماد/رفض).
+الفشل يُعرض كما هو بصراحة — بما فيه «تتطلب تطبيق الهجرة 166» قبل تطبيقها.
+البيانات التجريبية تبقى موسومة تجريبية؛ لا نجاح يُدَّعى بلا تأكيد خادم.
+بلا تعديل لـ `owner-workspace.js` أو `owner-page.js`.
+
+## 17. الملفات
 
 ```
 supabase/functions/ai-gateway/providers.ts            (جديد)
@@ -299,11 +447,18 @@ supabase/functions/ai-gateway/protocols.ts            (import type + إصلاح 
 supabase/functions/ai-gateway/router.ts               (import type)
 supabase/functions/manage-external-integration/index.ts      (hub_save + مساعدان مشتركان)
 supabase/functions/manage-external-integration/hub-mapping.js (جديد — JS خالص)
-assets/js/owner/pages/agent-hub.js                    (مسار الحفظ على الخادم + الاختبار الحقيقي)
+supabase/functions/hub-agent-runtime/index.ts         (جديد — محوّل Deno رفيع)
+supabase/functions/hub-agent-runtime/handlers.js      (جديد — المنطق، بلا Deno)
+supabase/functions/hub-agent-runtime/runtime-core.js  (جديد — منطق خالص)
+assets/js/owner/pages/agent-hub.js                    (مسار الحفظ على الخادم + الاختبار الحقيقي + ربط runtime)
+owner/agent-hub.html                                  (لوحات مهام/مساحة عمل/موافقات الخادم)
 migrations/165_agent_hub_meta_provider.sql            (جديد — لم تُطبَّق حيًا)
+migrations/166_agent_hub_runtime_orchestration.sql    (جديد — مسودة فقط، لم تُطبَّق حيًا)
 tests/agent-hub-phase2.test.mjs                       (جديد)
+tests/agent-hub-phase2-runtime.test.mjs               (جديد — 31 اختبارًا)
 tests/helpers/agent-hub-phase2-providers-probe.mts    (جديد)
 tests/agent-hub-announce.test.mjs                     (مُحدَّث)
 docs/AGENT_HUB_PHASE2_ARCHITECTURE.md                 (هذا الملف)
 docs/AGENT_HUB_API_REFERENCE.md                       (مرجع الواجهات)
+docs/AGENT_HUB_PHASE2_IMPLEMENTATION.md               (ما نُفِّذ فعلًا — حسب الحالة)
 ```

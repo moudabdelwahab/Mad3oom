@@ -1,18 +1,21 @@
-# Agent Hub — Phase 2 API Reference (Stage 1)
+# Agent Hub — Phase 2 API Reference (Stages 1 + 2 + 3 + 5-core)
 
-> **النطاق:** الواجهات التي بُنيت أو وُصلت في أساس المرحلة 2 فقط.
+> **النطاق:** الواجهات التي بُنيت أو وُصلت في المرحلة 2 فقط.
 > كل الواجهات أدناه عربية الرسائل، وJSON حصرًا.
 > **حالة النشر:** `hub_save` و`ai-gateway/test` (بكود المرحلة 2) **مستودع فقط —
 > غير منشورة حيًا**. الحي اليوم: `ai-gateway` v31 و`manage-external-integration`
-> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان). آخر تحديث: 2026-12-03.
+> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان) و**`hub-agent-runtime` v1**
+> (جديد — انظر §3). آخر تحديث: 2026-12-03.
 
 ## الاتفاقيات
 
 - كل الدوال Edge Functions على مشروع Supabase `srnelrdpqkcntbgudyto`، تُستدعَى
-  من الواجهة عبر `supabase.functions.invoke(name, { body })` مع JWT المستخدم.
-- `manage-external-integration` لها `verify_jwt: true`؛ `ai-gateway` لها
-  `verify_jwt: false` مع مصادقة مخصصة داخل الكود (`resolveCaller`: service-role
-  = داخلي، وإلا JWT مستخدم + استدعاء `is_admin` — والإداري وحده يصل إلى `test`).
+  من الواجهة عبر `supabase.functions.invoke(name, { body })` مع JWT المستخدم —
+  **ما عدا `hub-agent-runtime`** الذي تُستدعَى عبر `fetch` خام (انظر §3) لأن
+  `invoke` يخفي أجسام أخطاء non-2xx.
+- `manage-external-integration` لها `verify_jwt: true`؛ `ai-gateway` و
+  `hub-agent-runtime` لهما `verify_jwt: false` مع مصادقة مخصصة داخل الكود
+  (JWT مستخدم + استدعاء `is_admin` حيث يلزم؛ و`dispatch_claim` بسرّ الجدولة).
 - **لا رد في هذه الواجهات يحمل سرًا أبدًا** — لا `credentials_encrypted` ولا قيمة
   مفتاح؛ `credentials_meta` تحمل قناع المفتاح (`key_mask`) فقط.
 - رسائل الخطأ عربية؛ أكواد HTTP: `400` طلب غير صالح، `401` غير مصرَّح،
@@ -186,7 +189,85 @@ POST /functions/v1/ai-gateway
 
 ---
 
-## 3. واجهات محفوظة — لا تُستخدم من Hub (لكنها قائمة)
+## 3. `hub-agent-runtime` — Agent Runtime + A2A + تنسيق + موزّع **[Implemented — مستودع + منشور v1]**
+
+دالة جديدة (انظر المعمارية §10–§16). نقطة واحدة `POST /functions/v1/hub-agent-runtime`
+بجسم `{ action, ...params }` و15 إجراءً. المصادقة: JWT مستخدم في ترويسة
+`Authorization: Bearer …` + `apikey`؛ التفويض owner-or-admin لكل مهمة/جلسة
+(الغائب والممنوع يردّان 404 نفسه). تُستدعَى من الواجهة عبر `fetch` خام —
+**لا** `supabase.functions.invoke` (يخفي جسم الخطأ). `verify_jwt: false`
+مقصود (المجدول بلا JWT)؛ `dispatch_claim` يحتاج `x-scheduler-secret` فقط.
+
+> ⚠️ **قبل تطبيق الهجرة 166 حيًا:** الإجراءات التي تحتاج جداول/أعمدة/قيم
+> CHECK من 166 تردّ **400** «تتطلب تطبيق الهجرة 166» — بلا فشل صامت.
+> الدالة المنشورة آمنة قبل 166؛ التنفيذ الكامل يحتاج تطبيقها بأمر صريح.
+
+### 3.1 الإجراءات — جدول سريع
+
+| الإجراء | الغرض | المدخلات الأساسية | الرد (نجاح) |
+|---|---|---|---|
+| `create_task` | إنشاء مهمة + إسنادات | `title`, `strategy`, `agents[]`, `idempotency_key?` | `{ task, deduped }` — مفتاح مكرر يعيد المهمة نفسها |
+| `list_tasks` | مهام المالك (أو الكل للإداري) | `status?`, `limit?` | `{ tasks[] }` — الحالات مطبَّعة (§10) |
+| `get_task` | مهمة + تنفيذاتها + إسناداتها | `task_id` | `{ task, executions[], assignments[] }` |
+| `update_task_status` | انتقال يدوي قانوني فقط | `task_id`, `to` | `{ task }` — غير قانوني → 400 + تدقيق |
+| `execute` | تنفيذ مهمة بوكيل واحد | `task_id`, `prompt`/`messages`, `idempotency_key?`, `memory_ids?` | `{ status, reply, usage, execution_id, deduped, memory_loaded, memory_denied }` |
+| `run_strategy` | تنفيذ باستراتيجية | `task_id`, `strategy?` (وإلا استراتيجية المهمة), `agents?` (وإلا إسناداتها), `prompt` | `{ status, reply?, steps[], approval_id? }` |
+| `cancel_task` | إلغاء + إلغاء التنفيذات الجارية | `task_id` | `{ task }` |
+| `retry_task` | إعادة محاولة يدوية من `failed`/`dead_letter` | `task_id` | `{ task, next_idempotency_key }` |
+| `list_executions` | سجل تنفيذات مهمة | `task_id` | `{ executions[] }` |
+| `send_message` | رسالة A2A بمغلف | `session_id`, `sender_agent_key`, `recipient_agent_key`, `message_type`, `payload`, `correlation_id?`, `task_id?` | `{ message, deduped }` |
+| `list_messages` | رسائل جلسة | `session_id`, `limit?` | `{ messages[] }` |
+| `list_approvals` | موافقات معلقة (المالك/الكل للإداري) | `status?` | `{ approvals[] }` |
+| `decide_approval` | اعتماد/رفض بشري | `approval_id`, `decision: approved\|rejected`, `note?` | `{ approval, task_note }` |
+| `dispatch_claim` | **للمجدول فقط** — مطالبة + تنفيذ مهمة واحدة | — (ترويسة `x-scheduler-secret`) | `{ claimed, task_id?, status?, swept[], skipped[] }` |
+| `create_session` | إنشاء جلسة تعاون + مشاركين | `title`, `agents[]` | `{ session }` — المنسّق `orchestrator` مشارك دائمًا |
+
+### 3.2 أمثلة
+
+**تنفيذ:**
+```json
+// POST hub-agent-runtime
+{ "action": "execute", "task_id": "<uuid>", "prompt": "لخّص هذا", "idempotency_key": "exec-k1" }
+// → 200 { "status": "completed", "reply": "…", "usage": { "input_tokens": 10, "output_tokens": 5, "total_tokens": 15 }, "execution_id": "<uuid>", "deduped": false }
+```
+
+**فشل قابل لإعادة المحاولة:**
+```json
+// → 502 { "error": "تجاوزت حدّ المعدّل", "failure_code": "rate_limit", "retryable": true, "status": "pending" }
+// المهمة تعود pending مع next_attempt_at بعد ~32.5s (تراجع 30s + jitter).
+```
+
+**رسالة A2A:**
+```json
+{ "action": "send_message", "session_id": "<uuid>", "sender_agent_key": "chatgpt",
+  "recipient_agent_key": "claude", "message_type": "agent.delegation",
+  "payload": { "text": "راجع هذا" }, "correlation_id": "corr-1", "task_id": "<uuid>" }
+// → 200 { "message": { "message_id": "<uuid>", "conversation_id": "<uuid>", "status": "sent", … }, "deduped": false }
+```
+
+### 3.3 الأخطاء
+
+| HTTP | متى | مثال |
+|---|---|---|
+| 400 | طلب غير صالح / انتقال غير قانوني / تجاوز حد (تفويض 3، وكلاء 5، حمولة 32KB) / يحتاج 166 | `الانتقال من «pending» إلى «completed» غير قانوني…` |
+| 401 | بلا JWT صالح | `Unauthorized — يلزم JWT مستخدم صالح.` |
+| 403 | انتحال A2A (مرسِل غير مشارك/مُسند)؛ أو `dispatch_claim` بلا سرّ الجدولة | `المرسِل «intruder» ليس مشاركًا في الجلسة…` |
+| 404 | مهمة/جلسة/موافقة غير موجودة **أو** تخص مالكًا آخر | `المهمة غير موجودة أو ممنوع الوصول.` |
+| 409 | تنفيذ جارٍ بنفس مفتاح عدم التكرار؛ أو مهمة قيد التنفيذ | `تنفيذ جارٍ بهذا المفتاح — أعد المحاولة لاحقًا.` |
+| 502 | فشل المزوّد أثناء التنفيذ (مع `failure_code` + `retryable`) | `rate_limit` / `invalid_credentials` / `timeout` |
+| 503 | `dispatch_claim` بلا `HUB_SCHEDULER_SECRET` مضبوط | `سرّ الجدولة غير مضبوط — dispatch_claim معطَّل.` |
+
+### 3.4 الحالات وأنواع A2A (من 166)
+
+الحالات: `pending, queued, running, waiting_for_agent, waiting_for_approval,
+completed, failed, cancelled, dead_letter` (القديمة `assigned/waiting/review/
+approval` تُطبَّع عند القراءة فقط). أنواع A2A: `task.request, task.accepted,
+task.started, task.completed, task.failed, agent.message, agent.result,
+agent.delegation`.
+
+---
+
+## 4. واجهات محفوظة — لا تُستخدم من Hub (لكنها قائمة)
 
 | الواجهة | الحالة | لماذا لا يستخدمها Hub |
 |---|---|---|
@@ -195,7 +276,7 @@ POST /functions/v1/ai-gateway
 
 ---
 
-## 4. ما هو خارج النطاق في هذه المرحلة
+## 5. ما هو خارج النطاق في هذه المرحلة
 
 - **هجرة الكتالوج 165** (`migrations/165_agent_hub_meta_provider.sql`): ملف SQL
   فقط — يُضيف صف `meta` إلى `ai_provider_catalog` (`ON CONFLICT (id) DO NOTHING`).
@@ -207,3 +288,11 @@ POST /functions/v1/ai-gateway
 - **لا إدارة مفاتيح Vault** — البقاء على AES-GCM البيئي (انظر المعمارية §7).
 - **اتصال حي بأي مزوّد: Not verified** — لا مفتاح موجود؛ يحتاج مفتاحًا من المالك
   عبر المسار الآمن، ثم اختبار `ai-gateway/test` حيًا من بطاقة التكامل.
+- **تنفيذ حي عبر `hub-agent-runtime`: Not verified** — الدالة منشورة v1 لكن
+  التنفيذ الكامل يحتاج تطبيق هجرة 166 حيًا (بأمر صريح) + مفتاح مزوّد حي +
+  `HUB_SCHEDULER_SECRET` للموزّع؛ قبل ذلك يردّ 400 «تتطلب تطبيق الهجرة 166».
+  وظيفة `pg_cron` للموزّع معلّقة في 166 فقط — لم تُنشأ حيًا.
+- **لا سجل أدوات (tool registry)** — قائمة السماح فارغة؛ أي `tools` في الطلب
+  → 400. لا تنفيذ JS/SQL مولَّد من نموذج أبدًا.
+- **الذاكرة:** الـruntime يقرأ المسموح فقط من `ai_memory_permissions`؛
+  الحوكمة الكاملة (CRUD + واجهة أذونات) من نطاق فريق C.
