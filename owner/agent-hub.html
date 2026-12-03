@@ -329,7 +329,7 @@
                     <section class="panel" aria-labelledby="hubActivityHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubActivityHeading">سجل النشاط</h2>
-                            <p class="panel-subtitle">أحداث تجريبية من جلسات العرض. السجل الحي للوكلاء موجود في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log).</p>
+                            <p class="panel-subtitle">أحداث تجريبية من جلسات العرض — بيانات بذرة ساكنة لا تسجّل أفعالك الحقيقية. السجل الحي للوكلاء موجود في <a href="/owner/muse-activity-log.html">سجل نشاط الوكيل</a> (جدول agent_activity_log).</p>
                         </div></div>
                         <form class="toolbar owner-filters" role="search" novalidate>
                             <input type="search" class="form-control owner-filter-search" id="activitySearch" placeholder="ابحث في السجل…" autocomplete="off" maxlength="100">
@@ -374,7 +374,7 @@
                     <section class="panel" aria-labelledby="hubAuditHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubAuditHeading">سجل تدقيق الموافقات</h2>
-                            <p class="panel-subtitle">كل قرار موافقة أو رفض يُسجَّل هنا مع الوقت والفاعل. في هذه النسخة السجل محلي وتجريبي.</p>
+                            <p class="panel-subtitle">كل قرار موافقة أو رفض يُسجَّل هنا مع الوقت والفاعل. السجل محلي فقط في هذا المتصفح وليس مدعوماً من الخادم — لا يُعتمد عليه كسجل تدقيق رسمي.</p>
                         </div></div>
                         <div id="auditTrail" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
                     </section>
@@ -419,23 +419,23 @@
                     <section class="panel" aria-labelledby="hubSettingsHeading">
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubSettingsHeading">إعدادات مركز الوكلاء</h2>
-                            <p class="panel-subtitle">سياسات التنسيق والموافقات. تُحفظ محلياً في هذه النسخة التجريبية، وتُنقل إلى سياسات الخادم عند توفر الجداول.</p>
+                            <p class="panel-subtitle">سياسات التنسيق والموافقات. تُحفظ محلياً في هذه النسخة التجريبية، وتُنقل إلى سياسات الخادم عند توفر الجداول. مفاتيح الموافقة أدناه غير منفذة — عرض فقط، ولا يفرضها أي كود.</p>
                         </div></div>
                         <div class="hub-settings-list">
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على تغييرات كود الإنتاج</strong><br><small class="panel-subtitle">لا ينفّذ أي وكيل تغيير إنتاج بلا موافقة صريحة.</small></span>
+                                <span><strong>موافقة بشرية على تغييرات كود الإنتاج</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">لا ينفّذ أي وكيل تغيير إنتاج بلا موافقة صريحة.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_prod_code" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على تعديلات قاعدة البيانات</strong><br><small class="panel-subtitle">تشمل الهجرات وتعديل الصفوف الحساسة.</small></span>
+                                <span><strong>موافقة بشرية على تعديلات قاعدة البيانات</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">تشمل الهجرات وتعديل الصفوف الحساسة.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_db" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على الرسائل الخارجية</strong><br><small class="panel-subtitle">واتساب وبريد وإشعارات للعملاء.</small></span>
+                                <span><strong>موافقة بشرية على الرسائل الخارجية</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">واتساب وبريد وإشعارات للعملاء.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_external" checked>
                             </label>
                             <label class="hub-setting-row">
-                                <span><strong>موافقة بشرية على العمليات المالية والمدمّرة</strong><br><small class="panel-subtitle">مدفوعات واستردادات وحذف.</small></span>
+                                <span><strong>موافقة بشرية على العمليات المالية والمدمّرة</strong> <span class="pill status-neutral">غير منفذة — عرض فقط</span><br><small class="panel-subtitle">مدفوعات واستردادات وحذف.</small></span>
                                 <input type="checkbox" class="muse-toggle-input" data-setting="approve_financial" checked>
                             </label>
                             <label class="hub-setting-row">

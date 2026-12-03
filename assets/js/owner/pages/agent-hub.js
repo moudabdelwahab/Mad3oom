@@ -14,6 +14,23 @@
 import { bootOwnerPage, announce, esc, openModal, table, bars, stateBlock } from '/assets/js/owner/owner-page.js';
 
 const $ = (id) => document.getElementById(id);
+// say آمنة عند غياب #pageStatus: لا ترمي، بل تتجاهل بصمت (العنصر موجود في
+// الصفحة، لكن أي تغيير مستقبلي في HTML يجب ألا يسقط الصفحة كلها).
+const say = (text, tone = 'info') => { const el = $('pageStatus'); if (el) announce(el, text, tone); };
+
+/**
+ * دورة حياة المسودات المؤقتة (تخزين محلي فقط — ليست حداً أمنياً):
+ * - المسودة تعيش في localStorage لهذا المتصفح والأصل (mad3oom.com) فقط،
+ *   وتُربط بعلامة مالك (OWNER_KEY = معرّف مستخدم Supabase من bootOwnerPage)؛
+ *   عند تبدّل المستخدم تُمسح مفاتيح المركز السبعة ويُعاد البدء من البذور.
+ * - لا تحوي المسودة أي سر أبداً: #wzKey لا يُقرأ ولا يُخزَّن ولا يُرسَل،
+ *   والحقول المحفوظة {type, auth, endpoint, perms} فقط.
+ * - التخزين المحلي ليس حداً أمنياً: التفويض الحقيقي على الخادم (RLS +
+ *   agent-manager)؛ أي مستخدم يصل إلى هذا المتصفح يرى المسودات، ولهذا
+ *   تُمسح عند تبدّل المستخدم ولا تُعتمد كسجل رسمي.
+ * - إغلاق الـ wizard دون حفظ نهائي يتجاهل نسخة العمل؛ الحفظ النهائي وحده
+ *   يكتب في drafts + localStorage.
+ */
 const LS = {
     tasks: 'mad3oom-agent-hub-tasks-v1',
     memory: 'mad3oom-agent-hub-memory-v1',
@@ -23,11 +40,18 @@ const LS = {
     drafts: 'mad3oom-agent-hub-drafts-v1',
     mode: 'mad3oom-agent-hub-mode-v1',
 };
-function loadLS(key, fallback) {
+// علامة المالك — ليست ضمن LS عمداً: إعادة التعيين تمسح مفاتيح البيانات
+// السبعة فقط، وتبقى العلامة للمستخدم الحالي.
+const OWNER_KEY = 'mad3oom-agent-hub-owner-v1';
+const deepCopy = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+function loadLS(key, fallback, validate) {
     try {
         const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : fallback;
-    } catch (e) { return fallback; }
+        if (!raw) return deepCopy(fallback);
+        const parsed = JSON.parse(raw);
+        if (validate && !validate(parsed)) return deepCopy(fallback);
+        return parsed;
+    } catch (e) { return deepCopy(fallback); }
 }
 function saveLS(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* مساحة ممتلئة أو وضع خاص — يبقى التغيير في الجلسة فقط */ }
@@ -126,15 +150,31 @@ const INTEGRATIONS = [
 ];
 const MODE_LABEL = { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ', debate: 'نقاش ومراجعة', sequential: 'سير عمل متسلسل', autonomous: 'تنسيق ذاتي' };
 
+/* ── التحقق من شكل بيانات localStorage: JSON سليم بشكل خاطئ يعود للبديل، ولا يرمي أبداً ── */
+const DEFAULT_SETTINGS = { approve_prod_code: true, approve_db: true, approve_external: true, approve_financial: true, autonomous_full: false };
+function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+function normalizeSettings(v) {
+    const out = { ...DEFAULT_SETTINGS };
+    if (isPlainObject(v)) for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof v[k] === 'boolean') out[k] = v[k];
+    return out;
+}
+const isTaskArray = (v) => Array.isArray(v) && v.every((t) => isPlainObject(t) && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.status === 'string');
+const isMemoryArray = (v) => Array.isArray(v) && v.every((m) => isPlainObject(m) && typeof m.id === 'string' && typeof m.title === 'string' && typeof m.text === 'string');
+const isApprovalArray = (v) => Array.isArray(v) && v.every((a) => isPlainObject(a) && typeof a.id === 'string' && typeof a.title === 'string' && typeof a.status === 'string');
+const isAuditArray = (v) => Array.isArray(v) && v.every((e) => isPlainObject(e) && typeof e.at === 'string' && typeof e.action === 'string');
+const isDraftsObject = (v) => isPlainObject(v) && Object.values(v).every((d) => isPlainObject(d));
+const isValidMode = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(MODE_LABEL, v);
+
 /* ───────────────────────── الحالة (محلية) ───────────────────────── */
-let tasks = loadLS(LS.tasks, SEED_TASKS);
-let memory = loadLS(LS.memory, SEED_MEMORY);
-let approvals = loadLS(LS.approvals, SEED_APPROVALS);
-let audit = loadLS(LS.audit, []);
-let settings = loadLS(LS.settings, { approve_prod_code: true, approve_db: true, approve_external: true, approve_financial: true, autonomous_full: false });
-let drafts = loadLS(LS.drafts, {});
-let mode = localStorage.getItem(LS.mode) || 'direct';
-let messages = SEED_MESSAGES.slice();
+let tasks = loadLS(LS.tasks, SEED_TASKS, isTaskArray);
+let memory = loadLS(LS.memory, SEED_MEMORY, isMemoryArray);
+let approvals = loadLS(LS.approvals, SEED_APPROVALS, isApprovalArray);
+let audit = loadLS(LS.audit, [], isAuditArray);
+let settings = normalizeSettings(loadLS(LS.settings, null, isPlainObject));
+let drafts = loadLS(LS.drafts, {}, isDraftsObject);
+let mode = 'direct';
+try { const storedMode = localStorage.getItem(LS.mode); if (isValidMode(storedMode)) mode = storedMode; } catch (e) { /* تخزين غير متاح — الافتراضي */ }
+let messages = deepCopy(SEED_MESSAGES);
 let replyTo = null;
 let memCat = '';
 let msgSeq = 100;
@@ -150,9 +190,17 @@ function showSection(name) {
     document.querySelectorAll('[data-hub-section]').forEach((s) => { s.hidden = s.dataset.hubSection !== name; });
     if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
-function goSection(name) { showSection(name); $(`hubTabs`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
-
 /* ───────────────────────── بطاقات الوكلاء ───────────────────────── */
+function agentDraftEntries(draftMap) {
+    return Object.entries(draftMap || {}).filter(([, v]) => v && v.kind === 'agent-draft');
+}
+function saveAgentDraft(draftMap, { key = null, name, provider, type }) {
+    // لاحقة عشوائية: مفتاحان في نفس الميلي ثانية يجب ألا يتصادما ويُسقطا مسودة.
+    const k = (typeof key === 'string' && key) || `draft-agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    draftMap[k] = { name, provider, type, kind: 'agent-draft' };
+    return k;
+}
+
 function renderAgents() {
     $('agentCards').innerHTML = AGENTS.map((a) => `
         <article class="hub-agent-card" data-agent="${esc(a.id)}">
@@ -174,6 +222,22 @@ function renderAgents() {
                 <button type="button" class="btn btn-outline btn-sm" data-agent-details="${esc(a.id)}">التفاصيل</button>
                 <button type="button" class="btn btn-primary btn-sm" data-agent-open="${esc(a.id)}">فتح مساحة العمل</button>
             </div>
+        </article>`).join('') + agentDraftEntries(drafts).map(([key, d]) => `
+        <article class="hub-agent-card" data-agent-draft="${esc(key)}">
+            <div class="hub-agent-head">
+                <span class="hub-agent-icon" aria-hidden="true">${esc((d.name || '?').slice(0, 1))}</span>
+                <div>
+                    <h3 class="hub-agent-name">${esc(d.name || 'وكيل بلا اسم')}</h3>
+                    <p class="hub-agent-provider">${esc(d.provider || '—')}</p>
+                </div>
+                <span class="pill status-tone-warning" style="margin-inline-start:auto"><span class="pill-dot"></span>مسودة محلية</span>
+            </div>
+            <p class="hub-agent-role"><strong>نوع الاتصال:</strong> ${esc(d.type || '—')}</p>
+            <p class="hub-agent-meta">مسودة محلية فقط — التسجيل الحي يتطلب صفاً في ai_agents عبر agent-manager.</p>
+            <div class="hub-agent-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-agent-draft-edit="${esc(key)}">تعديل</button>
+                <button type="button" class="btn btn-outline btn-sm" data-agent-draft-del="${esc(key)}">حذف</button>
+            </div>
         </article>`).join('');
     $('agentCards').querySelectorAll('[data-agent-details]').forEach((b) => b.addEventListener('click', () => openAgentDetails(b.dataset.agentDetails)));
     $('agentCards').querySelectorAll('[data-agent-config]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.agentConfig)));
@@ -181,7 +245,15 @@ function renderAgents() {
         const agent = AGENTS.find((a) => a.id === b.dataset.agentOpen);
         $('composerAgent').value = agent.id;
         showSection('workspace');
-        announce(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
+        say(`فُتحت مساحة العمل — الرسائل موجَّهة إلى ${agent.name} (تجريبي، بلا اتصال حي).`);
+    }));
+    $('agentCards').querySelectorAll('[data-agent-draft-edit]').forEach((b) => b.addEventListener('click', () => openNewAgent(b.dataset.agentDraftEdit)));
+    $('agentCards').querySelectorAll('[data-agent-draft-del]').forEach((b) => b.addEventListener('click', () => {
+        delete drafts[b.dataset.agentDraftDel];
+        saveLS(LS.drafts, drafts);
+        renderAgents();
+        renderDirectory();
+        say('حُذفت مسودة الوكيل المحلية.');
     }));
 }
 function openAgentDetails(id) {
@@ -211,7 +283,14 @@ function agentTypeRow(a) {
 function renderDirectory() {
     const q = ($('directorySearch').value || '').trim();
     const type = $('directoryTypeFilter').value || '';
-    const rows = AGENTS.map((a) => ({ ...a, ...agentTypeRow(a) }))
+    const draftRows = agentDraftEntries(drafts).map(([key, d]) => ({
+        id: key, name: d.name || 'وكيل بلا اسم', provider: d.provider || '—',
+        type: d.type || 'api',
+        typeLabel: ({ api: 'API', cli: 'CLI', mcp: 'MCP', internal: 'داخلي', browser: 'متصفح' })[d.type] || d.type || '—',
+        endpoint: 'مسودة محلية — بلا نقطة نهاية', caps: [],
+        statusTone: 'status-tone-warning', statusLabel: 'مسودة محلية',
+    }));
+    const rows = AGENTS.map((a) => ({ ...a, ...agentTypeRow(a) })).concat(draftRows)
         .filter((r) => (!q || `${r.name} ${r.provider}`.includes(q)) && (!type || r.type === type));
     $('directoryTable').innerHTML = table(
         ['الوكيل', 'المزوّد', 'نوع الاتصال', 'نقطة النهاية', 'القدرات', 'الصلاحيات', 'الوصول للسياق', 'حدود التنفيذ', 'الحالة الصحية'],
@@ -277,7 +356,7 @@ function pushMessage(from, type, text, taskId = '') {
 function sendComposer(e) {
     e.preventDefault();
     const text = $('composerText').value.trim();
-    if (!text) { announce('اكتب رسالة أولاً.', 'error'); return; }
+    if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
     pushMessage('human', 'normal', (replyTo ? '↩ رد على رسالة سابقة: ' : '') + text);
     $('composerText').value = '';
@@ -335,7 +414,7 @@ function openTaskDetails(id) {
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
     const next = TASK_STATUS_ORDER[TASK_STATUS_ORDER.indexOf(t.status) + 1];
-    openModal({
+    const modal = openModal({
         title: t.title,
         html: `<div class="hub-form-grid">
             <p><strong>المعرّف:</strong> ${esc(t.id)}</p>
@@ -356,12 +435,12 @@ function openTaskDetails(id) {
         saveLS(LS.tasks, tasks);
         renderTasks();
         renderAnalyticsBars();
-        announce(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
-        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        say(`نُقلت المهمة ${t.id} إلى «${TASK_STATUSES[next]}» (محلياً).`);
+        modal.close();
     });
 }
 function openNewTask() {
-    openModal({
+    const modal = openModal({
         title: 'مهمة جديدة',
         html: `<form class="hub-form-grid" id="newTaskForm" novalidate>
             <label>العنوان <input type="text" class="form-control" id="ntTitle" required maxlength="120" placeholder="عنوان المهمة"></label>
@@ -399,8 +478,8 @@ function openNewTask() {
         saveLS(LS.tasks, tasks);
         renderTasks();
         renderAnalyticsBars();
-        announce(`أُنشئت المهمة ${id} (محلياً).`);
-        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        say(`أُنشئت المهمة ${id} (محلياً).`);
+        modal.close();
     });
 }
 
@@ -436,14 +515,14 @@ function renderMemory() {
             memory = memory.filter((x) => x.id !== b.dataset.memDel);
             saveLS(LS.memory, memory);
             renderMemory();
-            announce('حُذف العنصر من الذاكرة المحلية.');
-            document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+            say('حُذف العنصر من الذاكرة المحلية.');
+            delModal.close();
         });
     }));
 }
 function openMemoryForm(id) {
     const item = id ? memory.find((x) => x.id === id) : null;
-    openModal({
+    const modal = openModal({
         title: item ? 'تعديل عنصر في الذاكرة' : 'إضافة سياق جديد',
         html: `<form class="hub-form-grid" id="memForm" novalidate>
             <label>العنوان <input type="text" class="form-control" id="memTitle" required maxlength="120" value="${esc(item?.title || '')}"></label>
@@ -478,8 +557,8 @@ function openMemoryForm(id) {
         }
         saveLS(LS.memory, memory);
         renderMemory();
-        announce(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
-        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        say(item ? 'حُفظ التعديل في الذاكرة المحلية.' : 'أُضيف العنصر إلى الذاكرة المحلية.');
+        modal.close();
     });
 }
 
@@ -497,6 +576,60 @@ function renderActivity() {
 }
 
 /* ───────────────────────── التكاملات ───────────────────────── */
+// منطق الـ wizard الخالص (قابل للاختبار بلا DOM — بلا قراءة لـ #wzKey أبداً).
+function isValidHttpUrl(value) {
+    try { const u = new URL(value); return u.protocol === 'http:' || u.protocol === 'https:'; } catch (e) { return false; }
+}
+function isValidDraft(d) {
+    if (!d || typeof d !== 'object') return false;
+    if (d.type !== undefined && !['api', 'mcp', 'cli'].includes(d.type)) return false;
+    if (d.auth !== undefined && !['api-key', 'oauth', 'none'].includes(d.auth)) return false;
+    if (d.endpoint !== undefined && d.endpoint !== '' && !isValidHttpUrl(d.endpoint)) return false;
+    if (d.perms !== undefined && (typeof d.perms !== 'object' || d.perms === null)) return false;
+    return true;
+}
+function sanitizeDraft(d) {
+    return {
+        type: ['api', 'mcp', 'cli'].includes(d?.type) ? d.type : 'api',
+        auth: ['api-key', 'oauth', 'none'].includes(d?.auth) ? d.auth : 'api-key',
+        endpoint: typeof d?.endpoint === 'string' ? d.endpoint.trim() : '',
+        perms: {
+            read: d?.perms?.read ?? true,
+            write: !!d?.perms?.write,
+            exec: !!d?.perms?.exec,
+        },
+    };
+}
+// يلتقط حقول الخطوة الحالية في نسخة العمل؛ يعيد رسالة خطأ أو null.
+// لا يكتب حقلاً غير صالح أبداً، ولا يمس #wzKey إطلاقاً.
+function captureWizardStep(step, form, draft) {
+    if (!form) return null;
+    if (step === 0) {
+        const type = form.querySelector('#wzType')?.value || 'api';
+        if (!['api', 'mcp', 'cli'].includes(type)) return 'نوع التكامل غير صالح — اختر API أو MCP أو CLI.';
+        if (draft.type && draft.type !== type) draft.endpoint = '';
+        draft.type = type;
+    }
+    if (step === 1) {
+        const auth = form.querySelector('#wzAuth')?.value || 'api-key';
+        if (!['api-key', 'oauth', 'none'].includes(auth)) return 'طريقة المصادقة غير صالحة.';
+        draft.auth = auth;
+    }
+    if (step === 2) {
+        const endpoint = form.querySelector('#wzEndpoint')?.value.trim() || '';
+        if (endpoint && !isValidHttpUrl(endpoint)) return 'نقطة النهاية ليست رابطاً صالحاً — استخدم http(s)://… أو اتركها فارغة.';
+        draft.endpoint = endpoint;
+    }
+    if (step === 4) {
+        draft.perms = {
+            read: form.querySelector('#wzPermRead')?.checked || false,
+            write: form.querySelector('#wzPermWrite')?.checked || false,
+            exec: form.querySelector('#wzPermExec')?.checked || false,
+        };
+    }
+    return null;
+}
+
 function renderIntegrations() {
     $('integrationCards').innerHTML = INTEGRATIONS.map((it) => {
         const draft = drafts[it.id];
@@ -510,7 +643,9 @@ function renderIntegrations() {
                 <span class="pill ${esc(it.tone)}" style="margin-inline-start:auto"><span class="pill-dot"></span>${esc(it.statusLabel)}</span>
             </div>
             <p class="hub-agent-meta">${esc(it.note)}</p>
-            ${draft ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار واجهة الخادم.</p>' : ''}
+            ${draft ? (isValidDraft(draft)
+                ? '<p class="hub-agent-meta">مسودة محفوظة محلياً (بلا أسرار) — بانتظار واجهة الخادم.</p>'
+                : '<p class="hub-agent-meta">مسودة محفوظة لكنها غير صالحة — افتح الإعداد لتصحيحها.</p>') : ''}
             <div class="hub-agent-actions">
                 <button type="button" class="btn btn-primary btn-sm" data-integration-setup="${esc(it.id)}">إعداد الاتصال</button>
                 <button type="button" class="btn btn-outline btn-sm" data-integration-test="${esc(it.id)}" ${draft ? '' : 'disabled title="احفظ مسودة إعداد أولاً"'}>اختبار الاتصال</button>
@@ -520,7 +655,7 @@ function renderIntegrations() {
     $('integrationCards').querySelectorAll('[data-integration-setup]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.integrationSetup)));
     $('integrationCards').querySelectorAll('[data-integration-test]').forEach((b) => b.addEventListener('click', () => {
         // لا ندّعي نجاحاً وهمياً: الاختبار الحقيقي يتطلب واجهة خادم غير موجودة بعد.
-        announce('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
+        say('اختبار الاتصال غير متاح بعد — يتطلب حفظ الإعداد على الخادم عبر agent-manager، وهو غير منفَّذ في هذه النسخة.', 'error');
     }));
 }
 function openIntegrationWizard(integrationId) {
@@ -529,7 +664,9 @@ function openIntegrationWizard(integrationId) {
     const name = it?.name || agent?.name || integrationId;
     const steps = ['النوع', 'المصادقة', 'بيانات الاعتماد', 'الاختبار', 'الأذونات', 'الحفظ'];
     let step = 0;
-    const draft = drafts[integrationId] || {};
+    // نسخة عمل عميقة: التعديلات الجزئية لا تمس المسودة المحفوظة إطلاقاً؛
+    // الكتابة في drafts + localStorage تتم في الحفظ النهائي فقط.
+    const draft = deepCopy(drafts[integrationId] || {});
     const modal = openModal({
         title: `إعداد الاتصال — ${name}`,
         wide: true,
@@ -543,17 +680,17 @@ function openIntegrationWizard(integrationId) {
                 ${step === 0 ? `
                     <label>نوع التكامل
                         <select class="form-control" id="wzType">
-                            <option value="api" ${draft.type !== 'mcp' ? 'selected' : ''}>API — عبر ai-gateway</option>
+                            <option value="api" ${!draft.type || draft.type === 'api' ? 'selected' : ''}>API — عبر ai-gateway</option>
                             <option value="mcp" ${draft.type === 'mcp' ? 'selected' : ''}>MCP — خادم مخصص</option>
-                            <option value="cli">CLI — تنفيذ محلي</option>
+                            <option value="cli" ${draft.type === 'cli' ? 'selected' : ''}>CLI — تنفيذ محلي</option>
                         </select></label>
                     <p class="panel-subtitle">النوع يحدد العقد المتوقع: API بصيغة OpenAI، أو MCP عبر mcp_servers، أو CLI بأمر تشغيل.</p>` : ''}
                 ${step === 1 ? `
                     <label>طريقة المصادقة
                         <select class="form-control" id="wzAuth">
-                            <option value="api-key">مفتاح API</option>
-                            <option value="oauth">OAuth</option>
-                            <option value="none">بلا مصادقة (محلي فقط)</option>
+                            <option value="api-key" ${!draft.auth || draft.auth === 'api-key' ? 'selected' : ''}>مفتاح API</option>
+                            <option value="oauth" ${draft.auth === 'oauth' ? 'selected' : ''}>OAuth</option>
+                            <option value="none" ${draft.auth === 'none' ? 'selected' : ''}>بلا مصادقة (محلي فقط)</option>
                         </select></label>
                     <p class="panel-subtitle">OAuth يتطلب إعداد مزوّد الهوية أولاً — غير متاح في هذه النسخة.</p>` : ''}
                 ${step === 2 ? `
@@ -568,13 +705,14 @@ function openIntegrationWizard(integrationId) {
                 ${step === 4 ? `
                     <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                         <legend>الأذونات المطلوبة للوكيل</legend>
-                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermRead" checked> قراءة السياق المشترك</label>
-                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermWrite"> كتابة مسودات فقط (بلا تنفيذ)</label>
-                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermExec"> تنفيذ مهام — يتطلب موافقة بشرية لكل عملية حساسة</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermRead" ${draft.perms?.read ?? true ? 'checked' : ''}> قراءة السياق المشترك</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermWrite" ${draft.perms?.write ? 'checked' : ''}> كتابة مسودات فقط (بلا تنفيذ)</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="wzPermExec" ${draft.perms?.exec ? 'checked' : ''}> تنفيذ مهام — يتطلب موافقة بشرية لكل عملية حساسة</label>
                     </fieldset>
                     <p class="panel-subtitle">الوكيل لا يكتسب أي صلاحية بمجرد مشاركته في محادثة — الأذونات هنا صريحة وقابلة للسحب.</p>` : ''}
                 ${step === 5 ? `
-                    <p class="panel-subtitle">الحفظ في هذه النسخة: مسودة محلية بلا أسرار (النوع + نقطة النهاية + الأذونات فقط). المفتاح لا يُحفظ. الحالة تبقى «غير مُكوَّن» حتى الحفظ على الخادم.</p>` : ''}
+                    <p class="panel-subtitle">الحفظ في هذه النسخة: مسودة محلية بلا أسرار (النوع + طريقة المصادقة + نقطة النهاية + الأذونات فقط). المفتاح لا يُحفظ. الحالة تبقى «غير مُكوَّن» حتى الحفظ على الخادم.</p>` : ''}
+                <p class="hub-secret-note" id="wzError" hidden></p>
                 <div class="hub-approval-actions">
                     ${step > 0 ? '<button type="button" class="btn btn-outline btn-sm" id="wzBack">السابق</button>' : ''}
                     ${step < steps.length - 1 ? '<button type="submit" class="btn btn-primary btn-sm">التالي</button>' : '<button type="submit" class="btn btn-primary btn-sm">حفظ المسودة (بلا أسرار)</button>'}
@@ -584,24 +722,29 @@ function openIntegrationWizard(integrationId) {
         const form = body.querySelector('#wizardForm');
         form.addEventListener('submit', (e) => {
             e.preventDefault();
-            if (step === 0) draft.type = form.querySelector('#wzType')?.value || 'api';
-            if (step === 2) draft.endpoint = form.querySelector('#wzEndpoint')?.value.trim() || '';
-            if (step === 4) {
-                draft.perms = {
-                    read: form.querySelector('#wzPermRead')?.checked || false,
-                    write: form.querySelector('#wzPermWrite')?.checked || false,
-                    exec: form.querySelector('#wzPermExec')?.checked || false,
-                };
+            // إعداد غير صالح يوقف التقدّم بخطأ داخلي، ولا يُعرض أبداً كمُكوَّن.
+            const err = captureWizardStep(step, form, draft);
+            if (err) {
+                const errEl = body.querySelector('#wzError');
+                if (errEl) { errEl.hidden = false; errEl.textContent = err; }
+                return;
             }
             if (step < steps.length - 1) { step += 1; renderStep(); return; }
-            drafts[integrationId] = draft;
+            drafts[integrationId] = sanitizeDraft(draft);
             saveLS(LS.drafts, drafts);
             renderIntegrations();
-            announce(`حُفظت مسودة إعداد ${name} محلياً (بلا أسرار). الحالة: غير مُكوَّن حتى الحفظ على الخادم.`);
+            say(`حُفظت مسودة إعداد ${name} محلياً (بلا أسرار). الحالة: غير مُكوَّن حتى الحفظ على الخادم.`);
             modal.close();
         });
         const back = body.querySelector('#wzBack');
-        if (back) back.addEventListener('click', () => { step -= 1; renderStep(); });
+        if (back) back.addEventListener('click', () => {
+            // «السابق» يلتقط حقول الخطوة الحالية أولاً — بلا فقدان بيانات.
+            // خطأ التحقق هنا لا يحبس المستخدم في الخطوة؛ القيمة غير الصالحة
+            // لا تُكتب أصلاً، فتبقى القيمة السابقة في المسودة.
+            captureWizardStep(step, form, draft);
+            step -= 1;
+            renderStep();
+        });
     }
     renderStep();
 }
@@ -629,7 +772,7 @@ function renderApprovals() {
         renderApprovals();
         renderAudit();
         $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
-        announce(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
+        say(`${b.dataset.decision === 'approved' ? 'اعتُمد' : 'رُفض'} الطلب ${item.id} وسُجِّل القرار في سجل التدقيق (محلياً).`);
     }));
     $('sessionPendingApprovals').textContent = String(approvals.filter((x) => x.status === 'pending').length);
 }
@@ -653,6 +796,8 @@ function renderAnalyticsBars() {
 
 /* ───────────────────────── أنماط التعاون + إعدادات ───────────────────────── */
 function applyMode(m, { silent = false } = {}) {
+    // قيمة خارج مفاتيح MODE_LABEL تُتجاهل: يبقى النمط السابق ولا تُحفظ.
+    if (!Object.prototype.hasOwnProperty.call(MODE_LABEL, m)) return;
     mode = m;
     try { localStorage.setItem(LS.mode, m); } catch (e) { /* تجاهل */ }
     document.querySelectorAll('[data-mode-select]').forEach((b) => {
@@ -662,21 +807,22 @@ function applyMode(m, { silent = false } = {}) {
     $('modeSelectedNote').innerHTML = `النمط الافتراضي الحالي: <strong>${esc(MODE_LABEL[m] || m)}</strong>. يُحفظ اختيارك محلياً في هذه النسخة التجريبية.`;
     const sel = $('defaultModeSelect');
     if (sel) sel.value = m;
-    if (!silent) announce(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
+    if (!silent) say(`النمط الافتراضي الآن: ${MODE_LABEL[m] || m}.`);
 }
-function openNewAgent() {
-    openModal({
-        title: 'تسجيل وكيل جديد',
+function openNewAgent(editKey = null) {
+    const existing = editKey ? drafts[editKey] : null;
+    const modal = openModal({
+        title: existing ? 'تعديل مسودة وكيل' : 'تسجيل وكيل جديد',
         html: `<form class="hub-form-grid" id="newAgentForm" novalidate>
-            <label>اسم العرض <input type="text" class="form-control" id="naName" required maxlength="80" placeholder="مثال: وكيل المراجعة"></label>
-            <label>المزوّد <input type="text" class="form-control" id="naProvider" maxlength="80" placeholder="مثال: OpenAI"></label>
+            <label>اسم العرض <input type="text" class="form-control" id="naName" required maxlength="80" placeholder="مثال: وكيل المراجعة" value="${esc(existing?.name || '')}"></label>
+            <label>المزوّد <input type="text" class="form-control" id="naProvider" maxlength="80" placeholder="مثال: OpenAI" value="${esc(existing?.provider || '')}"></label>
             <label>نوع الاتصال
                 <select class="form-control" id="naType">
-                    <option value="api">API</option>
-                    <option value="cli">CLI</option>
-                    <option value="mcp">MCP</option>
-                    <option value="internal">داخلي مخصص</option>
-                    <option value="browser">متصفح (حيثما يُسمح فقط)</option>
+                    <option value="api" ${!existing || existing.type === 'api' ? 'selected' : ''}>API</option>
+                    <option value="cli" ${existing?.type === 'cli' ? 'selected' : ''}>CLI</option>
+                    <option value="mcp" ${existing?.type === 'mcp' ? 'selected' : ''}>MCP</option>
+                    <option value="internal" ${existing?.type === 'internal' ? 'selected' : ''}>داخلي مخصص</option>
+                    <option value="browser" ${existing?.type === 'browser' ? 'selected' : ''}>متصفح (حيثما يُسمح فقط)</option>
                 </select></label>
             <p class="panel-subtitle">التسجيل الحي يتطلب صفاً في ai_agents عبر agent-manager (صلاحية إدارية) — النموذج هنا يحفظ مسودة محلية فقط حتى تتوفر الواجهة.</p>
             <p class="hub-secret-note" id="naError" hidden></p>
@@ -691,15 +837,17 @@ function openNewAgent() {
             $('naError').textContent = 'اسم العرض مطلوب.';
             return;
         }
-        const key = `draft-agent-${Date.now()}`;
-        drafts[key] = { name, provider: $('naProvider').value.trim(), type: $('naType').value, kind: 'agent-draft' };
+        // التعديل يحفظ تحت المفتاح نفسه — بلا مفاتيح مكررة.
+        saveAgentDraft(drafts, { key: editKey, name, provider: $('naProvider').value.trim(), type: $('naType').value });
         saveLS(LS.drafts, drafts);
-        announce(`حُفظت مسودة الوكيل «${name}» محلياً. التسجيل الحي يتطلب agent-manager.`);
-        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        renderAgents();
+        renderDirectory();
+        say(`حُفظت مسودة الوكيل «${name}» محلياً. التسجيل الحي يتطلب agent-manager.`);
+        modal.close();
     });
 }
 function openNewCollab() {
-    openModal({
+    const modal = openModal({
         title: 'جلسة تعاون جديدة',
         html: `<form class="hub-form-grid" id="newCollabForm" novalidate>
             <label>هدف الجلسة <input type="text" class="form-control" id="ncGoal" required maxlength="200" placeholder="ماذا نريد أن ننجز؟"></label>
@@ -727,21 +875,48 @@ function openNewCollab() {
         }
         const chosen = Array.from(document.querySelectorAll('#newCollabForm input[type="checkbox"]:checked')).map((c) => c.value);
         applyMode($('ncMode').value, { silent: true });
-        document.querySelector('.hub-session-list div dd').textContent = goal;
+        // حارس null: أي تغيير مستقبلي في ترتيب قائمة الجلسة في HTML يجب ألا يرمي.
+        const goalDd = document.querySelector('.hub-session-list div dd');
+        if (goalDd) goalDd.textContent = goal;
         $('sessionSummary').textContent = `جلسة جديدة (تجريبي): الهدف «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'لا أحد'}.`;
         messages = [{ id: 'm1', from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون جديدة (تجريبي): «${goal}» — النمط: ${MODE_LABEL[mode]}. لا يوجد وكيل متصل فعلياً؛ الرسائل هنا محلية فقط.` }];
         renderTimeline();
-        announce('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
-        document.querySelector('.modal.active.owner-modal [data-modal-close]')?.click();
+        say('فُتحت جلسة التعاون الجديدة في مساحة العمل (تجريبي).');
+        modal.close();
         showSection('workspace');
     });
 }
 
 /* ───────────────────────── التهيئة ───────────────────────── */
+// عزل المستخدم: الهوية من bootOwnerPage (session.user.id من Supabase) —
+// لا مصدر هوية مخترعاً. عند تبدّل المستخدم على نفس المتصفح تُمسح مفاتيح
+// المركز السبعة فقط ويُعاد البدء من البذور.
+function applyOwnerIsolation(boot) {
+    const ownerId = boot?.session?.user?.id;
+    if (typeof ownerId !== 'string' || !ownerId) return;
+    let storedOwner = null;
+    try { storedOwner = localStorage.getItem(OWNER_KEY); } catch (e) { storedOwner = null; }
+    if (storedOwner && storedOwner !== ownerId) {
+        Object.values(LS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* تجاهل */ } });
+        tasks = deepCopy(SEED_TASKS);
+        memory = deepCopy(SEED_MEMORY);
+        approvals = deepCopy(SEED_APPROVALS);
+        audit = [];
+        settings = { ...DEFAULT_SETTINGS };
+        drafts = {};
+        mode = 'direct';
+        messages = deepCopy(SEED_MESSAGES);
+        try { localStorage.setItem(OWNER_KEY, ownerId); } catch (e) { /* تجاهل */ }
+        say('هذا المتصفح كان يحوي بيانات عرض لمستخدم آخر — مُسحت بيانات المركز المحلية وبدأت من البذرة التجريبية.');
+    } else if (!storedOwner) {
+        try { localStorage.setItem(OWNER_KEY, ownerId); } catch (e) { /* تجاهل */ }
+    }
+}
+
 async function init() {
     const boot = await bootOwnerPage();
     if (!boot) return;
-
+    applyOwnerIsolation(boot);
     renderAgents();
     renderDirectory();
     renderParticipants();
@@ -761,7 +936,7 @@ async function init() {
         c.addEventListener('change', () => {
             settings[c.dataset.setting] = c.checked;
             saveLS(LS.settings, settings);
-            announce('حُفظ الإعداد محلياً.');
+            say('حُفظ الإعداد محلياً.');
         });
     });
     $('defaultModeSelect').value = mode;
@@ -773,9 +948,9 @@ async function init() {
     if (SECTIONS.includes(hash)) showSection(hash);
 
     // الأزرار العلوية
-    $('newAgentBtn').addEventListener('click', openNewAgent);
+    $('newAgentBtn').addEventListener('click', () => openNewAgent());
     $('newCollabBtn').addEventListener('click', openNewCollab);
-    $('directoryNewBtn').addEventListener('click', openNewAgent);
+    $('directoryNewBtn').addEventListener('click', () => openNewAgent());
     $('newTaskBtn').addEventListener('click', openNewTask);
     $('newMemoryBtn').addEventListener('click', () => openMemoryForm(null));
     $('newDiscussionBtn').addEventListener('click', openNewCollab);
@@ -804,23 +979,33 @@ async function init() {
         $('composerText').value += name;
         $('composerText').focus();
     });
-    $('attachBtn').addEventListener('click', () => announce('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
+    $('attachBtn').addEventListener('click', () => say('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
 
     // إعادة تعيين بيانات العرض
     $('resetDemoBtn').addEventListener('click', () => {
         Object.values(LS).forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* تجاهل */ } });
-        tasks = SEED_TASKS.slice();
-        memory = SEED_MEMORY.slice();
-        approvals = SEED_APPROVALS.slice();
+        // نسخ عميقة: كائنات البذور لا تُشارك أبداً — تعديل المهمة في مكانها
+        // كان يفسد البذرة نفسها فلا تعود بعد «إعادة التعيين».
+        // drafts = {} تمسح أيضاً مسودات الوكلاء اليتيمة (draft-agent-*) لأنها
+        // تعيش داخل drafts.
+        tasks = deepCopy(SEED_TASKS);
+        memory = deepCopy(SEED_MEMORY);
+        approvals = deepCopy(SEED_APPROVALS);
         audit = [];
-        messages = SEED_MESSAGES.slice();
-        renderTasks(); renderMemory(); renderApprovals(); renderAudit(); renderTimeline(); renderAnalyticsBars();
+        settings = { ...DEFAULT_SETTINGS };
+        drafts = {};
+        messages = deepCopy(SEED_MESSAGES);
+        mode = 'direct';
+        renderAgents(); renderDirectory(); renderParticipants(); renderTimeline();
+        renderTasks(); renderMemory(); renderActivity(); renderIntegrations();
+        renderApprovals(); renderAudit(); renderAnalyticsBars();
         applyMode('direct', { silent: true });
-        announce('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
+        document.querySelectorAll('[data-setting]').forEach((c) => { c.checked = !!settings[c.dataset.setting]; });
+        say('أُعيد تعيين بيانات العرض إلى البذرة التجريبية.');
     });
 }
 
 init().catch((err) => {
     console.error('[AgentHub]', err);
-    announce(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
+    say(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
 });
