@@ -8,7 +8,10 @@
  * (ai_tasks عبر hub-agent-runtime: إنشاء/تنفيذ/إلغاء/إعادة محاولة +
  * سجل تنفيذات)، ورسائل A2A (ai_messages)، وطلبات موافقة الخادم
  * (ai_approval_requests). التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا؛
- * قبلها يرد الخادم 400 صريحًا. الاستثناءات على الخادم (Phase 3):
+ * قبلها يرد الخادم 400 صريحًا. ووكيل Hermes الداخلي (hermes-agent)
+ * يُنفَّذ عبر محوّل Hermes داخل hub-agent-runtime (فك تشفير المفتاح على
+ * الخادم + POST /v1/chat/completions) — بعد تطبيق 166 أيضًا؛ وحالته
+ * تُقرأ عبر إجراء hermes_status (فحص /health العام + has_key منطقي فقط). الاستثناءات على الخادم (Phase 3):
  * ذاكرة الخادم (CRUD + منح + فحص وصول عبر hub-agent-runtime)، وقرارات
  * الموافقة بسبب قرار وإلغاء وانتهاء، والاستخدام الحقيقي من
  * ai_usage_events، وحدود الميزانية، وسجل الأدوات. إنشاء الذاكرة والمنح
@@ -103,6 +106,15 @@ const AGENTS = [
         caps: ['الكتابة', 'الاستدلال', 'مراجعة الكود'],
         lastActivity: '—', activity: 'غير متصل',
         note: 'القدرات رهن التكاملات المتاحة. لا توجد نقطة نهاية مخترعة هنا.',
+    },
+    {
+        id: 'hermes-agent', name: 'Hermes Agent', provider: 'Hermes', iconClass: 'hub-agent-icon--hermes',
+        role: 'التنفيذ عبر وكيل Hermes الداخلي في مدعوم',
+        model: 'hermes-agent — عبر hub-agent-runtime (بعد تطبيق 166)',
+        status: 'not-connected', statusLabel: 'غير متصل', statusTone: 'status-neutral',
+        caps: ['المحادثة', 'التنفيذ', 'التنسيق'],
+        lastActivity: '—', activity: 'غير متصل',
+        note: 'وكيل Hermes الداخلي — التنفيذ من الـ Hub بعد تطبيق الهجرة 166؛ المفتاح محفوظ مشفرًا على الخادم ولا يظهر هنا أبدًا.',
     },
     {
         id: 'orchestrator', name: 'Mad3oom Orchestrator', provider: 'داخلي', iconClass: 'hub-agent-icon--orchestrator',
@@ -215,7 +227,7 @@ function saveAgentDraft(draftMap, { key = null, name, provider, type }) {
 }
 
 function renderAgents() {
-    $('agentCards').innerHTML = AGENTS.map((a) => `
+    $('agentCards').innerHTML = AGENTS.map(displayAgent).map((a) => `
         <article class="hub-agent-card" data-agent="${esc(a.id)}">
             <div class="hub-agent-head">
                 <span class="hub-agent-icon ${esc(a.iconClass)}" aria-hidden="true">${esc(a.name.slice(0, 1))}</span>
@@ -290,6 +302,7 @@ function openAgentDetails(id) {
 /* ───────────────────────── دليل الوكلاء ───────────────────────── */
 function agentTypeRow(a) {
     if (a.id === 'orchestrator') return { type: 'internal', typeLabel: 'داخلي', endpoint: 'محلي — داخل مدعوم', health: 'سليم (محلي)' };
+    if (a.id === 'hermes-agent') return { type: 'internal', typeLabel: 'وكيل داخلي', endpoint: 'Hermes — عبر hub-agent-runtime', health: 'يُفحَص عبر hermes_status' };
     if (a.id === 'chatgpt') return { type: 'api', typeLabel: 'API', endpoint: 'ai-gateway — غير مُكوَّن بعد', health: 'غير معروف — بلا اتصال' };
     return { type: 'api', typeLabel: 'API', endpoint: '— يتطلب إعداد تكامل', health: 'غير متاح' };
 }
@@ -303,7 +316,7 @@ function renderDirectory() {
         endpoint: 'مسودة محلية — بلا نقطة نهاية', caps: [],
         statusTone: 'status-tone-warning', statusLabel: 'مسودة محلية',
     }));
-    const rows = AGENTS.map((a) => ({ ...a, ...agentTypeRow(a) })).concat(draftRows)
+    const rows = AGENTS.map((a) => ({ ...displayAgent(a), ...agentTypeRow(a) })).concat(draftRows)
         .filter((r) => (!q || `${r.name} ${r.provider}`.includes(q)) && (!type || r.type === type));
     $('directoryTable').innerHTML = table(
         ['الوكيل', 'المزوّد', 'نوع الاتصال', 'نقطة النهاية', 'القدرات', 'الصلاحيات', 'الوصول للسياق', 'حدود التنفيذ', 'الحالة الصحية'],
@@ -326,7 +339,7 @@ function renderDirectory() {
 /* ───────────────────────── مساحة التعاون ───────────────────────── */
 const MSG_TYPE_LABEL = { normal: 'رد عادي', assignment: 'إسناد مهمة', completion: 'إكمال مهمة', code: 'مقترح كود', review: 'مراجعة', conflict: 'خلاف', approval: 'طلب موافقة', system: 'إشعار نظام' };
 function renderParticipants() {
-    $('participantsList').innerHTML = AGENTS.map((a) => `
+    $('participantsList').innerHTML = AGENTS.map((a) => displayAgent(a)).map((a) => `
         <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''} ${a.status === 'demo' ? 'is-demo' : ''}">
             <span class="hub-dot" aria-hidden="true"></span>
             <span><strong>${esc(a.name)}</strong> <small>${esc(a.role)} · ${esc(a.activity)}</small></span>
@@ -1255,6 +1268,44 @@ function runtimeExecutionSummary(ex) {
         error: typeof ex.error_message === "string" ? ex.error_message : "",
     };
 }
+/**
+ * حالة بطاقة Hermes من رد إجراء hermes_status — خالصة وقابلة للاختبار.
+ * «متاح» تعني: الصف موجود + المفتاح محفوظ + فحص /health ناجح. لا يُعرض
+ * «متصل» أبدًا قبل نجاح الفحص؛ ولا يُكشَف أي سر في أي حالة.
+ */
+function hermesCardStatus(s) {
+    if (!s || typeof s !== "object" || s.available === false) return { status: "not-connected", statusLabel: "غير متصل", statusTone: "status-neutral", note: "وكيل Hermes غير مسجّل في ai_agents — سجّله من صفحة الوكلاء أولاً." };
+    if (!s.agent || s.agent.has_key !== true) return { status: "not-connected", statusLabel: "بلا مفتاح", statusTone: "status-tone-warning", note: "صف Hermes موجود بلا مفتاح محفوظ — أضف المفتاح من صفحة الوكلاء." };
+    if (s.health && s.health.ok === true) return { status: "local", statusLabel: "متاح", statusTone: "status-tone-success", note: "الوكيل يعمل والمفتاح محفوظ على الخادم — التنفيذ من الـ Hub بعد تطبيق الهجرة 166." };
+    return { status: "not-connected", statusLabel: "تعذّر الوصول", statusTone: "status-tone-warning", note: "صف Hermes موجود والمفتاح محفوظ، لكن فحص /health فشل — تحقق من تشغيل الوكيل." };
+}
+
+let hermesStatus = null; // آخر رد hermes_status (بلا أسرار أبدًا)
+/**
+ * عرض الوكيل مع تراكب حالة Hermes الحية — بذرة AGENTS لا تُعدَّل أبدًا:
+ * الحالة الحية تراكب منفصل يُعاد اشتقاقه عند كل رسم، فيبقى تبدّل المستخدم
+ * نظيفًا (يُصفَّر hermesStatus في applyOwnerIsolation) وتبقى قاعدة
+ * «لا مسار يضع وكيلًا في حالة متصل» سليمة: لا إسناد statusLabel هنا إطلاقًا.
+ */
+function displayAgent(a) {
+    if (a.id !== "hermes-agent" || !hermesStatus) return a;
+    const st = hermesCardStatus(hermesStatus);
+    return {
+        ...a,
+        status: st.status, statusLabel: st.statusLabel, statusTone: st.statusTone, note: st.note,
+        lastActivity: hermesStatus.health && hermesStatus.health.ok === true ? "يعمل الآن" : "—",
+        activity: hermesStatus.health && hermesStatus.health.ok === true ? "فحص الصحة ناجح" : "غير متصل",
+    };
+}
+/** يحدّث حالة Hermes من الخادم — فشلها لا يسقط الصفحة؛ البطاقة تبقى «غير متصل». */
+async function loadHermesStatus() {
+    const { data, error } = await callHubRuntime(buildRuntimeBody("hermes_status", {}));
+    if (error || !data) { hermesStatus = null; return; }
+    hermesStatus = data;
+    renderAgents();
+    renderDirectory();
+    renderParticipants();
+}
 
 let serverTasks = [];
 let serverTasksAvailable = null; // null = لم يُفحص بعد، true/false = نتيجة الفحص
@@ -1463,7 +1514,7 @@ function openNewServerTask() {
             <label>الوصف <textarea class="form-control" id="nstDesc" rows="3" maxlength="2000" placeholder="ماذا يجب أن يفعل الوكيل؟"></textarea></label>
             <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
                 <legend>الوكلاء (اختر واحدًا لـ Direct، اثنين لـ Review، اثنين أو أكثر لغيرهما)</legend>
-                ${["chatgpt", "muse", "claude"].map((k) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
+                ${["chatgpt", "muse", "claude", "hermes-agent"].map((k) => `<label style="display:flex;gap:.5rem;align-items:center;font-weight:400">
                     <input type="checkbox" value="${esc(k)}" ${k === "chatgpt" ? "checked" : ""}> ${esc(AGENT_NAME[k] || k)}</label>`).join("")}
             </fieldset>
             <label>الاستراتيجية
@@ -1918,6 +1969,7 @@ function applyOwnerIsolation(boot) {
         drafts = {};
         mode = 'direct';
         messages = deepCopy(SEED_MESSAGES);
+        hermesStatus = null; // تراكب حالة Hermes الحية يُصفَّر مع تبدّل المستخدم
         try { localStorage.setItem(OWNER_KEY, ownerId); } catch (e) { /* تجاهل */ }
         say('هذا المتصفح كان يحوي بيانات عرض لمستخدم آخر — مُسحت بيانات المركز المحلية وبدأت من البذرة التجريبية.');
     } else if (!storedOwner) {
@@ -1946,6 +1998,7 @@ async function init() {
     // بل يُعرض كـ «غير متاح» مع السبب في اللوحات نفسها.
     loadServerTasks();
     loadServerApprovals();
+    loadHermesStatus();
     loadServerMemory();
     loadServerUsage();
     loadServerBudgets();

@@ -60,6 +60,7 @@
 .hub-agent-icon--muse { background: var(--tint-neutral); color: var(--on-neutral); }
 .hub-agent-icon--claude { background: var(--tint-warning); color: var(--on-warning); }
 .hub-agent-icon--orchestrator { background: var(--tint-success); color: var(--on-success); }
+.hub-agent-icon--hermes { background: var(--tint-accent); color: var(--on-accent); }
 .hub-agent-name { font-weight: 800; font-size: var(--fs-md); margin: 0; }
 .hub-agent-provider { color: var(--color-text-secondary); font-size: var(--fs-sm); margin: 0; }
 .hub-agent-role { margin: 0; font-size: var(--fs-sm); }
