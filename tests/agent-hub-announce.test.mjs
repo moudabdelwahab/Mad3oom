@@ -203,6 +203,9 @@ const STUB_CTX = {
     target: 'hermes-agent',
     result: { ok: true, message: 'تم الاتصال بنجاح.', latencyMs: 12 },
     outcomeMsg: 'نجح اختبار الاتصال: تم الاتصال بنجاح. (12ms)',
+    // مواقع say الجديدة من عرض الأخطاء النظيف (وضع النقاش).
+    mapped: { headline: 'خطأ نظيف.', action: 'أعد المحاولة.', detail: 'تفصيل خام.', mapped: true },
+    headline: 'خطأ نظيف.',
     integrationId: 'openai',
     MODE_LABEL: { direct: 'تواصل مباشر', parallel: 'تنفيذ متوازٍ' },
     TASK_STATUSES: { review: 'قيد المراجعة', pending: 'معلّقة' },
@@ -253,9 +256,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 57 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 64 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 57, `مواقع say: ${sites.length} (المتوقع 57) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 64, `مواقع say: ${sites.length} (المتوقع 64) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -284,7 +287,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 57 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 64 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();

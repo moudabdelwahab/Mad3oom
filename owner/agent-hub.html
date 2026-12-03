@@ -198,8 +198,13 @@
                         <div class="panel-header"><div>
                             <h2 class="panel-title" id="hubWorkspaceHeading">مساحة التعاون</h2>
                             <p class="panel-subtitle">محادثة تعاون مع الوكلاء المسجلين — الرسائل تُوجَّه إلى الوكيل المتاح فعلاً من الخادم، ويرد المنسّق برسالة نظام فقط عندما لا يتوفر وكيل حي.</p>
+                            <p class="hub-dialogue-status" id="dialogueStatus" hidden></p>
                         </div>
-                        <button type="button" class="btn btn-secondary btn-sm" id="newDiscussionBtn">بدء نقاش جديد</button></div>
+                        <div class="hub-header-actions">
+                            <button type="button" class="btn btn-outline btn-sm" id="dialogueStartBtn">ابدأ النقاش</button>
+                            <button type="button" class="btn btn-sm hub-dialogue-stop" id="dialogueStopBtn" hidden>أوقف النقاش</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="newDiscussionBtn">بدء نقاش جديد</button>
+                        </div></div>
                         <div class="hub-workspace">
                             <aside class="hub-participants" aria-label="المشاركون">
                                 <h3>المشاركون</h3>

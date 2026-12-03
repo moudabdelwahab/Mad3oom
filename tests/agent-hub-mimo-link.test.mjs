@@ -89,6 +89,7 @@ const FNS = [
     'mimoAvailability', 'mimoCardStatus', 'displayAgent',
     'hermesCardStatus', 'chatAgentIntegrationId', 'chatTargetAvailability',
     'runtimeErrorNote', 'buildRuntimeBody', 'buildChatTaskBody',
+    'describeProviderError', 'looksRawProviderError',
     'findOrCreateMimoSession', 'findOrCreateMimoCollabSession',
     'findMimoReplyAfter', 'pollMimoReply', 'completeHubTask',
     'chatResultFromExecute', 'delegateToHermes',
@@ -549,7 +550,7 @@ test('(6) دور ثانٍ: توجيهان متتاليان يُنفَّذان، 
         ['exec-delegate:n1-r1', 'exec-delegate:n1-r2']);
 });
 
-test('(6) فشل Hermes: الخطأ حرفيًا في الحدث وفي الترحيل، ثم متابعة ميمو', async () => {
+test('(6) فشل Hermes: العنوان النظيف في الحدث وفي الترحيل، ثم متابعة ميمو', async () => {
     const sb = seedSessionSb();
     const rt = makeHubRuntime({ executeBehavior: 'fail' });
     const events = [];

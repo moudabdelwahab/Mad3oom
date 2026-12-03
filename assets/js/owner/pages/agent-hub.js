@@ -463,7 +463,7 @@ function renderDirectory() {
 }
 
 /* ───────────────────────── مساحة التعاون ───────────────────────── */
-const MSG_TYPE_LABEL = { normal: 'رد عادي', assignment: 'إسناد مهمة', completion: 'إكمال مهمة', code: 'مقترح كود', review: 'مراجعة', conflict: 'خلاف', approval: 'طلب موافقة', system: 'إشعار نظام', delegation: 'ميمو → Hermes (تفويض)', 'delegation-result': 'Hermes → ميمو (نتيجة)', 'delegation-error': 'Hermes → ميمو (فشل)', followup: 'ميمو (متابعة)' };
+const MSG_TYPE_LABEL = { normal: 'رد عادي', assignment: 'إسناد مهمة', completion: 'إكمال مهمة', code: 'مقترح كود', review: 'مراجعة', conflict: 'خلاف', approval: 'طلب موافقة', system: 'إشعار نظام', error: 'خطأ تنفيذ', delegation: 'ميمو → Hermes (تفويض)', 'delegation-result': 'Hermes → ميمو (نتيجة)', 'delegation-error': 'Hermes → ميمو (فشل)', followup: 'ميمو (متابعة)' };
 function renderParticipants() {
     $('participantsList').innerHTML = [ORCHESTRATOR_AGENT, ...realAgents].map((a) => displayAgent(a)).map((a) => `
         <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''}">
@@ -482,7 +482,7 @@ function renderTimeline() {
     }
     $('timeline').innerHTML = messages.map((m) => {
         const fromName = m.from === 'human' ? 'أنت (المالك)' : (AGENT_NAME[m.from] || m.from);
-        return `<article class="hub-msg hub-msg--${esc(m.from)} ${m.type === 'conflict' ? 'hub-msg--conflict' : ''} ${m.type === 'approval' ? 'hub-msg--approval' : ''}">
+        return `<article class="hub-msg hub-msg--${esc(m.from)} ${m.type === 'conflict' ? 'hub-msg--conflict' : ''} ${m.type === 'approval' ? 'hub-msg--approval' : ''} ${m.type === 'error' || m.type === 'delegation-error' ? 'hub-msg--error' : ''}">
             <div class="hub-msg-head">
                 <strong>${esc(fromName)}</strong>
                 <span class="pill status-neutral">${esc(MSG_TYPE_LABEL[m.type] || m.type)}</span>
@@ -490,6 +490,7 @@ function renderTimeline() {
                 <time>${esc(m.at)}</time>
             </div>
             <p>${esc(m.text)}</p>
+            ${m.detail ? `<details class="hub-msg-detail"><summary>تفاصيل تقنية</summary><p>${esc(m.detail)}</p></details>` : ''}
             <div class="hub-msg-actions">
                 <button type="button" class="btn btn-outline btn-sm" data-reply="${esc(m.id)}" data-reply-from="${esc(m.from)}">رد على ${esc(fromName)}</button>
             </div>
@@ -505,8 +506,8 @@ function renderTimeline() {
         $('composerText').focus();
     }));
 }
-function pushMessage(from, type, text, taskId = '') {
-    const m = { id: `m${msgSeq++}`, from, type, taskId, at: nowStamp(), text };
+function pushMessage(from, type, text, taskId = '', detail = '') {
+    const m = { id: `m${msgSeq++}`, from, type, taskId, at: nowStamp(), text, ...(detail ? { detail } : {}) };
     messages.push(m);
     renderTimeline();
     return m;
@@ -566,21 +567,89 @@ function buildChatTaskBody({ text, targetKey, nonce, sessionId }) {
         idempotency_key: `chat:${nonce}`,
     };
 }
+/* ───────────────────────── عرض أخطاء نظيف — لا نص خام كعنوان ─────────────────────────
+ * المشكلة (موثقة في DIALOGUE_MODE_DECISION.md §1): نص خطأ المزوّد الخام يصل
+ * إلى الخط الزمني عنوانًا — مثل `https://router.bynara.id/v1/chat/completions —
+ * كود 403: telegram_required: Join the required Telegram group/channel and relink
+ * at /settings to continue. — …` من تكامل ChatGPT عبر موجّه bynara. السلسلة:
+ * ai-gateway يركّب النص الخام في رسالة الخطأ، وhub-runtime يسجّل الكود
+ * 'unknown' (لا نمط لـ telegram_required في المصنّفين)، والواجهة تتجاهل
+ * failure_code وتعرض النص حرفيًا. الحل هنا في الواجهة: تعيين النص الخام إلى
+ * عنوان عربي قصير + إجراء مطلوب، والنص الخام يبقى تفصيلًا تقنيًا مطويًا فقط.
+ * دالتان خالصتان قابلتان للاختبار.
+ */
+/** هل يبدو النص خرج مزوّد خامًا (URL أو «كود NNN» أو رمز snake_case)؟ */
+function looksRawProviderError(text) {
+    const s = typeof text === 'string' ? text : '';
+    if (!s.trim()) return false;
+    if (/https?:\/\//.test(s)) return true;
+    if (/كود\s*\d{3}/.test(s)) return true;
+    if (/[a-z]{3,}_[a-z]{2,}/.test(s)) return true;
+    return false;
+}
+/**
+ * تعيين خطأ تنفيذ إلى عرض نظيف — دالة خالصة.
+ * يعيد {kind, headline, action, detail, mapped}: headline عنوان عربي قصير،
+ * وaction ما يجب فعله، وdetail النص الخام (حتى 500 حرف) للتفاصيل المطوية.
+ * الترتيب مقصود: الأنماط الأخصّ أولًا (telegram_required قبل 403 العام)؛
+ * ونص عربي نظيف أصلًا (أخطاء البنية التحتية) يمرّ كما هو بلا تعيين.
+ */
+function describeProviderError(raw, { agentKey, failureCode } = {}) {
+    const original = typeof raw === 'string' ? raw : (raw == null ? '' : String(raw));
+    const detail = original.slice(0, 500);
+    const low = original.toLowerCase();
+    const code = typeof failureCode === 'string' ? failureCode : '';
+    const agentName = (typeof AGENT_NAME !== 'undefined' && AGENT_NAME && AGENT_NAME[agentKey]) || agentKey || 'الوكيل';
+    const telegramAction = 'انضمّ إلى مجموعة/قناة Telegram المطلوبة ثم أعد الربط من /settings في خدمة النماذج (خارج مدعوم)، أو بدّل مسار النموذج إلى المزوّد الرسمي.';
+    if (/telegram_required/.test(low)) {
+        return { kind: 'telegram_required', headline: `توقّف مسار ${agentName}: خدمة النماذج تطلب الانضمام إلى مجموعة/قناة Telegram وإعادة الربط.`, action: telegramAction, detail, mapped: true };
+    }
+    if (/insufficient_quota|credit_balance_exhausted|insufficient.*credit|quota exceeded|quota_exceeded|no credit|out of credit/.test(low) || code === 'quota') {
+        return { kind: 'quota', headline: 'نفد رصيد المزوّد.', action: 'أضف رصيدًا من لوحة المزوّد ثم أعد المحاولة.', detail, mapped: true };
+    }
+    if (/rate.?limit|too many requests/.test(low) || /429/.test(low) || code === 'rate_limit') {
+        return { kind: 'rate_limit', headline: 'تجاوز حدّ المعدّل لدى المزوّد.', action: 'انتظر قليلًا ثم أعد المحاولة.', detail, mapped: true };
+    }
+    if (/invalid.*(key|token|api|auth)|unauthorized|incorrect api key|authentication/.test(low) || code === 'invalid_credentials') {
+        return { kind: 'invalid_credentials', headline: 'المفتاح مرفوض.', action: 'تحقّق من المفتاح المحفوظ في إعدادات الربط.', detail, mapped: true };
+    }
+    if (/forbidden|permission|not allowed|access denied/.test(low) || /403/.test(low) || code === 'permissions') {
+        return { kind: 'permissions', headline: 'رفض المزوّد الطلب.', action: 'تحقّق من صلاحية المفتاح وإعدادات الربط.', detail, mapped: true };
+    }
+    if (/model.*not (found|exist)|unknown model|unsupported.*model|model_not_found/.test(low) || code === 'unsupported_model') {
+        return { kind: 'unsupported_model', headline: 'النموذج غير متاح لدى المزوّد.', action: 'اختر نموذجًا آخر من إعدادات الوكيل.', detail, mapped: true };
+    }
+    if (/timeout|timed out|abort|deadline exceeded/.test(low) || code === 'timeout') {
+        return { kind: 'timeout', headline: 'انتهت المهلة دون رد.', action: 'أعد المحاولة.', detail, mapped: true };
+    }
+    if (/fetch failed|network|econnrefused|enotfound|dns|socket|connection/.test(low) || code === 'network' || code === 'provider_down') {
+        return { kind: 'network', headline: 'تعذّر الوصول إلى المزوّد.', action: 'تحقّق من الشبكة ونقطة النهاية ثم أعد المحاولة.', detail, mapped: true };
+    }
+    if (/budget_exceeded|تجاوز حد الميزانية/.test(original) || code === 'budget_exceeded') {
+        return { kind: 'budget_exceeded', headline: 'تجاوز حد الميزانية.', action: 'ارفع الحد أو انتظر النافذة التالية.', detail, mapped: true };
+    }
+    if (looksRawProviderError(original)) {
+        return { kind: 'unknown', headline: 'تعذّر التنفيذ — خطأ من المزوّد.', action: 'أعد المحاولة، وإن تكرر راجع سجل التنفيذ.', detail, mapped: true };
+    }
+    return { kind: 'passthrough', headline: original.slice(0, 200) || 'خطأ غير معروف.', action: '', detail, mapped: false };
+}
 /**
  * تعيين نتيجة execute إلى قرار عرض — دالة خالصة.
  * reply → رد حقيقي؛ waiting_for_approval أو خطأ يحوي «موافقة» → موافقة؛
- * غير ذلك → خطأ بنص الخادم حرفيًا. رد فارغ = خطأ، لا رسالة مزيّفة.
+ * غير ذلك → خطأ بعنوان نظيف (describeProviderError) + إجراء + تفصيل خام
+ * مطوي — لا نص خام كعنوان أبدًا. رد فارغ = خطأ، لا رسالة مزيّفة.
  */
 function chatResultFromExecute({ data, error }) {
     if (error) {
         const msg = String(error);
         if (msg.includes('موافقة')) return { kind: 'approval', message: msg };
-        return { kind: 'error', message: msg };
+        const mapped = describeProviderError(msg, { failureCode: data && typeof data.failure_code === 'string' ? data.failure_code : '' });
+        return { kind: 'error', message: mapped.headline, action: mapped.action, detail: mapped.detail, failureCode: data && typeof data.failure_code === 'string' ? data.failure_code : '', errorKind: mapped.kind };
     }
-    if (!data || typeof data !== 'object') return { kind: 'error', message: 'رد غير متوقع من الخادم.' };
+    if (!data || typeof data !== 'object') return { kind: 'error', message: 'رد غير متوقع من الخادم.', action: '', detail: '', failureCode: '', errorKind: 'unknown' };
     if (data.status === 'waiting_for_approval') return { kind: 'approval', message: 'المهمة بانتظار موافقة بشرية.', taskId: data.task_id || null };
     const reply = typeof data.reply === 'string' ? data.reply : '';
-    if (!reply.trim()) return { kind: 'error', message: 'وصل رد فارغ من الخادم — لم تُعرض أي إجابة.', taskId: data.task_id || null };
+    if (!reply.trim()) return { kind: 'error', message: 'وصل رد فارغ من الخادم — لم تُعرض أي إجابة.', action: '', detail: '', failureCode: '', errorKind: 'unknown', taskId: data.task_id || null };
     return { kind: 'reply', reply, taskId: data.task_id || null, status: data.status || null, usage: data.usage || null, latencyMs: data.latency_ms ?? null, model: data.model || null, provider: data.provider || null };
 }
 /* ───────────────────────── المحادثة المشتركة — خيط واحد على الخادم ─────────────────────────
@@ -929,10 +998,14 @@ function parseMimoDirective(text) {
 }
 /**
  * نص الترحيل إلى ميمو بعد التفويض — دالة خالصة.
- * نجاح: الرد + طلب المتابعة؛ فشل: نص الخطأ حرفيًا بلا أي اختراع.
+ * نجاح: الرد + طلب المتابعة؛ فشل: العنوان النظيف المُعيَّن + الإجراء —
+ * لا نص مزوّد خام في رسالة الجسر أبدًا (ميمو لا يحتاج URL ولا رمزًا إنجليزيًا).
  */
 function buildMimoRelayText({ reply, error } = {}) {
-    if (typeof error === 'string' && error) return `[تفويض Hub — فشل Hermes]: ${error}`;
+    if (typeof error === 'string' && error) {
+        const mapped = describeProviderError(error, { agentKey: 'hermes-agent' });
+        return `[تفويض Hub — فشل Hermes]: ${mapped.headline}${mapped.action ? ` — ${mapped.action}` : ''}`;
+    }
     return `[تفويض Hub — رد Hermes]: ${reply || ''}\nتابع: لخّص النتيجة لمحمود أو اطلب الخطوة التالية.`;
 }
 /** جسم مهمة محادثة ميمو: ميمو (muse-assistant) مُسند + Hermes متعاون منذ البداية. */
@@ -1170,7 +1243,7 @@ function handleMimoEvent(ev, ctx = {}) {
     else if (ev.kind === 'delegated') { pushMessage('mimo', 'delegation', `فوّض ميمو إلى Hermes: «${ev.prompt}»`, ev.taskId || ''); }
     else if (ev.kind === 'system-note') { if (ev.text) pushMessage('orchestrator', 'system', ev.text, ev.taskId || ''); }
     else if (ev.kind === 'hermes-reply') { pushMessage('hermes-agent', 'delegation-result', ev.reply, ev.taskId || ''); if (record && ev.reply) { try { record(ev); } catch (e) { /* تسجيل best-effort */ } } }
-    else if (ev.kind === 'hermes-error') { pushMessage('hermes-agent', 'delegation-error', ev.error, ev.taskId || ''); }
+    else if (ev.kind === 'hermes-error') { const mapped = ev.headline ? { headline: ev.headline, action: ev.action || '', detail: ev.detail || '' } : describeProviderError(ev.error || '', { agentKey: 'hermes-agent' }); pushMessage('hermes-agent', 'delegation-error', mapped.action ? `${mapped.headline} — ${mapped.action}` : mapped.headline, ev.taskId || '', mapped.detail || ''); }
     else if (ev.kind === 'mimo-followup') { if (ev.visible) pushMessage('mimo', 'followup', ev.visible, ev.taskId || ''); if (record && ev.visible) { try { record(ev); } catch (e) { /* تسجيل best-effort */ } } }
     else if (ev.kind === 'timeout') { pushMessage('orchestrator', 'system', 'لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.', ev.taskId || ''); }
     else if (ev.kind === 'error') { pushMessage('orchestrator', 'system', `تعذّرت محادثة ميمو: ${ev.message || 'خطأ غير معروف.'}`, ev.taskId || ''); }
@@ -1266,7 +1339,7 @@ async function runMimoLoop({ text, bridgeText, nonce, sb, callRuntime, sleep, ge
         const delegation = await delegateToHermes({ prompt: directive.prompt, nonce: `${nonce}-r${roundsUsed}`, userMsgId, taskId: lastTaskId, collabSessionId, callRuntime: runtime });
         if (!delegation.envelopeOk && delegation.envelopeNote) emit({ kind: 'system-note', text: delegation.envelopeNote, taskId: lastTaskId });
         if (delegation.ok) emit({ kind: 'hermes-reply', reply: delegation.reply, taskId: delegation.taskId || lastTaskId });
-        else emit({ kind: 'hermes-error', error: delegation.error, taskId: delegation.taskId || lastTaskId });
+        else { const mapped = describeProviderError(delegation.error || '', { agentKey: 'hermes-agent' }); emit({ kind: 'hermes-error', error: delegation.error, headline: mapped.headline, action: mapped.action, detail: mapped.detail, taskId: delegation.taskId || lastTaskId }); }
         const relayText = buildMimoRelayText(delegation.ok ? { reply: delegation.reply } : { error: delegation.error });
         let relayMsg = null;
         try {
@@ -1315,8 +1388,12 @@ async function finishChatTarget({ result, target, targetAgent, waiting, sessionI
             waiting.text = 'لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.';
             say('لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.', 'error');
         } else {
-            waiting.text = `تعذّر: ${result.message || 'خطأ غير معروف.'}`;
-            say(`تعذّر: ${result.message || 'خطأ غير معروف.'}`, 'error');
+            // رسالة ميمو هنا نص بنية تحتية عربي نظيف أصلًا — يُعيَّن فقط إن
+            // بدا خرج مزوّد خامًا، وإلا يمرّ كما هو (describeProviderError).
+            const mapped = describeProviderError(result.message || 'خطأ غير معروف.', { agentKey: 'mimo' });
+            waiting.text = `تعذّر: ${mapped.headline}${mapped.action ? ` — ${mapped.action}` : ''}`;
+            pushMessage('mimo', 'error', mapped.action ? `${mapped.headline} — ${mapped.action}` : mapped.headline, '', mapped.mapped ? mapped.detail : '');
+            say(`تعذّر: ${mapped.headline}`, 'error');
         }
         renderTimeline();
         return;
@@ -1334,11 +1411,276 @@ async function finishChatTarget({ result, target, targetAgent, waiting, sessionI
         say('المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.');
         await loadServerApprovals(); await loadServerTasks();
     } else {
-        waiting.text = `تعذّر التنفيذ: ${result.message}`;
-        say(`تعذّر التنفيذ: ${result.message}`, 'error');
+        // الخطأ هنا عنوان نظيف مُعيَّن أصلًا في chatResultFromExecute —
+        // لكن مسار فشل create_task في runChatSend يعيد نصًا خامًا، فنُعيّن
+        // هنا دفاعيًا: العنوان النظيف يمرّ كما هو، والتفصيل الخام
+        // المحفوظ أصلًا (result.detail) لا يُستبدَل أبدًا.
+        const mapped = describeProviderError(result.message || 'تعذّر التنفيذ.', { agentKey: target });
+        const headline = mapped.headline;
+        const action = mapped.action || result.action || '';
+        const detail = result.detail || (mapped.mapped ? mapped.detail : '');
+        waiting.text = `تعذّر التنفيذ: ${headline}${action ? ` — ${action}` : ''}`;
+        pushMessage(target, 'error', action ? `${headline} — ${action}` : headline, result.taskId || '', detail);
+        say(`تعذّر التنفيذ: ${mapped.headline}`, 'error');
     }
     renderTimeline();
 }
+/* ───────────────────────── وضع النقاش المستمر ─────────────────────────
+ * «ياخدو ويدو مع بعض لحد ما انا اقولهم يسكتو» — حلقة نقاش متبادلة بين
+ * الوكلاء المتاحين حتى يوقفها المالك. التصميم الكامل في
+ * DIALOGUE_MODE_DECISION.md §3. السائق في المتصفح (دور ميمو يحتاج عميل
+ * Supabase في الصفحة واستطلاع الجسر؛ والموزّع لا يملك جلسة جسر)؛ وإغلاق
+ * الصفحة يوقف الحلقة، والخيط المسجَّل يبقى ويُستأنف. بلا رد مزيّف أبدًا.
+ */
+const DIALOGUE_MAX_TURNS = 30; // حد أدوار خلفي ضد تكلفة هاربة — زر الإيقاف هو الأساس
+const DIALOGUE_MAX_CONSECUTIVE_FAILURES = 3; // أدوار فاشلة متتالية → إيقاف مؤقت
+let dialogueState = { running: false, stopRequested: false, turns: 0, rounds: 0, current: null, topic: '' };
+
+function dialogueStoppedError() { const e = new Error('dialogue-stopped'); e.name = 'DialogueStopped'; return e; }
+function isDialogueStoppedError(e) { return !!e && (e.name === 'DialogueStopped' || e.message === 'dialogue-stopped'); }
+
+/**
+ * موجه دور نقاش — دالة خالصة: سياق الخيط (آخر 10 رسائل ذات محتوى) +
+ * تعليمة الرد على الوكيل السابق. مرآة لمرشّح buildThreadContextPrompt
+ * (بلا إعادة هيكلة له — اختباراته تستخرجه منفردًا).
+ */
+function buildDialogueTurnPrompt({ topic, thread, speakerKey, prevKey, names } = {}) {
+    const labelMap = names || { human: 'أنت (المالك)', 'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي', 'muse-assistant': 'ميمو — المساعد الداخلي', chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' };
+    const rows = (Array.isArray(thread) ? thread : []).filter((m) =>
+        m && typeof m.text === 'string' && m.text.trim() && ['normal', 'delegation-result', 'followup'].includes(m.type));
+    const take = rows.slice(-10);
+    const lines = take.map((m) => `${labelMap[m.from] || m.from}: ${String(m.text).slice(0, 500)}`);
+    const speaker = labelMap[speakerKey] || speakerKey || 'الوكيل';
+    const prev = prevKey ? (labelMap[prevKey] || prevKey) : '';
+    const head = lines.length ? `سياق النقاش المشترك (اقرأه قبل الرد — المشاركون الآخرون يرونه أيضًا):\n${lines.join('\n')}\n\n` : '';
+    const topicLine = `موضوع النقاش: ${String(topic || '').trim() || 'نقاش مفتوح'}.`;
+    const instruction = prev
+        ? `أنت ${speaker} — رد على آخر ما قاله ${prev}، واصل النقاش بفكرة جديدة أو سؤال، باختصار وبالعربية. لا تعيد الموضوع الأصلي حرفيًا.`
+        : `أنت ${speaker} — ابدأ النقاش برأيك في الموضوع، باختصار وبالعربية.`;
+    return `${head}${topicLine}\n${instruction}`;
+}
+/** التالي في التناوب بلا تخطٍّ — دالة خالصة (التخطّي داخل المحرك فقط). */
+function dialogueNextSpeaker({ participants, lastKey } = {}) {
+    const list = Array.isArray(participants) ? participants : [];
+    if (!list.length) return null;
+    const idx = list.indexOf(lastKey);
+    return list[(idx + 1) % list.length];
+}
+/**
+ * محرك النقاش المستمر — حلقة async بحقن كامل للاختبار.
+ * sendOne(key, turnPrompt, thread, turnSleep) → {kind:'reply'|'approval'|
+ * 'error'|'timeout'|'local'|'done', reply?, taskId?, message?, failureCode?}.
+ * يُفحَص shouldStop قبل كل دور؛ وturnSleep يرمي DialogueStopped عند الطلب
+ * فيُنهي حتى دور ميمو الجاري خلال فاصل استطلاع واحد (~5 ثوانٍ). دور Hermes
+ * الجاري يُكمَل ثم تتوقف الحلقة قبل الدور التالي. يعيد
+ * {turns, rounds, reason: 'stopped'|'capped'|'paused-all-failed'|
+ * 'paused-consecutive-failures', skipped: []}.
+ */
+async function runDialogue({ topic, participants, sessionId, nonce, sendOne, getThread, sleep, shouldStop, onEvent, maxTurns, maxConsecutiveFailures } = {}) {
+    const list = Array.isArray(participants) ? [...participants] : [];
+    const cap = typeof maxTurns === 'number' ? maxTurns : DIALOGUE_MAX_TURNS;
+    const maxFails = typeof maxConsecutiveFailures === 'number' ? maxConsecutiveFailures : DIALOGUE_MAX_CONSECUTIVE_FAILURES;
+    const sleepFn = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const stop = typeof shouldStop === 'function' ? shouldStop : () => false;
+    const emit = (ev) => { try { if (typeof onEvent === 'function') onEvent(ev); } catch (e) { /* مستمع العرض لا يسقط الحلقة */ } };
+    const thread = typeof getThread === 'function' ? getThread : () => [];
+    const turnSleep = async (ms) => { if (stop()) throw dialogueStoppedError(); await sleepFn(ms); if (stop()) throw dialogueStoppedError(); };
+    const skipped = new Set();
+    let turns = 0;
+    let consecutiveFailures = 0;
+    let lastKey = null;
+    const roundsOf = (t) => Math.ceil(t / Math.max(1, list.length));
+    const nextAlive = () => {
+        if (!list.length) return null;
+        const start = list.indexOf(lastKey);
+        for (let i = 1; i <= list.length; i++) {
+            const k = list[(start + i) % list.length];
+            if (!skipped.has(k)) return k;
+        }
+        return null;
+    };
+    emit({ kind: 'dialogue-started', participants: list, topic });
+    try {
+        while (turns < cap) {
+            if (stop()) return { turns, rounds: roundsOf(turns), reason: 'stopped', skipped: [...skipped] };
+            const key = nextAlive();
+            if (!key) return { turns, rounds: roundsOf(turns), reason: 'paused-all-failed', skipped: [...skipped] };
+            const turnNo = turns + 1;
+            const roundNo = Math.floor(turns / Math.max(1, list.length)) + 1;
+            emit({ kind: 'turn-start', key, turn: turnNo, round: roundNo, maxTurns: cap });
+            const prompt = buildDialogueTurnPrompt({ topic, thread: thread(), speakerKey: key, prevKey: lastKey });
+            let result;
+            try {
+                result = await sendOne(key, prompt, thread(), turnSleep);
+            } catch (e) {
+                if (isDialogueStoppedError(e)) return { turns, rounds: roundNo, reason: 'stopped', skipped: [...skipped] };
+                result = { kind: 'error', message: e?.message || 'خطأ غير معروف.' };
+            }
+            if (result && (result.kind === 'reply' || result.kind === 'done')) {
+                // 'done' لميمو: الرد وصل عبر أحداث الحلقة وسُجِّل هناك — يُحتسَب الدور بلا دفع مكرر.
+                turns += 1;
+                consecutiveFailures = 0;
+                lastKey = key;
+                emit({ kind: 'turn-reply', key, reply: result.kind === 'reply' ? (result.reply || '') : '', taskId: result.taskId || '', turn: turns, round: roundNo });
+            } else if (result && result.kind === 'approval') {
+                skipped.add(key);
+                emit({ kind: 'turn-skipped', key, reason: 'approval', turn: turnNo, round: roundNo });
+            } else {
+                const raw = result && result.kind === 'timeout'
+                    ? 'لم يصل رد الوكيل بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.'
+                    : result && result.kind === 'local'
+                        ? 'تعذّر التحقق من توفر الوكيل.'
+                        : ((result && result.message) || 'خطأ غير معروف.');
+                const mapped = describeProviderError(raw, { agentKey: key, failureCode: result && result.failureCode });
+                skipped.add(key);
+                consecutiveFailures += 1;
+                emit({ kind: 'turn-error', key, headline: mapped.headline, action: mapped.action, detail: mapped.detail, turn: turnNo, round: roundNo });
+                if (consecutiveFailures >= maxFails) {
+                    return { turns, rounds: roundNo, reason: 'paused-consecutive-failures', skipped: [...skipped] };
+                }
+            }
+            // إيقاف المالك بعد تسجيل نتيجة الدور المكتمل — ردٌّ وصل فعلًا لا يُهدر.
+            if (stop()) return { turns, rounds: roundsOf(turns), reason: 'stopped', skipped: [...skipped] };
+        }
+        return { turns, rounds: roundsOf(turns), reason: 'capped', skipped: [...skipped] };
+    } catch (e) {
+        if (isDialogueStoppedError(e)) return { turns, rounds: roundsOf(turns), reason: 'stopped', skipped: [...skipped] };
+        throw e;
+    }
+}
+/** سطر حالة النقاش + الأزرار + قفل المؤلّف أثناء الجريان. */
+function renderDialogueStatus() {
+    const statusEl = $('dialogueStatus');
+    const startBtn = $('dialogueStartBtn');
+    const stopBtn = $('dialogueStopBtn');
+    const sendBtn = $('composerSend');
+    const textEl = $('composerText');
+    const agentEl = $('composerAgent');
+    if (startBtn) startBtn.hidden = dialogueState.running;
+    if (stopBtn) stopBtn.hidden = !dialogueState.running;
+    if (sendBtn) sendBtn.disabled = dialogueState.running || composerSending;
+    if (textEl) textEl.disabled = dialogueState.running;
+    if (agentEl) agentEl.disabled = dialogueState.running;
+    if (!statusEl) return;
+    if (!dialogueState.running && !dialogueState.topic) { statusEl.hidden = true; statusEl.textContent = ''; return; }
+    statusEl.hidden = false;
+    if (dialogueState.running) {
+        const current = dialogueState.current ? (AGENT_NAME[dialogueState.current] || dialogueState.current) : '—';
+        statusEl.textContent = `النقاش جارٍ — دور ${current} (الجولة ${dialogueState.rounds || 1}، الدور ${dialogueState.turns + 1}/${DIALOGUE_MAX_TURNS}) — رد ميمو يستغرق دقيقة أو دقيقتين. أوقف النقاش من زر «أوقف النقاش» في أي وقت.`;
+    } else {
+        statusEl.textContent = `توقف النقاش — ${dialogueState.turns} دورًا في ${dialogueState.rounds} جولة.`;
+    }
+}
+/** إيقاف النقاش — يضبط العلم فقط؛ الحلقة تنهي نفسها عند حد الدور التالي. */
+function stopDialogue() {
+    if (!dialogueState.running) return;
+    dialogueState.stopRequested = true;
+    const statusEl = $('dialogueStatus');
+    if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'جارٍ إيقاف النقاش…'; }
+}
+/**
+ * بدء النقاش: نص المؤلّف موضوعًا → جلسة مشتركة → مروحة المتاحين فعلًا →
+ * حلقة تناوب حتى الإيقاف. المؤلّف مقفل أثناء الجريان.
+ */
+async function startDialogue() {
+    if (dialogueState.running) { say('النقاش جارٍ بالفعل.'); return; }
+    if (composerSending) { say('انتظر اكتمال الإرسال الحالي أولاً.', 'error'); return; }
+    const topic = ($('composerText').value || '').trim();
+    if (!topic) { say('اكتب موضوع النقاش أولاً.', 'error'); return; }
+    try { if (!hermesStatus) await loadHermesStatus(); } catch (e) { /* يبقى غير معروف */ }
+    try { if (!mimoStatus) await loadMimoStatus(); } catch (e) { /* يبقى غير معروف */ }
+    let sessionId = workspaceSession && workspaceSession.id ? workspaceSession.id : null;
+    if (!sessionId) {
+        try {
+            const s = await ensureWorkspaceSession({ text: topic });
+            sessionId = s.id;
+        } catch (err) {
+            pushMessage('orchestrator', 'system', `${err?.message || 'تعذّر فتح جلسة المحادثة المشتركة.'} لم يبدأ النقاش.`);
+            return;
+        }
+    }
+    const fan = sharedFanOutTargets({ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
+    if (!fan.live.length) {
+        pushMessage('orchestrator', 'system', sharedUnavailableNote(fan.unavailable, AGENT_NAME));
+        renderTimeline();
+        return;
+    }
+    const nonce = `${Date.now()}-${msgSeq}`;
+    pushMessage('human', 'normal', `موضوع النقاش: ${topic}`);
+    $('composerText').value = '';
+    const rec = await recordSharedOwnerMessage({ sessionId, recipientKeys: fan.live, text: topic, nonce });
+    if (!rec.recorded.length && rec.failed.length) {
+        pushMessage('orchestrator', 'system', 'تعذّر تسجيل موضوع النقاش في الخيط المشترك — ستظهر الردود هنا، لكن الموضوع لن يُحفظ في سجل الجلسة.');
+    }
+    dialogueState = { running: true, stopRequested: false, turns: 0, rounds: 0, current: null, topic };
+    renderDialogueStatus();
+    say('بدأ النقاش — الوكلاء يتناوبون الرد حتى توقفهم.');
+    const sendOne = async (key, prompt, thread, turnSleep) => {
+        const isMimo = key === 'mimo';
+        return runChatSend({
+            text: prompt, targetKey: key, nonce: `${nonce}:${key}:${dialogueState.turns + 1}`, sessionId, thread,
+            sleep: turnSleep,
+            onMimoProgress: isMimo ? (ev) => handleMimoEvent(ev, { recordReply: (e) => {
+                const entry = { 'mimo-reply': ['muse-assistant', e.visible], 'mimo-followup': ['muse-assistant', e.visible], 'hermes-reply': ['hermes-agent', e.reply] }[e.kind];
+                if (!entry || !entry[1]) return;
+                void recordSharedReply({ sessionId, senderKey: entry[0], taskId: e.taskId || '', text: entry[1], nonce: `${nonce}:dialogue:${e.kind}` }).catch(() => {});
+            } }) : undefined,
+        });
+    };
+    const getThread = () => messages.slice();
+    const onEvent = (ev) => {
+        if (!ev || typeof ev !== 'object') return;
+        if (ev.kind === 'dialogue-started') {
+            const names = (ev.participants || []).map((k) => AGENT_NAME[k] || k).join('، ');
+            pushMessage('orchestrator', 'system', `بدأ النقاش حول «${topic}» — المشاركون: ${names || '—'}. يتناوبون الرد حتى توقفهم من زر «أوقف النقاش».`);
+        } else if (ev.kind === 'turn-start') {
+            dialogueState.current = ev.key;
+            dialogueState.turns = ev.turn - 1;
+            dialogueState.rounds = ev.round;
+            renderDialogueStatus();
+        } else if (ev.kind === 'turn-reply') {
+            if (ev.reply) {
+                pushMessage(ev.key, 'normal', ev.reply, ev.taskId || '');
+                void recordSharedReply({ sessionId, senderKey: ev.key, taskId: ev.taskId || '', text: ev.reply, nonce: `${nonce}:dialogue:reply` }).catch(() => {});
+            }
+        } else if (ev.kind === 'turn-error') {
+            pushMessage(ev.key, 'error', ev.action ? `${ev.headline} — ${ev.action}` : ev.headline, '', ev.detail || '');
+        } else if (ev.kind === 'turn-skipped') {
+            pushMessage('orchestrator', 'system', `تخطّى النقاش دور ${(AGENT_NAME[ev.key] || ev.key)} هذه الجولة (${ev.reason === 'approval' ? 'بانتظار موافقة بشرية' : 'تعذّر'}).`);
+        }
+        renderTimeline();
+    };
+    let outcome;
+    try {
+        outcome = await runDialogue({
+            topic, participants: fan.live, sessionId, nonce,
+            sendOne, getThread,
+            shouldStop: () => dialogueState.stopRequested,
+            onEvent,
+        });
+    } catch (e) {
+        pushMessage('orchestrator', 'system', `توقف النقاش بخطأ غير متوقع: ${e?.message || 'خطأ غير معروف.'}`);
+        outcome = { turns: dialogueState.turns, rounds: dialogueState.rounds, reason: 'error', skipped: [] };
+    }
+    dialogueState.running = false;
+    dialogueState.turns = outcome.turns;
+    dialogueState.rounds = outcome.rounds;
+    dialogueState.current = null;
+    renderDialogueStatus();
+    if (outcome.reason === 'stopped') {
+        pushMessage('orchestrator', 'system', `أوقف المالك النقاش — ${outcome.turns} دورًا في ${outcome.rounds} جولة.`);
+    } else if (outcome.reason === 'capped') {
+        pushMessage('orchestrator', 'system', `وصل النقاش إلى حد الجولات (${DIALOGUE_MAX_TURNS} دورًا) فتوقف — ابدأ نقاشًا جديدًا للمتابعة.`);
+        say('وصل النقاش إلى حد الجولات فتوقف.', 'error');
+    } else if (outcome.reason === 'paused-all-failed' || outcome.reason === 'paused-consecutive-failures') {
+        const names = (outcome.skipped || []).map((k) => AGENT_NAME[k] || k).join('، ');
+        pushMessage('orchestrator', 'system', `توقف النقاش مؤقتًا — تعذّر الوكلاء المتاحون${names ? `: ${names}` : ''}. أصلح السبب ثم ابدأ نقاشًا جديدًا.`);
+        say('توقف النقاش — تعذّر كل الوكلاء المتاحين.', 'error');
+    }
+    renderTimeline();
+    await loadServerTasks();
+}
+
 /**
  * إرسال المؤلّف — الخيط المشترك الواحد.
  * - 'orchestrator' وحده: ملاحظة محلية صادقة (المنسّق لا ينفّذ عبر مزوّد).
@@ -1352,6 +1694,7 @@ async function finishChatTarget({ result, target, targetAgent, waiting, sessionI
 async function sendComposer(e) {
     e.preventDefault();
     if (composerSending) return;
+    if (dialogueState.running) { say('النقاش جارٍ — أوقف النقاش أولاً لإرسال رسالة.', 'error'); return; }
     const text = $('composerText').value.trim();
     if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
@@ -1441,8 +1784,9 @@ async function sendComposer(e) {
             await finishChatTarget({ result, target, targetAgent, waiting, sessionId, nonce: `${nonce}:${target}` });
         }
     } catch (err) {
-        waiting.text = `تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`;
-        say(`تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`, 'error');
+        const mapped = describeProviderError(err?.message || 'خطأ غير معروف.', {});
+        waiting.text = `تعذّر التنفيذ: ${mapped.headline}${mapped.action ? ` — ${mapped.action}` : ''}`;
+        say(`تعذّر التنفيذ: ${mapped.headline}`, 'error');
         renderTimeline();
     } finally {
         composerSending = false;
@@ -3198,6 +3542,9 @@ async function init() {
 
     // المؤلّف
     $('composerForm').addEventListener('submit', sendComposer);
+    // وضع النقاش المستمر — المالك يبدأ ويوقف؛ الحلقة في المتصفح.
+    $('dialogueStartBtn').addEventListener('click', () => { void startDialogue(); });
+    $('dialogueStopBtn').addEventListener('click', () => { stopDialogue(); });
     $('mentionBtn').addEventListener('click', () => {
         const target = $('composerAgent').value;
         const name = target ? `@${AGENT_NAME[target] || target} ` : '@';

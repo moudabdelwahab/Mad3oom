@@ -65,6 +65,7 @@ const FNS = [
     'chatAgentIntegrationId', 'hermesCardStatus', 'chatTargetAvailability',
     'integrationIsLive', 'mimoAvailability',
     'buildChatTaskBody', 'buildRuntimeBody', 'runtimeErrorNote',
+    'describeProviderError', 'looksRawProviderError',
     'chatResultFromExecute', 'buildThreadContextPrompt', 'runChatSend',
 ];
 const fns = evalFns(pageJs(), FNS);

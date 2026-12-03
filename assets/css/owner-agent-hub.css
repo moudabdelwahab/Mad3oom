@@ -246,3 +246,13 @@
     .hub-workspace { grid-template-columns: 1fr; }
     .hub-participants ul { flex-direction: row; flex-wrap: wrap; gap: var(--sp-4); }
 }
+
+/* وضع النقاش المستمر + عرض أخطاء نظيف */
+.hub-header-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: flex-start; }
+.hub-dialogue-status { font-size: var(--fs-sm); font-weight: 700; color: var(--color-text); margin-block-start: var(--sp-2); }
+.hub-dialogue-stop { background: var(--color-danger); border-color: var(--color-danger); color: #fff; font-weight: 700; }
+.hub-dialogue-stop:hover { filter: brightness(1.1); }
+.hub-msg--error { border-inline-start-color: var(--color-danger); background: var(--tint-danger); }
+.hub-msg-detail { margin-block-start: var(--sp-2); font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.hub-msg-detail summary { cursor: pointer; font-weight: 700; }
+.hub-msg-detail p { margin-block-start: var(--sp-1); direction: ltr; text-align: left; word-break: break-word; }

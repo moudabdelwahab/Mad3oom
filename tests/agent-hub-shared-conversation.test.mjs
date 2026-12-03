@@ -68,6 +68,7 @@ const FNS = [
     'chatAgentIntegrationId', 'hermesCardStatus', 'chatTargetAvailability',
     'integrationIsLive', 'mimoAvailability',
     'buildChatTaskBody', 'buildRuntimeBody', 'runtimeErrorNote',
+    'describeProviderError', 'looksRawProviderError',
     'chatResultFromExecute', 'buildThreadContextPrompt', 'runChatSend',
     'sharedServerKey', 'sharedFanOutTargets', 'sharedUnavailableNote',
     'buildSharedOwnerEnvelope', 'buildSharedReplyEnvelope',
