@@ -11,6 +11,7 @@
 --   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/165_agent_hub_meta_provider.sql
 --   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/166_agent_hub_runtime_orchestration.sql
 --   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/167_agent_hub_phase3_governance.sql
+--   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-seed-participants.sql
 --   psql $PGURL -v ON_ERROR_STOP=1 -f migrations/168_agent_relationships.sql
 --   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-local-grants.sql
 --   psql $PGURL -v ON_ERROR_STOP=1 -f tests/sql/hybrid-phase1-168.test.sql
@@ -240,19 +241,85 @@ exception when unique_violation then null; end $$;
 \echo 'T168-U12 PASS: team_settings defaults (NULL/3, false, 5) and bounds (1-10)'
 
 -- ── T168-U13: CHECK الدور على ai_session_participants.role (§2.3) ──────────
+-- الأدوار الأربعة مقبولة (participant/child/invitee/coordinator)؛ والقيم
+-- خارجها مرفوضة. coordinator دور المنسّق الحي (runtime يكتبه عند كل إنشاء
+-- جلسة) — غيابه من القائمة كان سيرفض صفين حيّين (اكتشاف المعاينة 2026-12-03).
 insert into public.ai_collaboration_sessions (id, owner_id, title)
 values ('c0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 't');
 insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
 values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'hermes-agent--researcher', 'child');
 insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
 values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000005', 'hermes-agent--writer', 'invitee');
+insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'hermes-agent', 'participant');
+insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+values ('c0000000-0000-0000-0000-000000000001', null, 'orchestrator', 'coordinator');
 do $$
 begin
   insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
   values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'muse--analyst', 'bogus');
   raise exception 'T168-U13: bogus participant role insert succeeded';
 exception when check_violation then null; end $$;
-\echo 'T168-U13 PASS: participant role CHECK (participant/child/invitee)'
+\echo 'T168-U13 PASS: participant role CHECK (participant/child/invitee/coordinator)'
+
+-- ── T168-U14: الصفان المزروعان قبل 168 محفوظان بدورَيهما بعد تطبيقها ───────
+-- (الجلسة c...002 زُرعت في hybrid-phase1-seed-participants.sql قبل 168:
+-- coordinator بدور coordinator + participant بدور participant — كما حيًا.)
+do $$
+declare v_coord text; v_part text; v_status text;
+begin
+  select role into v_coord from public.ai_session_participants
+    where session_id = 'c0000000-0000-0000-0000-000000000002' and agent_key = 'orchestrator';
+  select role into v_part from public.ai_session_participants
+    where session_id = 'c0000000-0000-0000-0000-000000000002' and agent_key = 'hermes-agent';
+  select status into v_status from public.ai_session_participants
+    where session_id = 'c0000000-0000-0000-0000-000000000002' and agent_key = 'orchestrator';
+  if v_coord is distinct from 'coordinator' then raise exception 'T168-U14: seeded coordinator row lost its role (got %)', v_coord; end if;
+  if v_part is distinct from 'participant' then raise exception 'T168-U14: seeded participant row lost its role (got %)', v_part; end if;
+  if v_status is distinct from 'active' then raise exception 'T168-U14: seeded coordinator row lost its status (got %)', v_status; end if;
+end $$;
+\echo 'T168-U14 PASS: pre-168 seeded rows kept their roles (coordinator + participant)'
+
+-- ── T168-U15: قيم غير مسموح بها مرفوضة إدراجًا وتحديثًا ────────────────────
+-- 'reviewer'/'assignee'/'collaborator' أدوار إسناد مهام (ai_task_assignments)
+-- وليست أدوار مشاركين — فالقيد يرفضها هنا؛ و'admin'/'' مرفوضتان كذلك.
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', null, 'k-reviewer', 'reviewer');
+  raise exception 'T168-U15: role=reviewer insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', null, 'k-assignee', 'assignee');
+  raise exception 'T168-U15: role=assignee insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', null, 'k-collab', 'collaborator');
+  raise exception 'T168-U15: role=collaborator insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', null, 'k-admin', 'admin');
+  raise exception 'T168-U15: role=admin insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role)
+  values ('c0000000-0000-0000-0000-000000000001', null, 'k-empty', '');
+  raise exception 'T168-U15: empty role insert succeeded';
+exception when check_violation then null; end $$;
+do $$
+begin
+  update public.ai_session_participants set role = 'reviewer'
+    where session_id = 'c0000000-0000-0000-0000-000000000001' and agent_key = 'hermes-agent';
+  raise exception 'T168-U15: update to role=reviewer succeeded';
+exception when check_violation then null; end $$;
+\echo 'T168-U15 PASS: disallowed roles rejected on INSERT and UPDATE (reviewer/assignee/collaborator/admin/empty)'
 
 -- ── RLS A/B (§5): بذر صفوف عبر-فريق للقراءة ───────────────────────────────
 -- researcher الآن أبوه muse (B)؛ وwriter أبوه muse (B)؛ وhermes→analyst (A) جديد.

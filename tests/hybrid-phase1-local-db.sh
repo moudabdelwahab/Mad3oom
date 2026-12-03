@@ -81,6 +81,7 @@ run "migration-164"   migrations/164_agent_hub.sql
 run "migration-165"   migrations/165_agent_hub_meta_provider.sql
 run "migration-166"   migrations/166_agent_hub_runtime_orchestration.sql
 run "migration-167"   migrations/167_agent_hub_phase3_governance.sql
+run "seed-participants" tests/sql/hybrid-phase1-seed-participants.sql
 run "migration-168"   migrations/168_agent_relationships.sql
 run "migration-169"   migrations/169_agent_permissions.sql
 run "schema-verify"   tests/sql/hybrid-phase1-schema-verify.sql
@@ -110,6 +111,12 @@ echo '== rollback-168 verified: tables + function + role CHECK gone'
 run "reapply-168"     migrations/168_agent_relationships.sql
 run "reapply-169"     migrations/169_agent_permissions.sql
 run "schema-verify-2" tests/sql/hybrid-phase1-schema-verify.sql
+
+# ── بقاء صف المنسّق المزروع بدوره بعد التراجع وإعادة التطبيق ───────────────
+"${PSQL[@]}" -d "$PGDATABASE" -tAc \
+  "select count(*) from public.ai_session_participants where session_id='c0000000-0000-0000-0000-000000000002' and agent_key='orchestrator' and role='coordinator' and status='active';" \
+  | grep -qx '1' || { echo 'REAPPLY-COORDINATOR-FAIL: seeded coordinator row lost its role' >&2; exit 1; }
+echo '== reapply-coordinator verified: seeded coordinator row kept role=coordinator'
 
 echo
 echo 'HYBRID-PHASE1-LOCAL-ALL-PASS'

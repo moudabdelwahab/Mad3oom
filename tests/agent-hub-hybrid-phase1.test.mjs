@@ -63,7 +63,30 @@ test('168: team settings carry the caps (F1) + worker limit (D11)', () => {
   assert.match(sql, /direct_create_allowed boolean not null default false/);
   assert.match(sql, /max_concurrent_workers integer not null default 5 check \(max_concurrent_workers between 1 and 10\)/);
   assert.match(sql, /ai_session_participants_role_check/);
-  assert.match(sql, /check \(role in \('participant', 'child', 'invitee'\)\)/);
+  assert.match(sql, /check \(role in \('participant', 'child', 'invitee', 'coordinator'\)\)/);
+});
+
+test('168: role CHECK covers every role the runtime writes (coordinator fix)', () => {
+  const sql168 = read(M168);
+  const handlers = read('supabase/functions/hub-agent-runtime/handlers.js');
+  // الـ runtime يكتب دورين فقط في ai_session_participants: coordinator
+  // (المنسّق — agent_key='orchestrator') و participant (الوكلاء).
+  assert.match(handlers, /role: "coordinator"/);
+  assert.match(handlers, /role: "participant"/);
+  assert.match(sql168, /'coordinator'/);
+  // القائمة الأربع كاملة — بلا coordinator كانت سترفض صفين حيّين.
+  for (const r of ['participant', 'child', 'invitee', 'coordinator']) {
+    assert.ok(sql168.includes(`'${r}'`), `role ${r} missing from CHECK`);
+  }
+  // البذر قبل 168 موصّل في المشغّل بين 167 و168.
+  assert.ok(exists('tests/sql/hybrid-phase1-seed-participants.sql'), 'missing seed file');
+  const runner = read('tests/hybrid-phase1-local-db.sh');
+  const i167 = runner.indexOf('migration-167');
+  const iSeed = runner.indexOf('seed-participants');
+  const i168 = runner.indexOf('migration-168');
+  assert.ok(i167 > -1 && iSeed > -1 && i168 > -1, 'seed wiring missing in runner');
+  assert.ok(i167 < iSeed && iSeed < i168, 'seed must run after 167 and before 168');
+  assert.match(runner, /reapply-coordinator verified/);
 });
 
 test('168: RLS is SELECT owner-or-admin only, no user write policy (§5)', () => {
@@ -125,6 +148,7 @@ test('Local test harness exists and takes credentials only via env (no JWTs in f
   for (const f of [
     'tests/sql/hybrid-phase1-local-base.sql',
     'tests/sql/hybrid-phase1-local-grants.sql',
+    'tests/sql/hybrid-phase1-seed-participants.sql',
     'tests/sql/hybrid-phase1-168.test.sql',
     'tests/sql/hybrid-phase1-169.test.sql',
     'tests/sql/hybrid-phase1-schema-verify.sql',
@@ -132,6 +156,7 @@ test('Local test harness exists and takes credentials only via env (no JWTs in f
   ]) assert.ok(exists(f), `missing ${f}`);
   const all = ['tests/sql/hybrid-phase1-local-base.sql',
     'tests/sql/hybrid-phase1-local-grants.sql',
+    'tests/sql/hybrid-phase1-seed-participants.sql',
     'tests/sql/hybrid-phase1-168.test.sql',
     'tests/sql/hybrid-phase1-169.test.sql',
     'tests/sql/hybrid-phase1-schema-verify.sql',

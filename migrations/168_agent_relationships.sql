@@ -16,8 +16,14 @@
 --   3. prevent_agent_cycle() + trigger قبل INSERT/UPDATE — منع الدائرة
 --      المباشرة (CHECK) وغير المباشرة (CTE تكراري + أقفال صفوف، §2.4).
 --   4. الفهرس الفريد الجزئي لأب نشط واحد (قرار أ).
---   5. CHECK الدور على ai_session_participants.role ‏(participant/child/invitee)‏
---      (§2.3 — القيم الحية participant فقط، فالإضافة آمنة).
+--   5. CHECK الدور على ai_session_participants.role ‏(participant/child/invitee/coordinator)‏
+--      (§2.3 — القيم الحية participant ‏×5‏ + coordinator ‏×2‏، بلا NULL —
+--      تحقق حي 2026-12-03؛ فإضافة القيد آمنة بهذه القائمة الأربع. coordinator
+--      هو دور المنسّق: الـ runtime يكتبه عند كل إنشاء جلسة (handlers.js
+--      يُدرج agent_key='orchestrator' بدور coordinator؛ وruntime-core
+--      يشترطه لاستراتيجية coordinator) — فحذفه من القائمة كان سيرفض
+--      صفين حيّين ويكسر إنشاء الجلسات. child/invitee قيمتان محجوزتان
+--      للتصميم بلا كاتب بعد — لا كاتب حي يكتب غير participant/coordinator).
 --   6. RLS: SELECT للمالك البشري أو الإداري فقط (§5)؛ بلا سياسة كتابة
 --      للمستخدم — الكتابة service_role فقط عبر runtime (Phase 2).
 --
@@ -196,14 +202,19 @@ create index if not exists idx_team_settings_owner
     on public.ai_agent_team_settings (owner_id);
 
 -- ── 4) CHECK الدور على ai_session_participants.role (§2.3) ─────────────────
--- القيم الحية participant فقط — الإضافة آمنة. الدور child يميّز الفرعي
--- المشارك في الجلسة عن participant العادي.
+-- القيم الحية participant ‏×5‏ + coordinator ‏×2‏ (بلا NULL — تحقق حي
+-- 2026-12-03 أثناء المعاينة المحلية). coordinator دور المنسّق: الـ runtime
+-- يكتبه عند كل إنشاء جلسة (handlers.js:804/:889 — agent_key='orchestrator'
+-- بدور coordinator؛ وruntime-core.js:216 يشترطه لاستراتيجية coordinator)،
+-- فالقائمة الأربع هي الحد الأدنى الآمن. الدور child يميّز الفرعي المشارك
+-- في الجلسة عن participant العادي (بلا كاتب بعد — Phase 2+)؛ وinvitee قيمة
+-- محجوزة لمشارك مدعو لم ينضم بعد (بلا كاتب بعد — متميزة عن status='invited').
 do $$
 begin
     if not exists (select 1 from pg_constraint where conname = 'ai_session_participants_role_check') then
         alter table public.ai_session_participants
             add constraint ai_session_participants_role_check
-            check (role in ('participant', 'child', 'invitee'));
+            check (role in ('participant', 'child', 'invitee', 'coordinator'));
     end if;
 end $$;
 
