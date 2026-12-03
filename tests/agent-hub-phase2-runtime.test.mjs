@@ -1052,7 +1052,8 @@ test('(12) handlers.js: بلا تنفيذ كود مولّد، والمطالبة
     assert.ok(src.includes('MAX_AGENTS_PER_TASK'), 'حد الوكلاء لكل مهمة');
     assert.ok(src.includes('ai_memory_permissions'), 'فلتر الذاكرة');
     assert.ok(src.includes('a2a.impersonation_rejected'), 'تدقيق رفض الانتحال');
-    // كل الإجراءات الخمسة عشر (Phase 2) + عشرون إجراء حوكمة (Phase 3) معلنة.
+    // كل الإجراءات الخمسة عشر (Phase 2) + عشرون إجراء حوكمة (Phase 3)
+    // + إجراء مراقبة واحد (Phase 3 — Stage 7: list_activity) معلنة.
     const expected = ['create_task', 'list_tasks', 'get_task', 'update_task_status', 'execute', 'run_strategy',
         'cancel_task', 'retry_task', 'list_executions', 'send_message', 'list_messages', 'list_approvals',
         'decide_approval', 'dispatch_claim', 'create_session',
@@ -1061,9 +1062,10 @@ test('(12) handlers.js: بلا تنفيذ كود مولّد، والمطالبة
         'memory_check_access', 'memory_expire',
         'request_approval', 'cancel_approval', 'expire_approvals',
         'list_tools', 'check_tool',
-        'get_usage', 'set_budget', 'list_budgets', 'delete_budget'];
+        'get_usage', 'set_budget', 'list_budgets', 'delete_budget',
+        'list_activity'];
     for (const a of expected) assert.ok(HUB_RUNTIME_ACTIONS.includes(a), `الإجراء ${a} مفقود`);
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 35);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 36);
 });
 
 test('(12) الهجرة 166: تنفيذات + مفاتيح عدم تكرار + RLS + وظيفة جدولة معلّقة', () => {
