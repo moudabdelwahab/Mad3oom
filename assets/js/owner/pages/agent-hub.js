@@ -8,8 +8,12 @@
  * (ai_tasks عبر hub-agent-runtime: إنشاء/تنفيذ/إلغاء/إعادة محاولة +
  * سجل تنفيذات)، ورسائل A2A (ai_messages)، وطلبات موافقة الخادم
  * (ai_approval_requests). التنفيذ الكامل يتطلب تطبيق الهجرة 166 حيًا؛
- * قبلها يرد الخادم 400 صريحًا. لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ
- * أي سر في المتصفح أبداً.
+ * قبلها يرد الخادم 400 صريحًا. الاستثناءات على الخادم (Phase 3):
+ * ذاكرة الخادم (CRUD + منح + فحص وصول عبر hub-agent-runtime)، وقرارات
+ * الموافقة بسبب قرار وإلغاء وانتهاء، والاستخدام الحقيقي من
+ * ai_usage_events، وحدود الميزانية، وسجل الأدوات. إنشاء الذاكرة والمنح
+ * والميزانيات يتطلب تطبيق الهجرة 167 حيًا؛ قبلها يرد الخادم 400 صريحًا.
+ * لا يُرسَل أي رد وهمي باسم وكيل، ولا يُحفظ أي سر في المتصفح أبداً.
  *
  * إعادة الاستخدام: bootOwnerPage + openModal + announce + table + bars +
  * stateBlock + esc + supabase من assets/js/owner/owner-page.js، ونفس قشرة المالك.
@@ -138,6 +142,9 @@ const SEED_MEMORY = [
     { id: 'mem-5', title: 'سجل TASK-104', cat: 'history', text: 'تلخيص قرارات جلسة المثال — مكتمل ومقبول.', agents: ['chatgpt', 'orchestrator'], source: 'سجل المهام', updated: '2026-12-01', demo: true },
 ];
 const MEM_CAT_LABEL = { project: 'سياق المشروع', conversation: 'سياق المحادثة', docs: 'وثائق تقنية', prefs: 'تفضيلات الوكلاء', decisions: 'قرارات واتفاقات', history: 'سجل المهام', kb: 'قاعدة المعرفة' };
+/** تسميات Phase 3 لأنواع الذاكرة ومستويات الوصول (مطابقة governance-core.js). */
+const MEMORY_TYPE_LABEL = { agent: 'وكيل', task: 'مهمة', conversation: 'محادثة', workspace: 'مساحة عمل', knowledge: 'معرفة' };
+const MEMORY_LEVEL_LABEL = { private: 'خاص', agent_only: 'وكيل محدد', task_shared: 'مشترك في مهمة', workspace_shared: 'مشترك في مساحة عمل', owner_shared: 'مشترك مع المالك' };
 const SEED_APPROVALS = [
     { id: 'APR-201', title: 'اعتماد موضع بطاقات الحالة', agent: 'orchestrator', action: 'تغيير واجهة: نقل بطاقات الحالة أعلى صفحة المركز', risk: 'low', riskLabel: 'منخفض', status: 'pending', demo: true },
     { id: 'APR-202', title: 'إرسال رسالة واتساب تجريبية للعميل', agent: 'chatgpt', action: 'رسالة خارجية إلى عميل تجريبي من جلسة المثال', risk: 'high', riskLabel: 'مرتفع', status: 'pending', demo: true },
@@ -1153,6 +1160,7 @@ async function callHubRuntime(body) {
 }
 function runtimeErrorNote(error) {
     if (!error) return "";
+    if (String(error).includes("167")) return "غير متاح — بانتظار تطبيق الهجرة 167 حيًا.";
     if (String(error).includes("166")) return "غير متاح — بانتظار تطبيق الهجرة 166 حيًا.";
     return String(error);
 }
@@ -1359,18 +1367,250 @@ async function loadServerApprovals() {
             <h3>${esc(a.proposed_action || a.action_kind || "طلب موافقة")}</h3>
             <p><strong>الوكيل الطالب:</strong> ${esc(a.requesting_agent_key || a.requesting_agent_id || "—")}</p>
             <p><strong>نوع الإجراء:</strong> ${esc(a.action_kind)} · <strong>الخطر:</strong> ${esc(a.risk)}</p>
+            <p class="hub-memory-meta">الحالة: ${esc(a.status)}${a.expires_at ? ` · ينتهي: ${esc(new Date(a.expires_at).toLocaleString("ar-EG"))}` : ""}${a.required_approver ? ` · المعتمِد المطلوب: ${esc(a.required_approver)}` : ""}${a.payload_hash ? ` · بصمة الحمولة: ${esc(String(a.payload_hash).slice(0, 12))}…` : ""}</p>
+            ${a.explanation ? `<p>${esc(a.explanation)}</p>` : ""}
             <div class="hub-approval-actions">
                 <button type="button" class="btn btn-success btn-sm" data-server-approval="${esc(a.id)}" data-decision="approved">اعتماد</button>
                 <button type="button" class="btn btn-danger btn-sm" data-server-approval="${esc(a.id)}" data-decision="rejected">رفض</button>
+                <button type="button" class="btn btn-outline btn-sm" data-server-approval-cancel="${esc(a.id)}">إلغاء الطلب</button>
             </div>
         </article>`).join("") : stateBlock({ text: "لا طلبات موافقة معلّقة على الخادم." });
     list.querySelectorAll("[data-server-approval]").forEach((b) => b.addEventListener("click", async () => {
-        const r = await callHubRuntime(buildRuntimeBody("decide_approval", { approval_id: b.dataset.serverApproval, decision: b.dataset.decision }));
+        const decision = b.dataset.decision;
+        // الرفض يتطلب سبب قرار (الخادم يرفض الرفض بلا سبب) — مودال قصير للسبب.
+        let decisionReason = "";
+        if (decision === "rejected") {
+            const reasonModal = openModal({
+                title: "سبب الرفض (مطلوب)",
+                html: `<form class="hub-form-grid" id="rejectReasonForm" novalidate>
+                    <label>لماذا تُرفَض الموافقة؟ <textarea class="form-control" id="rejectReasonText" rows="3" maxlength="500" required></textarea></label>
+                    <p class="hub-secret-note" id="rejectReasonError" hidden></p>
+                    <button type="submit" class="btn btn-danger">تأكيد الرفض</button>
+                </form>`,
+            });
+            decisionReason = await new Promise((resolve) => {
+                $("rejectReasonForm").addEventListener("submit", (e) => {
+                    e.preventDefault();
+                    const v = $("rejectReasonText").value.trim();
+                    if (!v) { $("rejectReasonError").hidden = false; $("rejectReasonError").textContent = "سبب الرفض مطلوب."; return; }
+                    reasonModal.close();
+                    resolve(v);
+                });
+            });
+        }
+        const r = await callHubRuntime(buildRuntimeBody("decide_approval", { approval_id: b.dataset.serverApproval, decision, decision_reason: decisionReason || undefined }));
         if (r.error) { say(`تعذّر القرار: ${runtimeErrorNote(r.error)}`, "error"); return; }
-        say(`${b.dataset.decision === "approved" ? "اعتُمد" : "رُفض"} الطلب على الخادم${r.data?.task_note ? ` — ${r.data.task_note}` : ""}.`);
+        say(`${decision === "approved" ? "اعتُمد" : "رُفض"} الطلب على الخادم${r.data?.task_note ? ` — ${r.data.task_note}` : ""}.`);
         await loadServerApprovals();
         await loadServerTasks();
     }));
+    list.querySelectorAll("[data-server-approval-cancel]").forEach((b) => b.addEventListener("click", async () => {
+        const r = await callHubRuntime(buildRuntimeBody("cancel_approval", { approval_id: b.dataset.serverApprovalCancel, decision_reason: "ألغاه المالك من مركز الموافقات." }));
+        if (r.error) { say(`تعذّر الإلغاء: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say("أُلغي طلب الموافقة.");
+        await loadServerApprovals();
+    }));
+}
+
+/* ── ذاكرة الخادم (Phase 3): قائمة + إنشاء + منح/إلغاء ── */
+let serverMemory = [];
+
+async function loadServerMemory() {
+    const list = $("serverMemoryList");
+    if (!list) return;
+    const { data, error } = await callHubRuntime(buildRuntimeBody("memory_list", { limit: 50 }));
+    if (error || !data) {
+        serverMemory = [];
+        list.innerHTML = stateBlock({ text: `ذاكرة الخادم غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        return;
+    }
+    serverMemory = Array.isArray(data.memory) ? data.memory : [];
+    list.innerHTML = serverMemory.length ? serverMemory.map((m) => `
+        <article class="hub-memory-item">
+            <h3>${esc(m.title)} ${m.expired ? '<span class="pill status-neutral">منتهي</span>' : ''}</h3>
+            <p>${esc(String(m.content || "").slice(0, 300))}</p>
+            <p class="hub-memory-meta">النوع: ${esc(MEMORY_TYPE_LABEL[m.memory_type] || m.memory_type || "—")} · المستوى: ${esc(MEMORY_LEVEL_LABEL[m.access_level] || m.access_level || "—")} · التصنيف: ${esc(MEM_CAT_LABEL[m.category] || m.category || "—")} · المصدر: ${esc(m.source || "—")}</p>
+            <div class="hub-memory-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-server-mem-access="${esc(m.id)}">إدارة الوصول</button>
+                <button type="button" class="btn btn-outline btn-sm" data-server-mem-del="${esc(m.id)}">حذف</button>
+            </div>
+        </article>`).join("") : stateBlock({ text: "لا عناصر في ذاكرة الخادم." });
+    list.querySelectorAll("[data-server-mem-access]").forEach((b) => b.addEventListener("click", () => openMemoryAccessModal(b.dataset.serverMemAccess)));
+    list.querySelectorAll("[data-server-mem-del]").forEach((b) => b.addEventListener("click", async () => {
+        const item = serverMemory.find((x) => x.id === b.dataset.serverMemDel);
+        const delModal = openModal({
+            title: "حذف عنصر من ذاكرة الخادم؟",
+            html: `<p>سيُحذف «${esc(item?.title || "")}» نهائيًا من ai_shared_memory. لا يمكن التراجع.</p>
+                <div class="hub-approval-actions">
+                    <button type="button" class="btn btn-danger btn-sm" id="srvMemDelConfirm">حذف نهائياً</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="srvMemDelCancel">إلغاء</button>
+                </div>`,
+        });
+        $("srvMemDelCancel").addEventListener("click", () => delModal.close());
+        $("srvMemDelConfirm").addEventListener("click", async () => {
+            const r = await callHubRuntime(buildRuntimeBody("memory_delete", { memory_id: b.dataset.serverMemDel }));
+            if (r.error) { say(`تعذّر الحذف: ${runtimeErrorNote(r.error)}`, "error"); return; }
+            say("حُذف العنصر من ذاكرة الخادم.");
+            delModal.close();
+            await loadServerMemory();
+        });
+    }));
+}
+
+function openServerMemoryForm() {
+    const modal = openModal({
+        title: "إضافة عنصر إلى ذاكرة الخادم",
+        html: `<form class="hub-form-grid" id="srvMemForm" novalidate>
+            <label>العنوان <input type="text" class="form-control" id="srvMemTitle" required maxlength="200"></label>
+            <label>النوع
+                <select class="form-control" id="srvMemType">
+                    ${Object.entries(MEMORY_TYPE_LABEL).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("")}
+                </select></label>
+            <label>مستوى الوصول
+                <select class="form-control" id="srvMemLevel">
+                    ${Object.entries(MEMORY_LEVEL_LABEL).map(([k, v]) => `<option value="${esc(k)}" ${k === "private" ? "selected" : ""}>${esc(v)}</option>`).join("")}
+                </select></label>
+            <label>النص <textarea class="form-control" id="srvMemText" rows="3" maxlength="20000" required></textarea></label>
+            <label>ينتهي في (اختياري) <input type="datetime-local" class="form-control" id="srvMemExpires"></label>
+            <p class="panel-subtitle">الافتراضي «خاص»: لا وكيل يصل إليه حتى تمنحه صراحةً من «إدارة الوصول». يتطلب تطبيق الهجرة 167 حيًا.</p>
+            <p class="hub-secret-note" id="srvMemError" hidden></p>
+            <button type="submit" class="btn btn-primary">حفظ على الخادم</button>
+        </form>`,
+    });
+    $("srvMemForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const title = $("srvMemTitle").value.trim();
+        const content = $("srvMemText").value.trim();
+        if (!title || !content) {
+            $("srvMemError").hidden = false;
+            $("srvMemError").textContent = "العنوان والنص مطلوبان.";
+            return;
+        }
+        const expires = $("srvMemExpires").value ? new Date($("srvMemExpires").value).toISOString() : undefined;
+        const r = await callHubRuntime(buildRuntimeBody("memory_create", {
+            title, content, memory_type: $("srvMemType").value,
+            access_level: $("srvMemLevel").value, expires_at: expires,
+        }));
+        if (r.error) { $("srvMemError").hidden = false; $("srvMemError").textContent = runtimeErrorNote(r.error); return; }
+        say("أُضيف العنصر إلى ذاكرة الخادم.");
+        modal.close();
+        await loadServerMemory();
+    });
+}
+
+async function openMemoryAccessModal(memoryId) {
+    const item = serverMemory.find((x) => x.id === memoryId);
+    const modal = openModal({
+        title: `الوصول إلى «${item?.title || ""}»`,
+        html: `<div id="memAccessBody"><div class="skeleton skeleton-card"></div></div>
+            <form class="hub-form-grid" id="memGrantForm" novalidate>
+                <label>الوكيل
+                    <select class="form-control" id="memGrantAgent">
+                        ${AGENTS.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}
+                    </select></label>
+                <fieldset style="border:1px solid var(--color-border);border-radius:var(--r-md);padding:var(--sp-3)">
+                    <legend>الصلاحيات الممنوحة</legend>
+                    <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="memGrantRead" checked> قراءة</label>
+                    <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="memGrantWrite"> كتابة</label>
+                    <label style="display:flex;gap:.5rem;align-items:center;font-weight:400"><input type="checkbox" id="memGrantDelete"> حذف</label>
+                </fieldset>
+                <p class="panel-subtitle">المنح إنسان فقط (أنت) — الوكيل لا يمنح نفسه أبدًا، ولا يُمنَح عبر رسالة. المشاركة في مهمة/مساحة عمل قراءة فقط ما لم يُمنَح كتابة صراحةً.</p>
+                <p class="hub-secret-note" id="memGrantError" hidden></p>
+                <button type="submit" class="btn btn-primary">منح الوصول</button>
+            </form>`,
+    });
+    const renderPerms = async () => {
+        const body = $("memAccessBody");
+        if (!body) return;
+        const { data, error } = await callHubRuntime(buildRuntimeBody("memory_list_permissions", { memory_id: memoryId }));
+        if (error || !data) { body.innerHTML = stateBlock({ text: `تعذّر جلب الأذونات: ${runtimeErrorNote(error)}` }); return; }
+        const perms = Array.isArray(data.permissions) ? data.permissions : [];
+        body.innerHTML = perms.length ? perms.map((p) => `
+            <p class="hub-memory-meta">${esc(AGENT_NAME[p.agent_key] || p.agent_key || p.agent_id || "—")} — قراءة: ${p.can_read ? "نعم" : "لا"} · كتابة: ${p.can_write ? "نعم" : "لا"} · حذف: ${p.can_delete ? "نعم" : "لا"}${p.expires_at ? ` · ينتهي: ${esc(new Date(p.expires_at).toLocaleString("ar-EG"))}` : ""}
+            <button type="button" class="btn btn-outline btn-sm" data-mem-revoke="${esc(p.agent_key || p.agent_id || "")}">إلغاء المنح</button></p>`).join("") : `<p class="panel-subtitle">لا منح صريحة — الوصول حسب المستوى «${esc(MEMORY_LEVEL_LABEL[item?.access_level] || item?.access_level || "—")}» فقط.</p>`;
+        body.querySelectorAll("[data-mem-revoke]").forEach((b) => b.addEventListener("click", async () => {
+            const r = await callHubRuntime(buildRuntimeBody("memory_revoke", { memory_id: memoryId, agent_key: b.dataset.memRevoke }));
+            if (r.error) { say(`تعذّر الإلغاء: ${runtimeErrorNote(r.error)}`, "error"); return; }
+            say("أُلغي المنح.");
+            await renderPerms();
+            await loadServerMemory();
+        }));
+    };
+    await renderPerms();
+    $("memGrantForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const r = await callHubRuntime(buildRuntimeBody("memory_grant", {
+            memory_id: memoryId, agent_key: $("memGrantAgent").value,
+            can_read: $("memGrantRead").checked, can_write: $("memGrantWrite").checked,
+            can_delete: $("memGrantDelete").checked,
+        }));
+        if (r.error) { $("memGrantError").hidden = false; $("memGrantError").textContent = runtimeErrorNote(r.error); return; }
+        say("مُنح الوصول للوكيل.");
+        await renderPerms();
+    });
+}
+
+/* ── الاستخدام والميزانية والأدوات (Phase 3) ── */
+async function loadServerUsage() {
+    const block = $("serverUsageBlock");
+    if (!block) return;
+    const { data, error } = await callHubRuntime(buildRuntimeBody("get_usage", { days: 30 }));
+    if (error || !data) {
+        block.innerHTML = stateBlock({ text: `الاستخدام غير متاح — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        return;
+    }
+    const t = data.totals || {};
+    const providers = Object.entries(data.by_provider || {});
+    block.innerHTML = `
+        <div class="kpi-grid">
+            <div class="kpi"><p class="kpi-label">طلبات (30 يومًا)</p><p class="kpi-value">${esc(String(t.requests ?? "—"))}</p></div>
+            <div class="kpi"><p class="kpi-label">توكنات إجمالي</p><p class="kpi-value">${esc(String(t.total_tokens ?? "—"))}</p></div>
+            <div class="kpi"><p class="kpi-label">التكلفة</p><p class="kpi-value">${t.cost == null ? "غير متاحة" : `$${esc(String(t.cost))}`}</p><p class="kpi-hint">${esc(data.cost_note || "")}</p></div>
+            <div class="kpi"><p class="kpi-label">متوسط زمن الاستجابة</p><p class="kpi-value">${t.avg_latency_ms == null ? "—" : `${esc(String(t.avg_latency_ms))}ms`}</p></div>
+            <div class="kpi"><p class="kpi-label">أخطاء</p><p class="kpi-value">${esc(String(t.errors ?? "—"))}</p></div>
+        </div>
+        ${providers.length ? table(["المزوّد", "طلبات", "توكنات", "تكلفة"], providers.map(([name, v]) => ({ name, ...v })), (r) => `<tr><td>${esc(r.name)}</td><td>${esc(String(r.requests))}</td><td>${esc(String(r.total_tokens))}</td><td>${r.cost == null ? "غير متاحة" : `$${esc(String(r.cost))}`}</td></tr>`) : stateBlock({ text: "لا نداءات مسجلة في النافذة." })}`;
+}
+
+async function loadServerBudgets() {
+    const list = $("budgetList");
+    if (!list) return;
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_budgets"));
+    if (error || !data) {
+        list.innerHTML = stateBlock({ text: `حدود الميزانية غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        return;
+    }
+    const rows = Array.isArray(data.budgets) ? data.budgets : [];
+    list.innerHTML = (data.persisted === false ? `<p class="panel-subtitle">${esc(data.note || "غير مطبَّقة بعد (الهجرة 167).")}</p>` : "")
+        + (rows.length ? rows.map((b) => `
+        <article class="hub-memory-item">
+            <h3>${esc(b.scope_type)}${b.scope_id ? ` — ${esc(b.scope_id)}` : ""} · ${esc(b.period)}</h3>
+            <p class="hub-memory-meta">توكنات: ${b.max_tokens ?? "—"} · تكلفة: ${b.max_cost ?? "—"} · طلبات: ${b.max_requests ?? "—"} · تفويضات: ${b.max_delegations ?? "—"} · متزامنة: ${b.max_concurrent_tasks ?? "—"}</p>
+            <div class="hub-memory-actions"><button type="button" class="btn btn-outline btn-sm" data-budget-del="${esc(b.id)}">حذف الحد</button></div>
+        </article>`).join("") : stateBlock({ text: "لا حدود مضبوطة — التنفيذ بلا حظر (الحدود اختيارية)." }));
+    list.querySelectorAll("[data-budget-del]").forEach((b) => b.addEventListener("click", async () => {
+        const r = await callHubRuntime(buildRuntimeBody("delete_budget", { budget_id: b.dataset.budgetDel }));
+        if (r.error) { say(`تعذّر الحذف: ${runtimeErrorNote(r.error)}`, "error"); return; }
+        say("حُذف حد الميزانية.");
+        await loadServerBudgets();
+    }));
+}
+
+async function loadToolRegistry() {
+    const list = $("toolRegistryList");
+    if (!list) return;
+    const { data, error } = await callHubRuntime(buildRuntimeBody("list_tools"));
+    if (error || !data) {
+        list.innerHTML = stateBlock({ text: `سجل الأدوات غير متاح — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
+        return;
+    }
+    const tools = Array.isArray(data.tools) ? data.tools : [];
+    list.innerHTML = (data.persisted === false ? `<p class="panel-subtitle">${esc(data.note || "تُعرَض البذرة الثابتة.")}</p>` : "")
+        + (tools.length ? table(
+            ["الأداة", "المخاطر", "موافقة؟", "مفعّلة؟", "متاحة للنماذج؟"],
+            tools,
+            (t) => `<tr><td>${esc(t.name)}<br><small class="panel-subtitle">${esc(t.description || "")}</small></td><td>${esc(t.risk_level)}</td><td>${t.approval_required ? "نعم" : "لا"}</td><td>${t.enabled ? "نعم" : "لا"}</td><td>لا</td></tr>`,
+        ) : stateBlock({ text: "لا أدوات مسجلة." }));
 }
 
 /* ── رسائل A2A من الخادم (مساحة التعاون) ── */
@@ -1495,12 +1735,46 @@ async function init() {
     // بل يُعرض كـ «غير متاح» مع السبب في اللوحات نفسها.
     loadServerTasks();
     loadServerApprovals();
+    loadServerMemory();
+    loadServerUsage();
+    loadServerBudgets();
+    loadToolRegistry();
     const newServerTaskBtn = $("newServerTaskBtn");
     if (newServerTaskBtn) newServerTaskBtn.addEventListener("click", openNewServerTask);
     const refreshServerTasksBtn = $("refreshServerTasksBtn");
     if (refreshServerTasksBtn) refreshServerTasksBtn.addEventListener("click", loadServerTasks);
     const refreshServerApprovalsBtn = $("refreshServerApprovalsBtn");
     if (refreshServerApprovalsBtn) refreshServerApprovalsBtn.addEventListener("click", loadServerApprovals);
+    const refreshServerMemoryBtn = $("refreshServerMemoryBtn");
+    if (refreshServerMemoryBtn) refreshServerMemoryBtn.addEventListener("click", loadServerMemory);
+    const newServerMemoryBtn = $("newServerMemoryBtn");
+    if (newServerMemoryBtn) newServerMemoryBtn.addEventListener("click", openServerMemoryForm);
+    const refreshServerUsageBtn = $("refreshServerUsageBtn");
+    if (refreshServerUsageBtn) refreshServerUsageBtn.addEventListener("click", loadServerUsage);
+    const refreshToolsBtn = $("refreshToolsBtn");
+    if (refreshToolsBtn) refreshToolsBtn.addEventListener("click", loadToolRegistry);
+    const budgetForm = $("budgetForm");
+    if (budgetForm) budgetForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const num = (id) => { const v = $(id).value.trim(); return v === "" ? undefined : Number(v); };
+        const scopeType = $("budgetScope").value;
+        const scopeId = $("budgetScopeId").value.trim();
+        if (scopeType !== "owner" && !scopeId) {
+            $("budgetError").hidden = false;
+            $("budgetError").textContent = "معرّف النطاق مطلوب لغير نطاق المالك.";
+            return;
+        }
+        const r = await callHubRuntime(buildRuntimeBody("set_budget", {
+            scope_type: scopeType, scope_id: scopeId || undefined,
+            period: $("budgetPeriod").value,
+            max_tokens: num("budgetTokens"), max_cost: num("budgetCost"),
+            max_requests: num("budgetRequests"), max_concurrent_tasks: num("budgetConcurrent"),
+        }));
+        if (r.error) { $("budgetError").hidden = false; $("budgetError").textContent = runtimeErrorNote(r.error); return; }
+        $("budgetError").hidden = true;
+        say("حُفظ حد الميزانية على الخادم.");
+        await loadServerBudgets();
+    });
     const serverA2ATask = $("serverA2ATask");
     if (serverA2ATask) serverA2ATask.addEventListener("change", onServerA2ATaskChange);
     const refreshServerA2ABtn = $("refreshServerA2ABtn");
@@ -1514,7 +1788,12 @@ async function init() {
         c.addEventListener('change', () => {
             settings[c.dataset.setting] = c.checked;
             saveLS(LS.settings, settings);
-            say('حُفظ الإعداد محلياً.');
+            // مفاتيح الموافقة مفروضة من الخادم منذ Phase 3 — الإيقاف هنا محلي فقط.
+            if (c.dataset.setting.startsWith('approve_') && !c.checked) {
+                say('حُفظ الإعداد محلياً — لكن الخادم ما زال يفرض الموافقة على هذا النوع قبل التنفيذ.', 'error');
+            } else {
+                say('حُفظ الإعداد محلياً.');
+            }
         });
     });
     $('defaultModeSelect').value = mode;

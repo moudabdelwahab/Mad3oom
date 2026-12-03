@@ -843,7 +843,8 @@ test('(8) منسّق: orchestrator يخطط محليًا بلا نداء مزو�
         status: 'pending', payload: { task_id: task3.id, strategy: 'review' },
         created_at: new Date().toISOString(),
     });
-    const decideNo = await call(deps3, { action: 'decide_approval', approval_id: table(db3, 'ai_approval_requests')[0].id, decision: 'rejected' });
+    // Phase 3: الرفض يتطلب decision_reason (سبب القرار) — يُمرَّر هنا.
+    const decideNo = await call(deps3, { action: 'decide_approval', approval_id: table(db3, 'ai_approval_requests')[0].id, decision: 'rejected', decision_reason: 'الناتج غير مقبول.' });
     assert.equal(decideNo.status, 200);
     assert.equal(table(db3, 'ai_tasks')[0].status, 'failed');
 });
@@ -1051,12 +1052,18 @@ test('(12) handlers.js: بلا تنفيذ كود مولّد، والمطالبة
     assert.ok(src.includes('MAX_AGENTS_PER_TASK'), 'حد الوكلاء لكل مهمة');
     assert.ok(src.includes('ai_memory_permissions'), 'فلتر الذاكرة');
     assert.ok(src.includes('a2a.impersonation_rejected'), 'تدقيق رفض الانتحال');
-    // كل الإجراءات الخمسة عشر معلنة.
+    // كل الإجراءات الخمسة عشر (Phase 2) + عشرون إجراء حوكمة (Phase 3) معلنة.
     const expected = ['create_task', 'list_tasks', 'get_task', 'update_task_status', 'execute', 'run_strategy',
         'cancel_task', 'retry_task', 'list_executions', 'send_message', 'list_messages', 'list_approvals',
-        'decide_approval', 'dispatch_claim', 'create_session'];
+        'decide_approval', 'dispatch_claim', 'create_session',
+        'memory_create', 'memory_list', 'memory_get', 'memory_update', 'memory_delete',
+        'memory_search', 'memory_grant', 'memory_revoke', 'memory_list_permissions',
+        'memory_check_access', 'memory_expire',
+        'request_approval', 'cancel_approval', 'expire_approvals',
+        'list_tools', 'check_tool',
+        'get_usage', 'set_budget', 'list_budgets', 'delete_budget'];
     for (const a of expected) assert.ok(HUB_RUNTIME_ACTIONS.includes(a), `الإجراء ${a} مفقود`);
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 15);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 35);
 });
 
 test('(12) الهجرة 166: تنفيذات + مفاتيح عدم تكرار + RLS + وظيفة جدولة معلّقة', () => {

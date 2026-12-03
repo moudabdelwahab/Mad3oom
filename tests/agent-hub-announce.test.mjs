@@ -211,6 +211,7 @@ const STUB_CTX = {
     recipientKey: 'chatgpt',
     sessionId: 'sess-1',
     kind: 'execute',
+    decision: 'approved',
     AGENT_NAME: { chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' },
 };
 const evalArg = (expr, ctx = STUB_CTX) => new Function(...Object.keys(ctx), `return (${expr});`)(...Object.values(ctx));
@@ -249,9 +250,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 41 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 53 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 41, `مواقع say: ${sites.length} (المتوقع 41) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 53, `مواقع say: ${sites.length} (المتوقع 53) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -280,7 +281,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 41 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 53 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();
@@ -995,15 +996,16 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
 test('(15) حدود Demo/حقيقي: approve_* موسومة، والتدقيق محلي فقط، والنشاط بذرة', () => {
     const html = pageHtml();
     const src = pageJs();
-    // كل مفاتيح approve_* الأربعة تحمل شارة «غير منفذة — عرض فقط»
+    // كل مفاتيح approve_* الأربعة تحمل شارة «مفروضة من الخادم» (Phase 3:
+    // الخادم يفرض الموافقة — أُزيلت شارة «غير منفذة — عرض فقط» القديمة).
     // (4 شارات + جملة توضيحية واحدة في عنوان القسم).
-    assert.equal((html.match(/<span class="pill status-neutral">غير منفذة — عرض فقط<\/span>/g) || []).length, 4, 'شارة «غير منفذة» يجب أن تظهر 4 مرات');
-    assert.equal((html.match(/غير منفذة — عرض فقط/g) || []).length, 5);
+    assert.equal((html.match(/<span class="pill status-neutral">مفروضة من الخادم<\/span>/g) || []).length, 4, 'شارة «مفروضة من الخادم» يجب أن تظهر 4 مرات');
+    assert.equal((html.match(/مفروضة من الخادم/g) || []).length, 5);
     for (const key of ['approve_prod_code', 'approve_db', 'approve_external', 'approve_financial']) {
         const idx = html.indexOf(`data-setting="${key}"`);
         assert.ok(idx !== -1, `المفتاح ${key} مفقود من الصفحة`);
         const row = html.slice(Math.max(0, idx - 400), idx);
-        assert.match(row, /غير منفذة — عرض فقط/, `المفتاح ${key} بلا شارة`);
+        assert.match(row, /مفروضة من الخادم/, `المفتاح ${key} بلا شارة`);
     }
     // ملاحظة أن سجل التدقيق محلي فقط وليس مدعوماً من الخادم.
     assert.match(html, /السجل محلي فقط في هذا المتصفح وليس مدعوماً من الخادم/);

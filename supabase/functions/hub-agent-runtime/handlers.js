@@ -27,12 +27,22 @@ import {
     TASK_STATUSES, normalizeTaskStatus, assertLegalTransition, isTerminalTaskStatus,
     validateA2AEnvelope, a2aContentFromPayload, planStrategy,
     isRetryableFailure, computeBackoffMs,
-    clampExecuteOptions, validatePromptInput, filterPermittedMemory,
+    clampExecuteOptions, validatePromptInput,
     HUB_PROVIDER_AGENTS, COORDINATOR_KEY,
     MAX_AGENTS_PER_TASK, MAX_DELEGATION_DEPTH, MAX_MEMORY_ITEMS_PER_CALL,
     MAX_MEMORY_ITEMS_LOADED, MAX_MEMORY_CHARS_EACH,
     STALE_EXECUTION_MS, DEFAULT_MAX_ATTEMPTS, MAX_ATTEMPTS_LIMIT,
 } from "./runtime-core.js";
+import {
+    MEMORY_TYPES, MEMORY_TYPE_CATEGORY, MEMORY_ACCESS_LEVELS,
+    MEMORY_DATA_ONLY_MARKER, detectInstructionInjection,
+    resolveMemoryAccess, resolveMemoryWriteAccess,
+    APPROVAL_REQUIRED_KINDS,
+    approvalTtlMs, buildActionPayload, approvalPayloadHash,
+    verifyApprovalBindingAsync,
+    TOOL_REGISTRY_SEED, evaluateToolPolicy,
+    BUDGET_SCOPES, BUDGET_PERIODS, windowStartMs, checkBudgetLimits,
+} from "./governance-core.js";
 
 export const HUB_RUNTIME_ACTIONS = [
     "create_task", "list_tasks", "get_task", "update_task_status",
@@ -40,10 +50,20 @@ export const HUB_RUNTIME_ACTIONS = [
     "list_executions", "send_message", "list_messages",
     "list_approvals", "decide_approval", "dispatch_claim",
     "create_session",
+    // Phase 3 — الحوكمة: ذاكرة + موافقات + أدوات + ميزانية.
+    "memory_create", "memory_list", "memory_get", "memory_update", "memory_delete",
+    "memory_search", "memory_grant", "memory_revoke", "memory_list_permissions",
+    "memory_check_access", "memory_expire",
+    "request_approval", "cancel_approval", "expire_approvals",
+    "list_tools", "check_tool",
+    "get_usage", "set_budget", "list_budgets", "delete_budget",
 ];
 
 /** كود يتطلب الهجرة 166 — يُستخدم في الرسالة فقط، لا يُكشَف للعميل كتفصيل. */
 export const REQUIRES_MIGRATION_166 = "تتطلب هذه الميزة تطبيق الهجرة 166 (جداول/أعمدة التشغيل) — لم تُطبَّق حيًا بعد.";
+
+/** كود يتطلب الهجرة 167 (حوكمة Phase 3: أعمدة الذاكرة/الموافقات + سجل الأدوات + الميزانيات). */
+export const REQUIRES_MIGRATION_167 = "تتطلب هذه الميزة تطبيق الهجرة 167 (حوكمة Phase 3: أعمدة الذاكرة/الموافقات + سجل الأدوات + حدود الميزانية) — لم تُطبَّق حيًا بعد.";
 
 export class HubError extends Error {
     constructor(status, message, extra) {
@@ -112,6 +132,26 @@ async function updateWhere(db, table, patch, filters = []) {
     const { data, error } = await q.select();
     if (error) throw toHubError(error);
     return data || [];
+}
+
+async function deleteRows(db, table, filters = []) {
+    let q = db.from(table).delete();
+    for (const [c, v] of filters) q = q.eq(c, v);
+    const { data, error } = await q.select();
+    if (error) throw toHubError(error);
+    return data || [];
+}
+
+/** خطأ مخطط مفقود في مسار Phase 3 يُترجَم إلى 167 (لا 166). */
+function toHubError167(error) {
+    if (isMissingSchemaError(error)) return badRequest(REQUIRES_MIGRATION_167);
+    return toHubError(error);
+}
+
+/** يحوّل خطأ كتابة حالة موافقة (expired/cancelled قبل 167) إلى رسالة 167. */
+function toApprovalSchemaError(error) {
+    if (isMissingSchemaError(error) || error?.code === "23514") return badRequest(REQUIRES_MIGRATION_167);
+    return toHubError(error);
 }
 
 function canAccess(ownerId, caller) {
@@ -229,25 +269,207 @@ function buildPromptMessages(body) {
     return [{ role: "user", content: String(body?.prompt || "") }];
 }
 
+/**
+ * يحمّل سياق الذاكرة المسموح فقط — إنفاذ مستويات الوصول (Phase 3).
+ * القواعد: المالك وحده يرى عناصره (عزل بين مالكين: عنصر مالك آخر لا
+ * يُحمَّل أبدًا)؛ الوكيل يصل فقط بمنح صريح سارٍ أو بمستوى مشاركة ينطبق
+ * عليه (task_shared/workspace_shared/owner_shared)؛ private لا وكيل أبدًا.
+ * المحتوى يُلحَق بوسم «بيانات فقط» — أي نص يحاول انتحال تعليمة يُسجَّل
+ * في التدقيق ولا يغيّر أي سياسة (السياسة تُفحَص في الخادم قبل التنفيذ).
+ */
 async function loadPermittedMemoryContext(db, deps, task, agent, memoryIds) {
     const ids = (Array.isArray(memoryIds) ? memoryIds : []).filter((x) => typeof x === "string").slice(0, MAX_MEMORY_ITEMS_PER_CALL);
     if (!ids.length) return { context: "", loaded: [], denied: 0 };
-    const items = [];
-    const permissions = [];
+    const assignments = await selectRows(db, "ai_task_assignments", "*", [["task_id", task.id]]);
+    const sessionParticipants = task.session_id
+        ? await selectRows(db, "ai_session_participants", "*", [["session_id", task.session_id]])
+        : [];
+    const ctx = {
+        nowMs: deps.nowMs(),
+        ownerScope: true, // المهمة للمالك نفسه؛ العنصر لمالك آخر مُستبعَد أدناه
+        taskId: task.id, taskAssignments: assignments,
+        sessionId: task.session_id, sessionParticipants,
+    };
+    const loaded = [];
+    let denied = 0;
     for (const id of ids) {
         const item = await selectOne(db, "ai_shared_memory", "*", [["id", id]]);
-        if (!item || item.owner_id !== task.owner_id) continue; // بلا منح لغير المالك أبدًا
-        items.push(item);
+        if (!item || item.owner_id !== task.owner_id) { denied += 1; continue; } // بلا منح لغير المالك أبدًا
         const perms = await selectRows(db, "ai_memory_permissions", "*", [["memory_id", id]]);
-        permissions.push(...perms);
+        const decision = resolveMemoryAccess(item, perms, agent, ctx);
+        if (!decision.allowed) { denied += 1; continue; }
+        loaded.push(item);
     }
-    const { allowed, denied } = filterPermittedMemory(items, permissions, agent.agent_id, agent.agent_key);
-    const picked = allowed.slice(0, MAX_MEMORY_ITEMS_LOADED);
+    const picked = loaded.slice(0, MAX_MEMORY_ITEMS_LOADED);
+    // حدّ حقن التعليمات: أي نص يحاول انتحال تعليمة يُدوَّن (بلا حظر — البيانات بيانات).
+    for (const m of picked) {
+        if (detectInstructionInjection(m.content || "") > 0 || detectInstructionInjection(m.title || "") > 0) {
+            await audit(db, deps, {
+                owner_id: task.owner_id, session_id: task.session_id,
+                agent_id: agent.agent_id, agent_key: agent.agent_key,
+                action: "memory.injection_pattern_seen",
+                details: { memory_id: m.id, note: "نص ذاكرة يحوي نمط انتحال تعليمة — عُومل كبيانات فقط ولم يغيّر أي سياسة." },
+            });
+        }
+    }
     const context = picked.length
-        ? "\n\nالسياق المسموح من الذاكرة المشتركة (بأذونات صريحة فقط):\n"
+        ? "\n\n" + MEMORY_DATA_ONLY_MARKER + "\nالسياق المسموح من الذاكرة المشتركة (بأذونات صريحة فقط):\n"
             + picked.map((m) => `— ${m.title}: ${String(m.content || "").slice(0, MAX_MEMORY_CHARS_EACH)}`).join("\n")
         : "";
     return { context, loaded: picked.map((m) => m.id), denied };
+}
+
+// ----------------------------------------------------------------------------
+// Phase 3 — الميزانية والموافقات قبل التنفيذ
+// ----------------------------------------------------------------------------
+
+/** يجمع استخدام ai_usage_events (إعادة استخدام — لا جدول جديد) لنوافذ يوم/شهر/مهمة. */
+async function computeUsageAggregates(db, deps, { ownerId, provider, taskId }) {
+    const nowMs = deps.nowMs();
+    const dayStart = new Date(windowStartMs("daily", nowMs)).toISOString();
+    const monthStart = new Date(windowStartMs("monthly", nowMs)).toISOString();
+    let events = [];
+    try {
+        events = await selectRows(db, "ai_usage_events", "*");
+    } catch (e) {
+        if (isMissingSchemaError(e)) events = [];
+        else throw e;
+    }
+    const mine = events.filter((e) => !e.user_id || e.user_id === ownerId);
+    const inWindow = (from) => mine.filter((e) => !e.created_at || e.created_at >= from);
+    const sum = (rows) => ({
+        tokens: rows.reduce((a, r) => a + (Number(r.total_tokens) || 0), 0),
+        cost: rows.reduce((a, r) => a + (r.cost == null ? 0 : Number(r.cost) || 0), 0),
+        requests: rows.length,
+        costAvailable: rows.every((r) => r.cost != null),
+    });
+    const day = sum(inWindow(dayStart));
+    const month = sum(inWindow(monthStart));
+    let taskRows = [];
+    try {
+        taskRows = await selectRows(db, "ai_task_executions", "*", [["task_id", taskId]]);
+    } catch (e) {
+        if (!isMissingSchemaError(e)) throw e;
+    }
+    const taskTokens = taskRows.reduce((a, r) => a + (Number(r.total_tokens) || 0), 0);
+    const taskCost = taskRows.reduce((a, r) => a + (r.cost == null ? 0 : Number(r.cost) || 0), 0);
+    const runningTasks = (await selectRows(db, "ai_tasks", "*"))
+        .filter((t) => t.owner_id === ownerId && normalizeTaskStatus(t.status) === "running").length;
+    return {
+        tokensDaily: day.tokens, tokensMonthly: month.tokens, tokensTask: taskTokens,
+        costDaily: day.cost, costMonthly: month.cost, costTask: taskCost,
+        requestsDaily: day.requests, requestsMonthly: month.requests, requestsTask: taskRows.length,
+        runningTasks, costAvailable: day.costAvailable && month.costAvailable,
+        provider, taskId,
+    };
+}
+
+/** يطابق ميزانيات النطاق (مالك/وكيل/مهمة/مزوّد) — بلا صفوف 167 لا حظر. */
+async function loadMatchingBudgets(db, deps, { ownerId, agentKey, taskId, provider }) {
+    let rows = [];
+    try {
+        rows = await selectRows(db, "ai_hub_budgets", "*", [["owner_id", ownerId]]);
+    } catch (e) {
+        if (isMissingSchemaError(e)) return [];
+        throw e;
+    }
+    return rows.filter((b) => {
+        if (b.scope_type === "owner") return true;
+        if (b.scope_type === "agent") return b.scope_id === agentKey;
+        if (b.scope_type === "task") return b.scope_id === taskId;
+        if (b.scope_type === "provider") return b.scope_id === provider;
+        return false;
+    });
+}
+
+/**
+ * فحص الميزانية قبل نداء المزوّد — يعيد { ok, violated }؛ عند التجاوز
+ * يُسجَّل حدث تدقيق ولا يُسقَط الطلب صامتًا (المتصل يحوّله إلى فشل صريح).
+ */
+async function checkBudgetForExecution(db, deps, ctx) {
+    const budgets = await loadMatchingBudgets(db, deps, ctx);
+    if (!budgets.length) return { ok: true, violated: [] };
+    const usage = await computeUsageAggregates(db, deps, ctx);
+    usage.delegationDepth = ctx.delegationDepth || 0;
+    const result = checkBudgetLimits(usage, budgets);
+    if (!result.ok) {
+        await audit(db, deps, {
+            owner_id: ctx.ownerId, session_id: ctx.sessionId || null,
+            action: "budget.exceeded",
+            details: { task_id: ctx.taskId, provider: ctx.provider, violated: result.violated },
+        });
+    }
+    return result;
+}
+
+/** يبحث عن موافقة معتمَدة مطابقة لحمولة الفعل بالضبط (بصمة SHA-256). */
+async function findApprovedApprovalForPayload(db, deps, payload) {
+    const hash = await approvalPayloadHash(payload);
+    const rows = await selectRows(db, "ai_approval_requests", "*");
+    return rows.find((a) =>
+        a.status === "approved" && a.payload_hash === hash
+        && (!a.expires_at || Date.parse(a.expires_at) > deps.nowMs())) || null;
+}
+
+/**
+ * بوابة الموافقة قبل التنفيذ: نوع إجراء محمي بلا موافقة معتمَدة مطابقة
+ * → يُنشئ طلب موافقة مربوطًا بالحمولة، يعلّق المهمة waiting_for_approval،
+ * ويعيد 403 صريحًا (لا تنفيذ ولا إسقاط صامت). مع approval_id صالح يُتابَع.
+ */
+async function requireApprovalIfGated(db, deps, { task, agent, provider, prompt, model, actionKind, approvalId }) {
+    const kind = APPROVAL_REQUIRED_KINDS.includes(actionKind) ? actionKind : "other";
+    if (!APPROVAL_REQUIRED_KINDS.includes(kind)) return { gated: false };
+    const payload = buildActionPayload({
+        taskId: task.id, agentKey: agent?.agent_key || null, provider,
+        prompt, model, actionKind: kind,
+    });
+    if (approvalId) {
+        const approval = await selectOne(db, "ai_approval_requests", "*", [["id", String(approvalId)]]);
+        if (!approval || approval.owner_id !== task.owner_id) throw notFound("الموافقة غير موجودة أو ممنوع الوصول.");
+        const check = await verifyApprovalBindingAsync(approval, payload, deps.nowMs());
+        if (!check.ok) {
+            await audit(db, deps, {
+                owner_id: task.owner_id, session_id: task.session_id,
+                action: "approval.binding_rejected",
+                details: { task_id: task.id, approval_id: approval.id, reason: check.reason },
+            });
+            throw new HubError(409, "الموافقة غير صالحة لهذا الفعل: " + check.reason, { code: "approval_binding_invalid" });
+        }
+        return { gated: true, approval };
+    }
+    const existing = await findApprovedApprovalForPayload(db, deps, payload);
+    if (existing) return { gated: true, approval: existing };
+    // بلا موافقة: أنشئ طلبًا وعلّق المهمة — لا تنفيذ.
+    const hash = await approvalPayloadHash(payload);
+    let approval;
+    try {
+        approval = await insertRow(db, "ai_approval_requests", {
+            owner_id: task.owner_id,
+            session_id: task.session_id || null,
+            task_id: task.id,
+            requesting_agent_id: agent?.agent_id || null,
+            requesting_agent_key: agent?.agent_key || null,
+            action_kind: kind,
+            proposed_action: `تنفيذ «${task.title}» عبر ${agent?.agent_key || "وكيل"} (${provider}).`,
+            payload,
+            payload_hash: hash,
+            explanation: "فعل محمي (نوع الإجراء يتطلب موافقة بشرية) — أُنشئ الطلب تلقائيًا قبل التنفيذ.",
+            risk: kind === "destructive" || kind === "financial" ? "high" : "medium",
+            status: "pending",
+            expires_at: new Date(deps.nowMs() + approvalTtlMs(24)).toISOString(),
+        });
+    } catch (e) { throw toHubError167(e); }
+    await updateWhere(db, "ai_tasks", {
+        status: "waiting_for_approval", updated_at: nowIso(deps),
+    }, [["id", task.id]]);
+    await audit(db, deps, {
+        owner_id: task.owner_id, session_id: task.session_id,
+        action: "approval.requested",
+        details: { task_id: task.id, approval_id: approval.id, action_kind: kind },
+    });
+    throw new HubError(403, "هذا الفعل يتطلب موافقة بشرية — أُنشئ طلب موافقة وأُوقفت المهمة بانتظاره.", {
+        code: "approval_required", approval_id: approval.id,
+    });
 }
 
 /**
@@ -308,6 +530,30 @@ async function executeStep(deps, ctx) {
     const messages = ctx.messages.slice();
     const systemText = [ctx.system || "", mem.context].filter(Boolean).join("\n");
     if (systemText) messages.unshift({ role: "system", content: systemText });
+
+    // (3b) الميزانية قبل أي نداء مزوّد: تجاوز الحد يفشل الخطوة صراحة
+    // (429 + حدث تدقيق) — لا نداء ولا إسقاط صامت.
+    const budget = await checkBudgetForExecution(db, deps, {
+        ownerId: task.owner_id, agentKey: agent.agent_key, taskId: task.id,
+        provider: ctx.provider, sessionId: task.session_id,
+        delegationDepth: task.delegation_depth || 0,
+    });
+    if (!budget.ok) {
+        const v = budget.violated[0];
+        const message = `تجاوز حد الميزانية (${v.kind}: ${v.used} من ${v.limit} — نطاق ${v.scope}/${v.period}). ارفع الحد أو انتظر النافذة التالية.`;
+        await updateWhere(db, "ai_task_executions", {
+            status: "failed", error_code: "budget_exceeded", error_message: message.slice(0, 500),
+            retryable: false, latency_ms: deps.nowMs() - startedMs,
+            finished_at: nowIso(deps),
+        }, [["id", execution.id]]);
+        await audit(db, deps, {
+            owner_id: task.owner_id, session_id: task.session_id,
+            agent_id: agent.agent_id, agent_key: agent.agent_key,
+            action: "task.execution_blocked_budget",
+            details: { task_id: task.id, execution_id: execution.id, violated: budget.violated },
+        });
+        return { deduped: false, execution, ok: false, text: "", error: message, failureCode: "budget_exceeded", retryable: false, memoryLoaded: mem.loaded, memoryDenied: mem.denied };
+    }
 
     // (4) نداء المزوّد عبر المحوّل الموحّد (deps.executeProvider).
     let result;
@@ -675,6 +921,32 @@ async function handleExecute(deps, body) {
     }
     const target = await resolveExecutionTarget(deps.adminClient, deps, task, body);
     const opts = clampExecuteOptions(body);
+    const actionKind = String(task.action_kind || body?.action_kind || "other");
+    // (أ) بوابة الموافقة: فعل محمي بلا موافقة معتمَدة مطابقة → 403 + طلب موافقة.
+    const promptText = (buildPromptMessages(body).find((m) => m.role === "user")?.content || "");
+    await requireApprovalIfGated(deps.adminClient, deps, {
+        task, agent: target.agent, provider: target.provider, prompt: promptText,
+        model: typeof body?.model === "string" ? body.model : null,
+        actionKind, approvalId: body?.approval_id || null,
+    });
+    // (ب) حد المهام المتزامنة: تجاوزه 429 صريح بلا تغيير حالة.
+    const concurrentBudgets = await loadMatchingBudgets(deps.adminClient, deps, {
+        ownerId: task.owner_id, agentKey: target.agent.agent_key, taskId: task.id, provider: target.provider,
+    });
+    if (concurrentBudgets.length) {
+        const usage = await computeUsageAggregates(deps.adminClient, deps, {
+            ownerId: task.owner_id, provider: target.provider, taskId: task.id,
+        });
+        const conc = checkBudgetLimits(usage, concurrentBudgets.filter((b) => b.max_concurrent_tasks != null));
+        if (!conc.ok) {
+            await audit(deps.adminClient, deps, {
+                owner_id: task.owner_id, session_id: task.session_id,
+                action: "budget.exceeded",
+                details: { task_id: task.id, violated: conc.violated },
+            });
+            throw new HubError(429, "تجاوز حد المهام المتزامنة — انتظر اكتمال مهمة جارية أو ارفع الحد.", { code: "budget_exceeded" });
+        }
+    }
     const running = await moveTaskToRunning(deps.adminClient, deps, task);
     const step = await executeStep(deps, {
         db: deps.adminClient, task: running, agent: target.agent,
@@ -703,7 +975,9 @@ async function handleExecute(deps, body) {
     if (step.ok) {
         return { status: 200, json: { execution_id: step.execution.id, task_id: task.id, status: finalTask.status, reply: step.text, usage: step.usage, latency_ms: step.latency_ms, model: step.model, provider: step.provider, deduped: false, memory_loaded: step.memoryLoaded || [], memory_denied: step.memoryDenied || 0 } };
     }
-    return { status: 502, json: { error: step.error, failure_code: step.failureCode, retryable: step.retryable, execution_id: step.execution.id, task_id: task.id, status: finalTask.status, deduped: false } };
+    // تجاوز الميزانية 429 صريح (لا 502) — بلا إسقاط صامت.
+    const failStatus = step.failureCode === "budget_exceeded" ? 429 : 502;
+    return { status: failStatus, json: { error: step.error, failure_code: step.failureCode, retryable: step.retryable, execution_id: step.execution.id, task_id: task.id, status: finalTask.status, deduped: false } };
 }
 
 async function handleRunStrategy(deps, body) {
@@ -729,6 +1003,25 @@ async function handleRunStrategy(deps, body) {
     const opts = clampExecuteOptions(body);
     const baseMessages = buildPromptMessages(body);
     const system = typeof body?.system === "string" ? body.system : "";
+    // بوابة الموافقة (نفس قاعدة execute): تُربَط بالوكيل الأول + الـ prompt.
+    {
+        const firstRef = agentRefs[0] || null;
+        let gateAgent = null;
+        let gateProvider = typeof body?.provider === "string" ? body.provider : null;
+        try {
+            if (firstRef) {
+                gateAgent = await resolveAgent(deps.adminClient, firstRef);
+                if (!gateProvider) gateProvider = gateAgent.provider || null;
+            }
+        } catch { /* وكيل أول غير قابل للحل — يُكشَف لاحقًا في الخطوات */ }
+        const strategyPrompt = (baseMessages.find((m) => m.role === "user")?.content || "");
+        await requireApprovalIfGated(deps.adminClient, deps, {
+            task, agent: gateAgent, provider: gateProvider, prompt: strategyPrompt,
+            model: typeof body?.model === "string" ? body.model : null,
+            actionKind: String(task.action_kind || body?.action_kind || "other"),
+            approvalId: body?.approval_id || null,
+        });
+    }
     let running = await moveTaskToRunning(deps.adminClient, deps, task);
 
     // عمق التفويض: استراتيجية المنسّق تفويض بمستوى واحد.
@@ -1090,21 +1383,66 @@ async function handleListApprovals(deps, body) {
     if (body?.status) rows = rows.filter((r) => r.status === body.status);
     if (body?.task_id) rows = rows.filter((r) => r.task_id === body.task_id);
     rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    // انتهاء كسول: معلّق تجاوز expires_at يُوسَم expired (best-effort؛ قبل 167 يتجاهل).
+    const nowMs = deps.nowMs();
+    for (const r of rows) {
+        if (r.status === "pending" && r.expires_at && Date.parse(r.expires_at) <= nowMs) {
+            try {
+                await updateWhere(deps.adminClient, "ai_approval_requests",
+                    { status: "expired" }, [["id", r.id]]);
+                r.status = "expired";
+            } catch { /* قبل 167: حالة expired غير موجودة في CHECK — تبقى pending */ }
+        }
+    }
     return { status: 200, json: { approvals: rows.slice(0, 50) } };
+}
+
+/** يرفض أي قرار من هوية وكيل (بلا JWT بشري لا قرار أصلًا — دفاع إضافي). */
+function assertHumanDecider(deps, body) {
+    const caller = deps.caller || {};
+    if (caller.agent_key || caller.agent_id) {
+        throw new HubError(403, "الوكيل لا يعتمد أفعاله بنفسه — القرار بشري (JWT مستخدم) حصرًا.");
+    }
+    if (body?.decided_by && String(body.decided_by) !== caller.userId) {
+        throw new HubError(400, "decided_by يُحدَّد من جلسة المقرِّر — لا يمكن القرار باسم آخر.");
+    }
+    return caller;
 }
 
 async function handleDecideApproval(deps, body) {
     const caller = requireCaller(deps);
+    assertHumanDecider(deps, body);
     const approvalId = String(body?.approval_id || "");
     const decision = String(body?.decision || "");
+    const decisionReason = String(body?.decision_reason || "").trim();
     if (!approvalId) throw badRequest("approval_id مطلوب.");
     if (!["approved", "rejected"].includes(decision)) throw badRequest("decision يجب أن يكون approved أو rejected.");
+    if (decision === "rejected" && !decisionReason) throw badRequest("الرفض يتطلب decision_reason (سبب القرار).");
     const approval = await selectOne(deps.adminClient, "ai_approval_requests", "*", [["id", approvalId]]);
-    if (!approval || !canAccess(approval.owner_id, caller)) throw notFound("طلب الموافقة غير موجود أو ممنوع الوصول.");
+    // الوصول للقرار: مالك الطلب أو إداري أو المعتمِد المطلوب نفسه.
+    if (!approval || (!canAccess(approval.owner_id, caller) && approval.required_approver !== caller.userId)) {
+        throw notFound("طلب الموافقة غير موجود أو ممنوع الوصول.");
+    }
+    // المُعتمِد المطلوب: إن حُدّد required_approver فالقرار له (أو لإداري).
+    if (approval.required_approver && approval.required_approver !== caller.userId && !caller.isAdmin) {
+        throw new HubError(403, "هذا الطلب يتطلب معتمِدًا محددًا — لست المُعتمِد المطلوب.");
+    }
+    // انتهاء الصلاحية قبل القرار: يُوسَم expired ويُرفَض القرار.
+    if (approval.status === "pending" && approval.expires_at && Date.parse(approval.expires_at) <= deps.nowMs()) {
+        try {
+            await updateWhere(deps.adminClient, "ai_approval_requests",
+                { status: "expired" }, [["id", approvalId]]);
+        } catch (e) { throw toApprovalSchemaError(e); }
+        throw new HubError(410, "انتهت صلاحية طلب الموافقة قبل القرار — اطلب موافقة جديدة.");
+    }
     if (approval.status !== "pending") throw badRequest(`طلب الموافقة محسوم بالفعل («${approval.status}»).`);
-    const updated = await updateWhere(deps.adminClient, "ai_approval_requests", {
-        status: decision, decided_by: caller.userId, decided_at: nowIso(deps),
-    }, [["id", approvalId]]);
+    let updated;
+    try {
+        updated = await updateWhere(deps.adminClient, "ai_approval_requests", {
+            status: decision, decided_by: caller.userId, decided_at: nowIso(deps),
+            decision_reason: decisionReason || null,
+        }, [["id", approvalId]]);
+    } catch (e) { throw toApprovalSchemaError(e); }
     let taskNote = null;
     if (approval.task_id) {
         try {
@@ -1112,8 +1450,23 @@ async function handleDecideApproval(deps, body) {
             const norm = normalizeTaskStatus(task.status);
             if (norm === "waiting_for_approval") {
                 if (decision === "approved") {
-                    await transitionTask(deps.adminClient, deps, task, "completed", { finished_at: nowIso(deps) });
-                    taskNote = "اكتملت المهمة باعتماد الإنسان.";
+                    // استئناف لا إكمال: موافقة بوابة تنفيذ (payload مربوط) تعيد
+                    // المهمة إلى pending لتنفَّذ بالموافقة نفسها؛ موافقة مراجعة
+                    // ناتج (بلا payload) تُكمل المهمة كما في Phase 2.
+                    if (approval.payload && approval.payload.task_id) {
+                        const resumed = await updateWhere(deps.adminClient, "ai_tasks", {
+                            status: "pending", next_attempt_at: nowIso(deps), updated_at: nowIso(deps),
+                        }, [["id", task.id]]);
+                        taskNote = "استؤنفت المهمة إلى pending — نفّذها من جديد مع approval_id نفسه (مربوط بالحمولة بالضبط).";
+                        await audit(deps.adminClient, deps, {
+                            owner_id: approval.owner_id, session_id: approval.session_id,
+                            action: "approval.resumed",
+                            details: { approval_id: approval.id, task_id: task.id, resumed_to: "pending" },
+                        });
+                    } else {
+                        await transitionTask(deps.adminClient, deps, task, "completed", { finished_at: nowIso(deps) });
+                        taskNote = "اكتملت المهمة باعتماد الإنسان.";
+                    }
                 } else {
                     await transitionTask(deps.adminClient, deps, task, "failed", {
                         error_code: "approval_rejected", error_message: "رفض الإنسان اعتماد الناتج.", finished_at: nowIso(deps),
@@ -1130,9 +1483,588 @@ async function handleDecideApproval(deps, body) {
     await audit(deps.adminClient, deps, {
         owner_id: approval.owner_id, session_id: approval.session_id,
         action: "approval.decided",
-        details: { approval_id: approval.id, decision, task_id: approval.task_id },
+        details: { approval_id: approval.id, decision, decided_by: caller.userId, task_id: approval.task_id },
     });
     return { status: 200, json: { approval: updated[0], task_note: taskNote } };
+}
+
+/** إنشاء طلب موافقة صريح (بشري) — مربوط بحمولة إن قُدّمت، وله معتمِد وصلاحية. */
+async function handleRequestApproval(deps, body) {
+    const caller = requireCaller(deps);
+    assertHumanDecider(deps, body);
+    const actionKind = String(body?.action_kind || "other");
+    if (!["prod_code", "db_change", "external_message", "financial", "destructive", "permission_change", "other"].includes(actionKind)) {
+        throw badRequest(`action_kind غير معروف: «${actionKind}».`);
+    }
+    const proposedAction = String(body?.proposed_action || "").trim();
+    if (!proposedAction) throw badRequest("proposed_action مطلوب.");
+    const taskId = body?.task_id ? String(body.task_id) : null;
+    if (taskId) await loadTaskOr404(deps.adminClient, caller, taskId);
+    const risk = ["low", "medium", "high"].includes(body?.risk) ? body.risk : "medium";
+    const payload = body?.payload && typeof body.payload === "object" ? body.payload : null;
+    const payloadHash = payload ? await approvalPayloadHash(payload) : null;
+    let approval;
+    try {
+        approval = await insertRow(deps.adminClient, "ai_approval_requests", {
+            owner_id: caller.userId,
+            session_id: body?.session_id ? String(body.session_id) : null,
+            task_id: taskId,
+            requesting_agent_id: body?.requesting_agent_id ? String(body.requesting_agent_id) : null,
+            requesting_agent_key: body?.requesting_agent_key ? String(body.requesting_agent_key) : null,
+            action_kind: actionKind,
+            proposed_action: proposedAction.slice(0, 2000),
+            payload: payload || {},
+            payload_hash: payloadHash,
+            explanation: typeof body?.explanation === "string" ? body.explanation.slice(0, 2000) : null,
+            required_approver: body?.required_approver ? String(body.required_approver) : null,
+            requested_by: caller.userId,
+            risk,
+            status: "pending",
+            expires_at: new Date(deps.nowMs() + approvalTtlMs(body?.expires_in_hours)).toISOString(),
+        });
+    } catch (e) { throw toHubError167(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: caller.userId, session_id: body?.session_id || null,
+        action: "approval.requested",
+        details: { approval_id: approval.id, task_id: taskId, action_kind: actionKind },
+    });
+    return { status: 200, json: { approval } };
+}
+
+async function handleCancelApproval(deps, body) {
+    const caller = requireCaller(deps);
+    const approvalId = String(body?.approval_id || "");
+    if (!approvalId) throw badRequest("approval_id مطلوب.");
+    const approval = await selectOne(deps.adminClient, "ai_approval_requests", "*", [["id", approvalId]]);
+    if (!approval || !canAccess(approval.owner_id, caller)) throw notFound("طلب الموافقة غير موجود أو ممنوع الوصول.");
+    if (approval.status !== "pending") throw badRequest(`طلب الموافقة محسوم بالفعل («${approval.status}») — لا إلغاء.`);
+    let updated;
+    try {
+        updated = await updateWhere(deps.adminClient, "ai_approval_requests", {
+            status: "cancelled", decided_by: caller.userId, decided_at: nowIso(deps),
+            decision_reason: String(body?.decision_reason || "ألغاه المالك.").slice(0, 500),
+        }, [["id", approvalId]]);
+    } catch (e) { throw toApprovalSchemaError(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: approval.owner_id, session_id: approval.session_id,
+        action: "approval.cancelled",
+        details: { approval_id: approval.id, task_id: approval.task_id },
+    });
+    return { status: 200, json: { approval: updated[0] } };
+}
+
+/** كنس انتهاء الموافقات المعلّقة (يُنادى يدويًا أو من المجدول لاحقًا). */
+async function handleExpireApprovals(deps, body) {
+    const caller = requireCaller(deps);
+    let rows = await selectRows(deps.adminClient, "ai_approval_requests", "*");
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    const nowMs = deps.nowMs();
+    const expired = [];
+    for (const r of rows) {
+        if (r.status !== "pending" || !r.expires_at || Date.parse(r.expires_at) > nowMs) continue;
+        try {
+            await updateWhere(deps.adminClient, "ai_approval_requests",
+                { status: "expired" }, [["id", r.id]]);
+            expired.push(r.id);
+        } catch (e) {
+            if (!isMissingSchemaError(e) && e?.code !== "23514") throw e;
+            return { status: 400, json: { error: REQUIRES_MIGRATION_167 } };
+        }
+        await audit(deps.adminClient, deps, {
+            owner_id: r.owner_id, session_id: r.session_id,
+            action: "approval.expired",
+            details: { approval_id: r.id, task_id: r.task_id },
+        });
+    }
+    return { status: 200, json: { expired, count: expired.length } };
+}
+
+// ----------------------------------------------------------------------------
+// Phase 3 — الذاكرة المشتركة (CRUD + بحث + منح + فحص وصول + انتهاء)
+// ----------------------------------------------------------------------------
+
+function normalizeMemoryRow(row) {
+    if (!row) return row;
+    return {
+        ...row,
+        memory_type: MEMORY_TYPES.includes(row.memory_type) ? row.memory_type : "knowledge",
+        access_level: MEMORY_ACCESS_LEVELS.includes(row.access_level) ? row.access_level : "private",
+    };
+}
+
+async function loadMemoryOr404(db, caller, memoryId) {
+    const item = await selectOne(db, "ai_shared_memory", "*", [["id", memoryId]]);
+    if (!item || !canAccess(item.owner_id, caller)) throw notFound("عنصر الذاكرة غير موجود أو ممنوع الوصول.");
+    return normalizeMemoryRow(item);
+}
+
+function validateMemoryInput(body, isUpdate = false) {
+    const errors = [];
+    if (!isUpdate || body?.title !== undefined) {
+        const title = String(body?.title || "").trim();
+        if (!title) errors.push("title مطلوب.");
+        if (title.length > 200) errors.push("العنوان يتجاوز 200 محرف.");
+    }
+    if (!isUpdate || body?.content !== undefined) {
+        const content = String(body?.content || "");
+        if (!content.trim()) errors.push("content مطلوب.");
+        if (content.length > 20000) errors.push("النص يتجاوز 20000 محرف.");
+    }
+    if (body?.memory_type !== undefined && !MEMORY_TYPES.includes(body.memory_type)) {
+        errors.push(`memory_type غير معروف: «${body.memory_type}» — المتاح: ${MEMORY_TYPES.join("، ")}.`);
+    }
+    if (body?.access_level !== undefined && !MEMORY_ACCESS_LEVELS.includes(body.access_level)) {
+        errors.push(`access_level غير معروف: «${body.access_level}».`);
+    }
+    return errors;
+}
+
+async function handleMemoryCreate(deps, body) {
+    const caller = requireCaller(deps);
+    const errors = validateMemoryInput(body);
+    if (errors.length) throw badRequest(errors[0]);
+    const memoryType = body?.memory_type || "knowledge";
+    const accessLevel = body?.access_level || "private";
+    const category = body?.category || MEMORY_TYPE_CATEGORY[memoryType] || "kb";
+    if (!["project", "conversation", "docs", "prefs", "decisions", "history", "kb"].includes(category)) {
+        throw badRequest(`category غير معروفة: «${category}».`);
+    }
+    // ربط المهمة/الجلسة للمستويين task_shared/workspace_shared — يجب أن تكون للمالك.
+    let taskId = body?.task_id ? String(body.task_id) : null;
+    let sessionId = body?.session_id ? String(body.session_id) : null;
+    if (taskId) await loadTaskOr404(deps.adminClient, caller, taskId);
+    if (sessionId) await loadSessionOr404(deps.adminClient, caller, sessionId);
+    if (accessLevel === "task_shared" && !taskId) throw badRequest("task_shared يتطلب task_id.");
+    if (accessLevel === "workspace_shared" && !sessionId) throw badRequest("workspace_shared يتطلب session_id.");
+    let item;
+    try {
+        item = await insertRow(deps.adminClient, "ai_shared_memory", {
+            owner_id: caller.userId,
+            title: String(body.title).trim(),
+            category,
+            content: String(body.content),
+            source: typeof body?.source === "string" ? body.source.slice(0, 500) : "إدخال يدوي",
+            memory_type: memoryType,
+            task_id: taskId,
+            session_id: sessionId,
+            access_level: accessLevel,
+            expires_at: body?.expires_at ? String(body.expires_at) : null,
+            metadata: body?.metadata && typeof body.metadata === "object" ? body.metadata : {},
+        });
+    } catch (e) { throw toHubError167(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: caller.userId, action: "memory.created",
+        details: { memory_id: item.id, memory_type: memoryType, access_level: accessLevel },
+    });
+    return { status: 200, json: { memory: normalizeMemoryRow(item) } };
+}
+
+async function handleMemoryList(deps, body) {
+    const caller = requireCaller(deps);
+    let rows = await selectRows(deps.adminClient, "ai_shared_memory", "*");
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    if (body?.owner_id && caller.isAdmin) rows = rows.filter((r) => r.owner_id === body.owner_id);
+    if (body?.memory_type) rows = rows.filter((r) => (r.memory_type || "knowledge") === body.memory_type);
+    if (body?.category) rows = rows.filter((r) => r.category === body.category);
+    if (body?.access_level) rows = rows.filter((r) => (r.access_level || "private") === body.access_level);
+    if (body?.task_id) rows = rows.filter((r) => r.task_id === body.task_id);
+    if (body?.session_id) rows = rows.filter((r) => r.session_id === body.session_id);
+    // المنتهية لا تُخفى صامتًا — تُوسَم في الرد ليراها المالك قبل الكنس.
+    const nowMs = deps.nowMs();
+    rows.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const limit = Math.min(Math.max(1, Number(body?.limit) || 50), 100);
+    return { status: 200, json: { memory: rows.slice(0, limit).map((r) => ({ ...normalizeMemoryRow(r), expired: !!(r.expires_at && Date.parse(r.expires_at) <= nowMs) })), total: rows.length } };
+}
+
+async function handleMemoryGet(deps, body) {
+    const caller = requireCaller(deps);
+    const id = String(body?.memory_id || "");
+    if (!id) throw badRequest("memory_id مطلوب.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, id);
+    const permissions = await selectRows(deps.adminClient, "ai_memory_permissions", "*", [["memory_id", id]]);
+    return { status: 200, json: { memory: item, permissions } };
+}
+
+async function handleMemoryUpdate(deps, body) {
+    const caller = requireCaller(deps);
+    const id = String(body?.memory_id || "");
+    if (!id) throw badRequest("memory_id مطلوب.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, id);
+    const errors = validateMemoryInput(body, true);
+    if (errors.length) throw badRequest(errors[0]);
+    const patch = { updated_at: nowIso(deps) };
+    if (body?.title !== undefined) patch.title = String(body.title).trim();
+    if (body?.content !== undefined) patch.content = String(body.content);
+    if (body?.category !== undefined) patch.category = String(body.category);
+    if (body?.source !== undefined) patch.source = String(body.source).slice(0, 500);
+    if (body?.memory_type !== undefined) patch.memory_type = body.memory_type;
+    if (body?.access_level !== undefined) patch.access_level = body.access_level;
+    if (body?.task_id !== undefined) patch.task_id = body.task_id ? String(body.task_id) : null;
+    if (body?.session_id !== undefined) patch.session_id = body.session_id ? String(body.session_id) : null;
+    if (body?.expires_at !== undefined) patch.expires_at = body.expires_at ? String(body.expires_at) : null;
+    if (body?.metadata !== undefined && typeof body.metadata === "object") patch.metadata = body.metadata;
+    if (patch.access_level === "task_shared" && !(patch.task_id ?? item.task_id)) {
+        throw badRequest("task_shared يتطلب task_id.");
+    }
+    if (patch.access_level === "workspace_shared" && !(patch.session_id ?? item.session_id)) {
+        throw badRequest("workspace_shared يتطلب session_id.");
+    }
+    let updated;
+    try {
+        updated = await updateWhere(deps.adminClient, "ai_shared_memory", patch, [["id", id]]);
+    } catch (e) { throw toHubError167(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: item.owner_id, action: "memory.updated",
+        details: { memory_id: id, fields: Object.keys(patch) },
+    });
+    return { status: 200, json: { memory: normalizeMemoryRow(updated[0]) } };
+}
+
+async function handleMemoryDelete(deps, body) {
+    const caller = requireCaller(deps);
+    const id = String(body?.memory_id || "");
+    if (!id) throw badRequest("memory_id مطلوب.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, id);
+    await deleteRows(deps.adminClient, "ai_shared_memory", [["id", id]]);
+    await audit(deps.adminClient, deps, {
+        owner_id: item.owner_id, action: "memory.deleted",
+        details: { memory_id: id, title: item.title },
+    });
+    return { status: 200, json: { deleted: true, memory_id: id } };
+}
+
+/**
+ * بحث نصي (كلمة مفتاحية) في عنوان/نص عناصر المالك — بلا embeddings:
+ * pgvector غير مثبَّت حيًا (متاح 0.8.0 بلا تثبيت) وpg_trgm غير مثبَّت،
+ * ولا نموذج تضمين/مفتاح مهيأ — البحث نصي صريح وموثَّق كقرار (انظر وثائق Phase 3).
+ */
+async function handleMemorySearch(deps, body) {
+    const caller = requireCaller(deps);
+    const q = String(body?.q || "").trim().toLowerCase();
+    if (!q) throw badRequest("q (كلمة البحث) مطلوبة.");
+    if (q.length > 200) throw badRequest("كلمة البحث تتجاوز 200 محرف.");
+    let rows = await selectRows(deps.adminClient, "ai_shared_memory", "*");
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    const hits = rows.filter((r) =>
+        String(r.title || "").toLowerCase().includes(q)
+        || String(r.content || "").toLowerCase().includes(q));
+    hits.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    return { status: 200, json: { memory: hits.slice(0, 50).map(normalizeMemoryRow), total: hits.length, search: "keyword", embeddings: false, note: "بحث نصي فقط — بلا تضمينات (pgvector غير مثبَّت حيًا)." } };
+}
+
+/**
+ * منح وصول لوكيل — إنسان (مالك العنصر أو إداري) فقط.
+ * الوكيل لا يمنح نفسه: لا إجراء منح عبر A2A، ولا منح من نص ذاكرة/مهمة،
+ * ولا منح من هوية وكيل — أي محاولة من هوية وكيل تُرفَض 403 وتُدوَّن.
+ */
+async function handleMemoryGrant(deps, body) {
+    const caller = requireCaller(deps);
+    if (deps.caller?.agent_key || deps.caller?.agent_id) {
+        throw new HubError(403, "الوكيل لا يمنح نفسه وصولًا — المنح إنسان (مالك أو إداري) فقط.");
+    }
+    const memoryId = String(body?.memory_id || "");
+    const agentKey = body?.agent_key ? String(body.agent_key) : null;
+    const agentId = body?.agent_id ? String(body.agent_id) : null;
+    if (!memoryId) throw badRequest("memory_id مطلوب.");
+    if (!agentKey && !agentId) throw badRequest("agent_id أو agent_key مطلوب للمنح.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, memoryId);
+    // حلّ الوكيل: يجب أن يكون وكيلًا معروفًا (صف ai_agents أو مفتاح Hub).
+    await resolveAgent(deps.adminClient, { agent_id: agentId, agent_key: agentKey });
+    const grant = {
+        memory_id: memoryId,
+        agent_id: agentId,
+        agent_key: agentKey,
+        can_read: body?.can_read !== false,
+        can_write: body?.can_write === true,
+        can_delete: body?.can_delete === true,
+        can_share: body?.can_share === true,
+        expires_at: body?.expires_at ? String(body.expires_at) : null,
+        granted_by: caller.userId,
+    };
+    let saved;
+    try {
+        // upsert يدوي (بلا onConflict في عميل supabase-js المُحقون): حدّث إن وُجد.
+        const existing = await selectRows(deps.adminClient, "ai_memory_permissions", "*", [["memory_id", memoryId]]);
+        const clash = existing.find((g) =>
+            (agentId && g.agent_id === agentId) || (agentKey && g.agent_key === agentKey));
+        if (clash) {
+            saved = await updateWhere(deps.adminClient, "ai_memory_permissions", {
+                can_read: grant.can_read, can_write: grant.can_write,
+                can_delete: grant.can_delete, can_share: grant.can_share,
+                expires_at: grant.expires_at, granted_by: caller.userId,
+            }, [["id", clash.id]]);
+            saved = saved[0];
+        } else {
+            saved = await insertRow(deps.adminClient, "ai_memory_permissions", grant);
+        }
+    } catch (e) { throw toHubError167(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: item.owner_id, action: "memory.granted",
+        details: { memory_id: memoryId, agent_id: agentId, agent_key: agentKey, granted_by: caller.userId },
+    });
+    return { status: 200, json: { permission: saved } };
+}
+
+async function handleMemoryRevoke(deps, body) {
+    const caller = requireCaller(deps);
+    const memoryId = String(body?.memory_id || "");
+    const agentKey = body?.agent_key ? String(body.agent_key) : null;
+    const agentId = body?.agent_id ? String(body.agent_id) : null;
+    if (!memoryId) throw badRequest("memory_id مطلوب.");
+    if (!agentKey && !agentId) throw badRequest("agent_id أو agent_key مطلوب للإلغاء.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, memoryId);
+    const rows = await selectRows(deps.adminClient, "ai_memory_permissions", "*", [["memory_id", memoryId]]);
+    const target = rows.find((g) =>
+        (agentId && g.agent_id === agentId) || (agentKey && g.agent_key === agentKey));
+    if (!target) throw notFound("لا يوجد منح لهذا الوكيل على هذا العنصر.");
+    await deleteRows(deps.adminClient, "ai_memory_permissions", [["id", target.id]]);
+    await audit(deps.adminClient, deps, {
+        owner_id: item.owner_id, action: "memory.revoked",
+        details: { memory_id: memoryId, agent_id: agentId, agent_key: agentKey, revoked_by: caller.userId },
+    });
+    return { status: 200, json: { revoked: true, memory_id: memoryId } };
+}
+
+async function handleMemoryListPermissions(deps, body) {
+    const caller = requireCaller(deps);
+    const memoryId = String(body?.memory_id || "");
+    if (!memoryId) throw badRequest("memory_id مطلوب.");
+    await loadMemoryOr404(deps.adminClient, caller, memoryId);
+    const rows = await selectRows(deps.adminClient, "ai_memory_permissions", "*", [["memory_id", memoryId]]);
+    return { status: 200, json: { permissions: rows } };
+}
+
+/** فحص وصول صريح لوكيل إلى عنصر — الحقيقة من الخادم (للواجهة والاختبار). */
+async function handleMemoryCheckAccess(deps, body) {
+    const caller = requireCaller(deps);
+    const memoryId = String(body?.memory_id || "");
+    const agentKey = body?.agent_key ? String(body.agent_key) : null;
+    const agentId = body?.agent_id ? String(body.agent_id) : null;
+    if (!memoryId) throw badRequest("memory_id مطلوب.");
+    if (!agentKey && !agentId) throw badRequest("agent_id أو agent_key مطلوب للفحص.");
+    const item = await loadMemoryOr404(deps.adminClient, caller, memoryId);
+    const agent = await resolveAgent(deps.adminClient, { agent_id: agentId, agent_key: agentKey });
+    const perms = await selectRows(deps.adminClient, "ai_memory_permissions", "*", [["memory_id", memoryId]]);
+    const assignments = item.task_id
+        ? await selectRows(deps.adminClient, "ai_task_assignments", "*", [["task_id", item.task_id]]) : [];
+    const participants = item.session_id
+        ? await selectRows(deps.adminClient, "ai_session_participants", "*", [["session_id", item.session_id]]) : [];
+    const read = resolveMemoryAccess(item, perms, agent, {
+        nowMs: deps.nowMs(), ownerScope: true,
+        taskId: item.task_id, taskAssignments: assignments,
+        sessionId: item.session_id, sessionParticipants: participants,
+    });
+    const write = resolveMemoryWriteAccess(item, perms, agent, "write", { nowMs: deps.nowMs() });
+    const del = resolveMemoryWriteAccess(item, perms, agent, "delete", { nowMs: deps.nowMs() });
+    return { status: 200, json: { memory_id: memoryId, agent_key: agent.agent_key, access_level: item.access_level, can_read: read.allowed, read_via: read.via, read_reason: read.reason, can_write: write.allowed, can_delete: del.allowed } };
+}
+
+/** كنس المنتهية: عناصر تجاوزت expires_at + منح منتهية — بحذف صريح وتدقيق. */
+async function handleMemoryExpire(deps, body) {
+    const caller = requireCaller(deps);
+    let rows = await selectRows(deps.adminClient, "ai_shared_memory", "*");
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    const nowMs = deps.nowMs();
+    const expiredItems = [];
+    for (const r of rows) {
+        if (r.expires_at && Date.parse(r.expires_at) <= nowMs) {
+            await deleteRows(deps.adminClient, "ai_shared_memory", [["id", r.id]]);
+            expiredItems.push(r.id);
+            await audit(deps.adminClient, deps, {
+                owner_id: r.owner_id, action: "memory.expired",
+                details: { memory_id: r.id, title: r.title },
+            });
+        }
+    }
+    // منح منتهية (لعناصر باقية): تُحذَف وحدها.
+    let perms = await selectRows(deps.adminClient, "ai_memory_permissions", "*");
+    let expiredGrants = 0;
+    for (const g of perms) {
+        if (!g.expires_at || Date.parse(g.expires_at) > nowMs) continue;
+        const parent = await selectOne(deps.adminClient, "ai_shared_memory", "*", [["id", g.memory_id]]);
+        if (!parent || !canAccess(parent.owner_id, caller)) continue;
+        await deleteRows(deps.adminClient, "ai_memory_permissions", [["id", g.id]]);
+        expiredGrants += 1;
+    }
+    return { status: 200, json: { expired_items: expiredItems, expired_grants: expiredGrants } };
+}
+
+// ----------------------------------------------------------------------------
+// Phase 3 — سجل الأدوات + محرك السياسة (قراءة/فحص)
+// ----------------------------------------------------------------------------
+
+async function loadToolRegistry(db) {
+    try {
+        const rows = await selectRows(db, "ai_hub_tools", "*");
+        if (rows.length) return { tools: rows, persisted: true };
+    } catch (e) {
+        if (!isMissingSchemaError(e)) throw e;
+    }
+    // قبل تطبيق 167: البذرة الثابتة نفسها (بلا استمرارية) — موثَّقة في الرد.
+    return { tools: TOOL_REGISTRY_SEED, persisted: false };
+}
+
+async function handleListTools(deps, body) {
+    requireCaller(deps);
+    const { tools, persisted } = await loadToolRegistry(deps.adminClient);
+    const visible = tools.filter((t) => body?.include_disabled === true || t.enabled !== false);
+    return { status: 200, json: { tools: visible, persisted, note: persisted ? null : "سجل الأدوات غير مطبَّق حيًا بعد (الهجرة 167) — تُعرَض البذرة الثابتة." } };
+}
+
+/**
+ * فحص سياسة أداة قبل التنفيذ — أي أداة خارج السجل تُرفَض وتُدوَّن.
+ * isModelInvoked=true يعني الطلب جاء من نموذج (نص مولَّد) لا من إنسان.
+ */
+async function handleCheckTool(deps, body) {
+    const caller = requireCaller(deps);
+    const toolName = String(body?.tool_name || body?.tool || "");
+    if (!toolName) throw badRequest("tool_name مطلوب.");
+    const { tools } = await loadToolRegistry(deps.adminClient);
+    const tool = tools.find((t) => t.name === toolName) || null;
+    let agentNotAuthorized = false;
+    if (body?.task_id && body?.agent_key) {
+        try {
+            const task = await loadTaskOr404(deps.adminClient, caller, String(body.task_id));
+            const assignments = await selectRows(deps.adminClient, "ai_task_assignments", "*", [["task_id", task.id]]);
+            agentNotAuthorized = !assignments.some((a) => a.agent_key === body.agent_key || (body.agent_id && a.agent_id === body.agent_id));
+        } catch { agentNotAuthorized = true; }
+    }
+    const verdict = evaluateToolPolicy(tool, {
+        isModelInvoked: body?.is_model_invoked === true,
+        agentNotAuthorized,
+        approval: body?.approval || null,
+    });
+    if (!verdict.allowed) {
+        await audit(deps.adminClient, deps, {
+            owner_id: caller.userId, action: "tool.rejected",
+            details: { tool_name: toolName, reason: verdict.reason, is_model_invoked: body?.is_model_invoked === true },
+        });
+    }
+    return { status: 200, json: { tool_name: toolName, allowed: verdict.allowed, reason: verdict.reason, requires_approval: verdict.requiresApproval, tool: tool ? { name: tool.name, risk_level: tool.risk_level, approval_required: tool.approval_required, enabled: tool.enabled, model_invocable: tool.model_invocable } : null } };
+}
+
+// ----------------------------------------------------------------------------
+// Phase 3 — الاستخدام والميزانية (إعادة استخدام ai_usage_events)
+// ----------------------------------------------------------------------------
+
+async function handleGetUsage(deps, body) {
+    const caller = requireCaller(deps);
+    const scope = body?.scope || "owner";
+    const windowDays = Math.min(Math.max(1, Number(body?.days) || 30), 365);
+    const sinceMs = deps.nowMs() - windowDays * 24 * 60 * 60 * 1000;
+    const sinceIso = new Date(sinceMs).toISOString();
+    let events = await selectRows(deps.adminClient, "ai_usage_events", "*");
+    if (!caller.isAdmin) events = events.filter((e) => !e.user_id || e.user_id === caller.userId);
+    if (body?.provider) events = events.filter((e) => e.provider === body.provider);
+    if (body?.model_id) events = events.filter((e) => e.model_id === body.model_id);
+    if (body?.task_id) {
+        const execs = await selectRows(deps.adminClient, "ai_task_executions", "*", [["task_id", String(body.task_id)]]);
+        const ids = new Set(execs.map((x) => x.id));
+        events = events.filter((e) => e.session_id === body.task_id || ids.has(e.request_id));
+    }
+    const windowed = events.filter((e) => !e.created_at || e.created_at >= sinceIso);
+    const sumRows = (rows) => ({
+        requests: rows.length,
+        input_tokens: rows.reduce((a, r) => a + (Number(r.input_tokens) || 0), 0),
+        output_tokens: rows.reduce((a, r) => a + (Number(r.output_tokens) || 0), 0),
+        total_tokens: rows.reduce((a, r) => a + (Number(r.total_tokens) || 0), 0),
+        // التكلفة فقط من الأسعار الموثَّقة في external_integration_models؛
+        // بلا سعر يُرجَع cost=null مع cost_available=false — لا تُختلَق تكلفة.
+        cost: rows.some((r) => r.cost == null) ? null : rows.reduce((a, r) => a + (Number(r.cost) || 0), 0),
+        cost_available: rows.every((r) => r.cost != null),
+        avg_latency_ms: rows.length
+            ? Math.round(rows.reduce((a, r) => a + (Number(r.latency_ms) || 0), 0) / rows.length) : null,
+        errors: rows.filter((r) => r.status === "error").length,
+    });
+    const byProvider = {};
+    const byModel = {};
+    for (const e of windowed) {
+        (byProvider[e.provider || "unknown"] ||= []).push(e);
+        (byModel[e.model_id || "unknown"] ||= []).push(e);
+    }
+    const totals = sumRows(windowed);
+    return {
+        status: 200,
+        json: {
+            scope, window_days: windowDays, totals,
+            by_provider: Object.fromEntries(Object.entries(byProvider).map(([k, v]) => [k, sumRows(v)])),
+            by_model: Object.fromEntries(Object.entries(byModel).map(([k, v]) => [k, sumRows(v)])),
+            cost_note: totals.cost_available
+                ? "التكلفة من أسعار external_integration_models الموثَّقة."
+                : "التكلفة غير متاحة لبعض النداءات (بلا سعر موثَّق للموديل) — لم تُقدَّر.",
+            source: "ai_usage_events",
+        },
+    };
+}
+
+async function handleSetBudget(deps, body) {
+    const caller = requireCaller(deps);
+    const scopeType = String(body?.scope_type || "");
+    if (!BUDGET_SCOPES.includes(scopeType)) throw badRequest(`scope_type غير معروف — المتاح: ${BUDGET_SCOPES.join("، ")}.`);
+    const period = String(body?.period || "monthly");
+    if (!BUDGET_PERIODS.includes(period)) throw badRequest(`period غير معروف — المتاح: ${BUDGET_PERIODS.join("، ")}.`);
+    const scopeId = body?.scope_id ? String(body.scope_id) : null;
+    if (scopeType !== "owner" && !scopeId) throw badRequest("scope_id مطلوب لغير نطاق المالك.");
+    const numOrNull = (v) => (v === undefined || v === null || v === "" ? null : Math.max(0, Number(v) || 0));
+    const row = {
+        owner_id: caller.userId,
+        scope_type: scopeType,
+        scope_id: scopeId,
+        period,
+        max_tokens: numOrNull(body?.max_tokens),
+        max_cost: numOrNull(body?.max_cost),
+        max_requests: numOrNull(body?.max_requests),
+        max_delegations: numOrNull(body?.max_delegations),
+        max_concurrent_tasks: numOrNull(body?.max_concurrent_tasks),
+        updated_at: nowIso(deps),
+    };
+    if (Object.values([row.max_tokens, row.max_cost, row.max_requests, row.max_delegations, row.max_concurrent_tasks]).every((v) => v == null)) {
+        throw badRequest("حد واحد على الأقل مطلوب (max_tokens/max_cost/max_requests/max_delegations/max_concurrent_tasks).");
+    }
+    let saved;
+    try {
+        const existing = await selectRows(deps.adminClient, "ai_hub_budgets", "*", [["owner_id", caller.userId]]);
+        const clash = existing.find((b) => b.scope_type === scopeType && (b.scope_id || null) === scopeId && b.period === period);
+        if (clash) {
+            saved = await updateWhere(deps.adminClient, "ai_hub_budgets", row, [["id", clash.id]]);
+            saved = saved[0];
+        } else {
+            saved = await insertRow(deps.adminClient, "ai_hub_budgets", row);
+        }
+    } catch (e) { throw toHubError167(e); }
+    await audit(deps.adminClient, deps, {
+        owner_id: caller.userId, action: "budget.set",
+        details: { scope_type: scopeType, scope_id: scopeId, period },
+    });
+    return { status: 200, json: { budget: saved } };
+}
+
+async function handleListBudgets(deps, body) {
+    const caller = requireCaller(deps);
+    let rows = [];
+    try {
+        rows = await selectRows(deps.adminClient, "ai_hub_budgets", "*");
+    } catch (e) {
+        if (isMissingSchemaError(e)) return { status: 200, json: { budgets: [], persisted: false, note: REQUIRES_MIGRATION_167 } };
+        throw e;
+    }
+    if (!caller.isAdmin) rows = rows.filter((r) => r.owner_id === caller.userId);
+    if (body?.scope_type) rows = rows.filter((r) => r.scope_type === body.scope_type);
+    return { status: 200, json: { budgets: rows, persisted: true } };
+}
+
+async function handleDeleteBudget(deps, body) {
+    const caller = requireCaller(deps);
+    const id = String(body?.budget_id || "");
+    if (!id) throw badRequest("budget_id مطلوب.");
+    const row = await selectOne(deps.adminClient, "ai_hub_budgets", "*", [["id", id]]);
+    if (!row || !canAccess(row.owner_id, caller)) throw notFound("حد الميزانية غير موجود أو ممنوع الوصول.");
+    await deleteRows(deps.adminClient, "ai_hub_budgets", [["id", id]]);
+    await audit(deps.adminClient, deps, {
+        owner_id: row.owner_id, action: "budget.deleted",
+        details: { budget_id: id, scope_type: row.scope_type },
+    });
+    return { status: 200, json: { deleted: true, budget_id: id } };
 }
 
 // ----------------------------------------------------------------------------
@@ -1214,6 +2146,32 @@ async function handleDispatchClaim(deps, body) {
             skipped.push({ task_id: task.id, reason: String(e?.message || "") });
             continue;
         }
+        // الموزّع لا يتجاوز بوابة الموافقة أبدًا: فعل محمي بلا موافقة
+        // معتمَدة مطابقة يُترَك pending ويُدوَّن — لا تنفيذ من المجدول.
+        const dispatchKind = String(task.action_kind || "other");
+        if (APPROVAL_REQUIRED_KINDS.includes(dispatchKind)) {
+            const dispatchPayload = buildActionPayload({
+                taskId: task.id, agentKey: target.agent.agent_key, provider: target.provider,
+                prompt: `${task.title}\n${task.description || ""}`.slice(0, 8000),
+                model: null, actionKind: dispatchKind,
+            });
+            const approved = await findApprovedApprovalForPayload(db, deps, dispatchPayload);
+            if (!approved) {
+                await updateWhere(db, "ai_tasks", {
+                    status: "pending", claimed_at: null, claimed_by: null,
+                    error_code: "approval_required",
+                    error_message: "فعل محمي بلا موافقة بشرية معتمَدة — بانتظار الاعتماد.",
+                    updated_at: nowIso(deps),
+                }, [["id", task.id]]);
+                await audit(db, deps, {
+                    owner_id: task.owner_id, session_id: task.session_id,
+                    action: "approval.missing_skipped",
+                    details: { task_id: task.id, action_kind: dispatchKind },
+                });
+                skipped.push({ task_id: task.id, reason: "فعل محمي بلا موافقة معتمَدة." });
+                continue;
+            }
+        }
         const opts = clampExecuteOptions({});
         const step = await executeStep(deps, {
             db, task, agent: target.agent,
@@ -1270,6 +2228,26 @@ export async function handleHubRuntime(deps, body) {
             case "list_messages": return await handleListMessages(deps, body);
             case "list_approvals": return await handleListApprovals(deps, body);
             case "decide_approval": return await handleDecideApproval(deps, body);
+            case "request_approval": return await handleRequestApproval(deps, body);
+            case "cancel_approval": return await handleCancelApproval(deps, body);
+            case "expire_approvals": return await handleExpireApprovals(deps, body);
+            case "memory_create": return await handleMemoryCreate(deps, body);
+            case "memory_list": return await handleMemoryList(deps, body);
+            case "memory_get": return await handleMemoryGet(deps, body);
+            case "memory_update": return await handleMemoryUpdate(deps, body);
+            case "memory_delete": return await handleMemoryDelete(deps, body);
+            case "memory_search": return await handleMemorySearch(deps, body);
+            case "memory_grant": return await handleMemoryGrant(deps, body);
+            case "memory_revoke": return await handleMemoryRevoke(deps, body);
+            case "memory_list_permissions": return await handleMemoryListPermissions(deps, body);
+            case "memory_check_access": return await handleMemoryCheckAccess(deps, body);
+            case "memory_expire": return await handleMemoryExpire(deps, body);
+            case "list_tools": return await handleListTools(deps, body);
+            case "check_tool": return await handleCheckTool(deps, body);
+            case "get_usage": return await handleGetUsage(deps, body);
+            case "set_budget": return await handleSetBudget(deps, body);
+            case "list_budgets": return await handleListBudgets(deps, body);
+            case "delete_budget": return await handleDeleteBudget(deps, body);
             case "dispatch_claim": return await handleDispatchClaim(deps, body);
             case "create_session": return await handleCreateSession(deps, body);
             default: throw badRequest("action غير معروف.");

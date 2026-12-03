@@ -4,8 +4,8 @@
 > كل الواجهات أدناه عربية الرسائل، وJSON حصرًا.
 > **حالة النشر:** `hub_save` و`ai-gateway/test` (بكود المرحلة 2) **مستودع فقط —
 > غير منشورة حيًا**. الحي اليوم: `ai-gateway` v31 و`manage-external-integration`
-> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان) و**`hub-agent-runtime` v1**
-> (جديد — انظر §3). آخر تحديث: 2026-12-03.
+> v38 (كود ما قبل المرحلة 2 + إصلاح الأمان) و**`hub-agent-runtime` v2**
+> (Phase 3 — انظر §3). آخر تحديث: 2026-12-03.
 
 ## الاتفاقيات
 
@@ -189,10 +189,10 @@ POST /functions/v1/ai-gateway
 
 ---
 
-## 3. `hub-agent-runtime` — Agent Runtime + A2A + تنسيق + موزّع **[Implemented — مستودع + منشور v1]**
+## 3. `hub-agent-runtime` — Agent Runtime + A2A + تنسيق + موزّع + حوكمة Phase 3 **[Implemented — مستودع + منشور v2]**
 
-دالة جديدة (انظر المعمارية §10–§16). نقطة واحدة `POST /functions/v1/hub-agent-runtime`
-بجسم `{ action, ...params }` و15 إجراءً. المصادقة: JWT مستخدم في ترويسة
+دالة جديدة (انظر المعمارية §10–§16 + `AGENT_HUB_PHASE3_ARCHITECTURE.md`). نقطة واحدة `POST /functions/v1/hub-agent-runtime`
+بجسم `{ action, ...params }` و35 إجراءً (15 من Phase 2 + 20 حوكمة Phase 3 — انظر §3.1). المصادقة: JWT مستخدم في ترويسة
 `Authorization: Bearer …` + `apikey`؛ التفويض owner-or-admin لكل مهمة/جلسة
 (الغائب والممنوع يردّان 404 نفسه). تُستدعَى من الواجهة عبر `fetch` خام —
 **لا** `supabase.functions.invoke` (يخفي جسم الخطأ). `verify_jwt: false`
@@ -200,7 +200,11 @@ POST /functions/v1/ai-gateway
 
 > ⚠️ **قبل تطبيق الهجرة 166 حيًا:** الإجراءات التي تحتاج جداول/أعمدة/قيم
 > CHECK من 166 تردّ **400** «تتطلب تطبيق الهجرة 166» — بلا فشل صامت.
-> الدالة المنشورة آمنة قبل 166؛ التنفيذ الكامل يحتاج تطبيقها بأمر صريح.
+> **قبل تطبيق الهجرة 167 حيًا:** إجراءات الحوكمة الجديدة (ذاكرة/منح/
+> ميزانيات وأعمدة الموافقات الجديدة) تردّ **400** «تتطلب تطبيق الهجرة 167»؛
+> `memory_list` / `memory_search` / `get_usage` / `list_tools` تعمل جزئيًا
+> (أعمدة 164 + بذرة أدوات ثابتة).
+> الدالة المنشورة آمنة قبل 166/167؛ التنفيذ الكامل يحتاج تطبيقهما بأمر صريح.
 
 ### 3.1 الإجراءات — جدول سريع
 
@@ -218,9 +222,29 @@ POST /functions/v1/ai-gateway
 | `send_message` | رسالة A2A بمغلف | `session_id`, `sender_agent_key`, `recipient_agent_key`, `message_type`, `payload`, `correlation_id?`, `task_id?` | `{ message, deduped }` |
 | `list_messages` | رسائل جلسة | `session_id`, `limit?` | `{ messages[] }` |
 | `list_approvals` | موافقات معلقة (المالك/الكل للإداري) | `status?` | `{ approvals[] }` |
-| `decide_approval` | اعتماد/رفض بشري | `approval_id`, `decision: approved\|rejected`, `note?` | `{ approval, task_note }` |
+| `decide_approval` | اعتماد/رفض بشري | `approval_id`, `decision: approved\|rejected`, `decision_reason` **(إلزامي عند الرفض)** | `{ approval, task_note }` — هوية وكيل → 403؛ `decided_by` من الجسم يُتجاهَل؛ منتهٍ → 410؛ محسوم → 400؛ المعتمِد المطلوب فقط (أو إداري)؛ اعتماد بوابة تنفيذ → المهمة `pending` (استئناف) |
 | `dispatch_claim` | **للمجدول فقط** — مطالبة + تنفيذ مهمة واحدة | — (ترويسة `x-scheduler-secret`) | `{ claimed, task_id?, status?, swept[], skipped[] }` |
 | `create_session` | إنشاء جلسة تعاون + مشاركين | `title`, `agents[]` | `{ session }` — المنسّق `orchestrator` مشارك دائمًا |
+| `memory_create` **[Phase 3]** | إنشاء عنصر ذاكرة | `title`, `content`, `memory_type` (`agent`/`task`/`conversation`/`workspace`/`knowledge`)، `access_level` (افتراضي `private`)، `category`?، `source`?، `task_id`?، `session_id`?، `expires_at`?، `metadata`? | `{ memory }` — المالك فقط؛ نوع/مستوى غير معروف → 400 |
+| `memory_list` **[Phase 3]** | عناصر المالك | `memory_type`?، `access_level`?، `limit`? (≤100) | `{ memory[] }` + علامة `expired` |
+| `memory_get` **[Phase 3]** | عنصر واحد | `memory_id` | `{ memory }` — بلا إذن → 404 |
+| `memory_update` **[Phase 3]** | تحديث عنصر | `memory_id` + `title`/`content`/`access_level`/`expires_at`/`metadata`/`task_id`/`session_id` | `{ memory }` — مالك العنصر أو إداري |
+| `memory_delete` **[Phase 3]** | حذف عنصر | `memory_id` | `{ ok: true }` — مالك العنصر أو إداري |
+| `memory_search` **[Phase 3]** | بحث نصي في ذاكرة المالك | `query`، `limit`? (≤50) | `{ results[], search: "keyword", embeddings: false }` |
+| `memory_grant` **[Phase 3]** | منح وصول لوكيل | `memory_id`, `agent_key`, `can_read`?, `can_write`?, `can_delete`?, `can_share`?, `expires_at`? | `{ permission }` — **إنسان (مالك/إداري) فقط**؛ هوية وكيل → 403 |
+| `memory_revoke` **[Phase 3]** | إلغاء منح | `memory_id`, `agent_key` | `{ ok: true }` — إنسان فقط |
+| `memory_list_permissions` **[Phase 3]** | منح عنصر | `memory_id` | `{ permissions[] }` — مالك/إداري |
+| `memory_check_access` **[Phase 3]** | حكم وصول | `memory_id`, `agent_key`? | `{ can_read, read_via, can_write, can_delete }` |
+| `memory_expire` **[Phase 3]** | كنس منتهي | — | `{ expired_memories, expired_permissions }` — مالك/إداري |
+| `request_approval` **[Phase 3]** | إنشاء طلب موافقة مربوط بالحمولة | `action_kind`, `payload`, `risk`?، `explanation`?، `required_approver`?، `expires_in_hours`? (≤168، افتراضي 24) | `{ approval }` — `payload_hash` = SHA-256 |
+| `cancel_approval` **[Phase 3]** | إلغاء طلب | `approval_id` | `{ approval }` — من `pending` فقط → `cancelled` |
+| `expire_approvals` **[Phase 3]** | كنس طلبات منتهية | — | `{ expired }` |
+| `list_tools` **[Phase 3]** | سجل الأدوات | — | `{ tools[], persisted }` — قبل 167: البذرة الثابتة + `persisted: false` |
+| `check_tool` **[Phase 3]** | حكم سياسة أداة | `tool_name`, `agent_key`?, `is_model_invoked`?, `approval_id`? | `{ allowed, reason, requiresApproval }` + تدقيق الرفض |
+| `get_usage` **[Phase 3]** | تجميع الاستخدام | `window_days`? (افتراضي 30)، `provider`?، `model`?، `agent_key`? | `{ total, by_provider, by_model, cost_available, cost_note }` |
+| `set_budget` **[Phase 3]** | إنشاء/تحديث حد ميزانية | `scope_type` (`owner`/`agent`/`task`/`provider`)، `scope_id`، `period` (`daily`/`monthly`/`per_task`)، `max_tokens`?، `max_cost`?، `max_requests`?، `max_delegations`?، `max_concurrent_tasks`? | `{ budget }` — مالك/إداري |
+| `list_budgets` **[Phase 3]** | قائمة الحدود | `scope_type`?، `scope_id`?، `period`? | `{ budgets[] }` |
+| `delete_budget` **[Phase 3]** | حذف حد | `budget_id` | `{ ok: true }` — مالك/إداري |
 
 ### 3.2 أمثلة
 
@@ -245,15 +269,32 @@ POST /functions/v1/ai-gateway
 // → 200 { "message": { "message_id": "<uuid>", "conversation_id": "<uuid>", "status": "sent", … }, "deduped": false }
 ```
 
+**بوابة موافقة Phase 3 (فعل محمي بلا موافقة):**
+```json
+// { "action": "execute", "task_id": "<uuid>", "prompt": "انشر هذا", "action_kind": "external_message" }
+// → 403 { "error": "هذا الفعل يتطلب موافقة بشرية.", "code": "approval_required",
+//         "approval_id": "<uuid>", "task_status": "waiting_for_approval" }
+// بعد الاعتماد البشري: { "action": "decide_approval", "approval_id": "<uuid>", "decision": "approved" }
+// → 200 { "status": "approved", "task_status": "pending" } — ثم يُعاد execute مع approval_id نفسه.
+```
+
+**تجاوز ميزانية Phase 3:**
+```json
+// → 429 { "error": "تجاوزت حدّ الميزانية…", "code": "budget_exceeded" } + تدقيق budget.exceeded.
+// المهمة تفشل صراحةً (error_code budget_exceeded) — لا إسقاط صامت.
+```
+
 ### 3.3 الأخطاء
 
 | HTTP | متى | مثال |
 |---|---|---|
-| 400 | طلب غير صالح / انتقال غير قانوني / تجاوز حد (تفويض 3، وكلاء 5، حمولة 32KB) / يحتاج 166 | `الانتقال من «pending» إلى «completed» غير قانوني…` |
+| 400 | طلب غير صالح / انتقال غير قانوني / تجاوز حد (تفويض 3، وكلاء 5، حمولة 32KB) / يحتاج 166 أو 167 / رفض بلا سبب قرار / قرار باسم مقرِّر آخر | `الانتقال من «pending» إلى «completed» غير قانوني…` |
 | 401 | بلا JWT صالح | `Unauthorized — يلزم JWT مستخدم صالح.` |
-| 403 | انتحال A2A (مرسِل غير مشارك/مُسند)؛ أو `dispatch_claim` بلا سرّ الجدولة | `المرسِل «intruder» ليس مشاركًا في الجلسة…` |
+| 403 | انتحال A2A (مرسِل غير مشارك/مُسند)؛ أو `dispatch_claim` بلا سرّ الجدولة؛ أو هوية وكيل تقرر موافقة/تمنح ذاكرة؛ أو فعل محمي بلا موافقة معتمَدة | `المرسِل «intruder» ليس مشاركًا في الجلسة…` |
 | 404 | مهمة/جلسة/موافقة غير موجودة **أو** تخص مالكًا آخر | `المهمة غير موجودة أو ممنوع الوصول.` |
-| 409 | تنفيذ جارٍ بنفس مفتاح عدم التكرار؛ أو مهمة قيد التنفيذ | `تنفيذ جارٍ بهذا المفتاح — أعد المحاولة لاحقًا.` |
+| 409 | تنفيذ جارٍ بنفس مفتاح عدم التكرار؛ أو مهمة قيد التنفيذ؛ أو حمولة موافقة تغيّرت بعد الاعتماد | `تغيّرت حمولة الفعل بعد الاعتماد — الموافقة باطلة.` |
+| 410 | قرار على موافقة منتهية | `انتهت صلاحية طلب الموافقة.` |
+| 429 | تجاوز حد ميزانية (رموز/تكلفة/طلبات/مهام متزامنة) | `تجاوزت حدّ الميزانية…` |
 | 502 | فشل المزوّد أثناء التنفيذ (مع `failure_code` + `retryable`) | `rate_limit` / `invalid_credentials` / `timeout` |
 | 503 | `dispatch_claim` بلا `HUB_SCHEDULER_SECRET` مضبوط | `سرّ الجدولة غير مضبوط — dispatch_claim معطَّل.` |
 
@@ -288,11 +329,20 @@ agent.delegation`.
 - **لا إدارة مفاتيح Vault** — البقاء على AES-GCM البيئي (انظر المعمارية §7).
 - **اتصال حي بأي مزوّد: Not verified** — لا مفتاح موجود؛ يحتاج مفتاحًا من المالك
   عبر المسار الآمن، ثم اختبار `ai-gateway/test` حيًا من بطاقة التكامل.
-- **تنفيذ حي عبر `hub-agent-runtime`: Not verified** — الدالة منشورة v1 لكن
-  التنفيذ الكامل يحتاج تطبيق هجرة 166 حيًا (بأمر صريح) + مفتاح مزوّد حي +
-  `HUB_SCHEDULER_SECRET` للموزّع؛ قبل ذلك يردّ 400 «تتطلب تطبيق الهجرة 166».
+- **تنفيذ حي عبر `hub-agent-runtime`: Not verified** — الدالة منشورة **v2** لكن
+  التنفيذ الكامل يحتاج تطبيق هجرتي 166 و167 حيًا (بأمر صريح) + مفتاح مزوّد حي +
+  `HUB_SCHEDULER_SECRET` للموزّع؛ قبل ذلك يردّ 400 «تتطلب تطبيق الهجرة 166/167».
   وظيفة `pg_cron` للموزّع معلّقة في 166 فقط — لم تُنشأ حيًا.
-- **لا سجل أدوات (tool registry)** — قائمة السماح فارغة؛ أي `tools` في الطلب
-  → 400. لا تنفيذ JS/SQL مولَّد من نموذج أبدًا.
-- **الذاكرة:** الـruntime يقرأ المسموح فقط من `ai_memory_permissions`؛
-  الحوكمة الكاملة (CRUD + واجهة أذونات) من نطاق فريق C.
+- **سجل الأدوات (tool registry) — Phase 3 [Implemented في المستودع + المنشور v2]:**
+  `ai_hub_tools` + بذرة 7 إجراءات خادم + `list_tools` / `check_tool` +
+  محرك سياسة (`evaluateToolPolicy`)؛ قائمة السماح الافتراضية للنماذج فارغة
+  (`model_invocable=false` للكل). **التنفيذ الفعلي لأدوات من النموذج: Not
+  implemented** — أي `tools` في الطلب → 400. لا تنفيذ JS/SQL مولَّد من نموذج أبدًا.
+- **الذاكرة — Phase 3 [Implemented في المستودع + المنشور v2]:** CRUD كامل +
+  5 أنواع + 5 مستويات وصول + منح إنسان فقط + بحث نصي (بلا embeddings) +
+  واجهة إدارة. انظر `AGENT_HUB_PHASE3_ARCHITECTURE.md` و
+  `AGENT_HUB_PHASE3_IMPLEMENTATION.md`.
+- **هجرة الحوكمة 167** (`migrations/167_agent_hub_phase3_governance.sql`):
+  مسودة فرع فقط — **لم تُطبَّق حيًا**؛ تُطبَّق بأمر صريح من المالك ثم تُسجَّل في
+  `supabase_migrations.schema_migrations`. قبل تطبيقها تردّ إجراءات الحوكمة
+  400 (ما عدا `memory_list` / `memory_search` / `get_usage` / `list_tools` جزئيًا).
