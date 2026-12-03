@@ -55,14 +55,17 @@ function extractFunction(src, name) {
 }
 function evalFns(src, names) {
     const body = names.map((n) => extractFunction(src, n)).join('\n');
-    return new Function(`${body}\nreturn { ${names.join(', ')} };`)();
+    // مرآة حالة الوحدة التي تشير إليها الدوال المستخرَجة (AGENT_NAME تُقرأ
+    // في runChatSend عند بناء سياق الخيط).
+    const prelude = `const AGENT_NAME = { human: 'أنت (المالك)', 'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي', 'muse-assistant': 'ميمو — المساعد الداخلي', chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' };\n`;
+    return new Function(`${prelude}${body}\nreturn { ${names.join(', ')} };`)();
 }
 
 const FNS = [
     'chatAgentIntegrationId', 'hermesCardStatus', 'chatTargetAvailability',
     'integrationIsLive', 'mimoAvailability',
     'buildChatTaskBody', 'buildRuntimeBody', 'runtimeErrorNote',
-    'chatResultFromExecute', 'runChatSend',
+    'chatResultFromExecute', 'buildThreadContextPrompt', 'runChatSend',
 ];
 const fns = evalFns(pageJs(), FNS);
 
@@ -292,16 +295,20 @@ test('(5) المؤلّف يعرض Hermes كهدف، وsendComposer ينادي ru
     const sendSrc = extractFunction(pageJs(), 'sendComposer');
     assert.match(sendSrc, /runChatSend\(\{/);
     assert.match(sendSrc, /composerSending/);
-    assert.match(sendSrc, /result\.reply/);
+    assert.match(sendSrc, /finishChatTarget\(/);
+    // عرض الرد يعيش في finishChatTarget (المستدعاة من المؤلّف والمروحة).
+    const finishSrc = extractFunction(pageJs(), 'finishChatTarget');
+    assert.match(finishSrc, /result\.reply/);
 });
 
 test('(5) لا رد مزيّف: الرد الوحيد باسم وكيل يأتي من result.reply', () => {
-    const sendSrc = extractFunction(pageJs(), 'sendComposer');
-    const pushes = [...sendSrc.matchAll(/pushMessage\(([^,]+),/g)].map((m) => m[1].trim());
-    // 'human' + 'orchestrator' فقط بالنصوص الجاهزة؛ ورد الوكيل من result.reply حصرًا.
-    assert.ok(pushes.includes("'human'"));
-    assert.ok(pushes.includes("'orchestrator'"));
+    const finishSrc = extractFunction(pageJs(), 'finishChatTarget');
+    const pushes = [...finishSrc.matchAll(/pushMessage\(([^,]+),/g)].map((m) => m[1].trim());
+    // الرد الوحيد باسم وكيل من result.reply حصرًا — بلا أي نص مزيّف.
     assert.ok(pushes.includes('target'));
-    assert.match(sendSrc, /pushMessage\(target, 'normal', result\.reply/);
-    assert.doesNotMatch(sendSrc, /pushMessage\(target, 'normal', '[^']*'/);
+    assert.match(finishSrc, /pushMessage\(target, 'normal', result\.reply/);
+    assert.doesNotMatch(finishSrc, /pushMessage\(target, 'normal', '[^']*'/);
+    // والمؤلّف نفسه لا يدفع أي رد وكيل مباشرة — كلها عبر finishChatTarget.
+    const sendSrc = extractFunction(pageJs(), 'sendComposer');
+    assert.doesNotMatch(sendSrc, /pushMessage\(target, 'normal', result\.reply/);
 });

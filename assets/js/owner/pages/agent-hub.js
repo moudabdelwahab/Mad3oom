@@ -94,6 +94,9 @@ const OWNER_KEY = 'mad3oom-agent-hub-owner-v1';
 // فيُمسحان عند تبدّل المالك فقط لا عند إعادة تعيين العرض.
 const MIMO_SESSION_KEY = 'mad3oom-agent-hub-mimo-session-v1';
 const MIMO_COLLAB_KEY = 'mad3oom-agent-hub-mimo-collab-session-v1';
+// مفتاح جلسة مساحة العمل المشتركة — مرجع خادمي واحد لمالك واحد (جلسة
+// ai_collaboration_sessions)، يُمسح عند تبدّل المالك فقط لا عند إعادة تعيين العرض.
+const WORKSPACE_SESSION_KEY = 'mad3oom-agent-hub-workspace-session-v1';
 // هوية المالك الحالية من bootOwnerPage (تُضبط في applyOwnerIsolation) —
 // تُستخدم لفتح جلسة الجسر؛ والبديل supabase.auth.getSession (نمط callHubRuntime).
 let hubOwnerId = null;
@@ -259,6 +262,9 @@ let integrationsAvailable = null;
 let integrationsError = '';
 let lastUsageData = null;
 let messages = [];
+// جلسة مساحة العمل المشتركة — الخيط الواحد الذي تراه كل الأطراف على
+// الخادم (ai_collaboration_sessions). null = لا جلسة مفتوحة بعد.
+let workspaceSession = null;
 let replyTo = null;
 let memCat = '';
 let msgSeq = 100;
@@ -549,13 +555,14 @@ function chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus, inte
     return { live: false, reason: 'provider-not-configured' };
 }
 /** جسم مهمة خادم لرسالة محادثة: العنوان أول 120 محرفًا، الوصف النص الكامل. */
-function buildChatTaskBody({ text, targetKey, nonce }) {
+function buildChatTaskBody({ text, targetKey, nonce, sessionId }) {
     return {
         title: String(text || '').slice(0, 120),
         description: String(text || ''),
         agents: [{ agent_key: targetKey, role: 'assignee' }],
         strategy: 'direct',
         priority: 'medium',
+        ...(sessionId ? { session_id: sessionId } : {}),
         idempotency_key: `chat:${nonce}`,
     };
 }
@@ -576,6 +583,127 @@ function chatResultFromExecute({ data, error }) {
     if (!reply.trim()) return { kind: 'error', message: 'وصل رد فارغ من الخادم — لم تُعرض أي إجابة.', taskId: data.task_id || null };
     return { kind: 'reply', reply, taskId: data.task_id || null, status: data.status || null, usage: data.usage || null, latencyMs: data.latency_ms ?? null, model: data.model || null, provider: data.provider || null };
 }
+/* ───────────────────────── المحادثة المشتركة — خيط واحد على الخادم ─────────────────────────
+ * جلسة تعاون حقيقية واحدة (ai_collaboration_sessions) خلف محادثة مساحة
+ * العمل: كل رسالة مالك ووكلاء تُسجَّل فيها عبر send_message، فالخيط
+ * واحد يراه الجميع — لا خيوط منفصلة لكل وكيل. الدوال هنا خالصة وقابلة
+ * للاستخراج والاختبار؛ والنداءات في دوال الجلسة أدناه.
+ */
+/** مفاتيح الواجهة ← مفاتيح الخادم (mimo وحده بلا صف — مفتاحه muse-assistant). */
+function sharedServerKey(key) {
+    return key === 'mimo' ? 'muse-assistant' : key;
+}
+/** أهداف المروحة — كل من يمكنه التنفيذ الحي فعلًا؛ المنسّق ليس منفّذًا. */
+const SHARED_FANOUT_KEYS = ['hermes-agent', 'mimo', 'chatgpt', 'muse', 'claude'];
+/**
+ * مجموعة مروحة «كل المشاركين» — دالة خالصة.
+ * live: المتاحون فعلًا الآن؛ unavailable: الباقون مع سبب كل منهم (من
+ * chatTargetAvailability نفسها التي تقرأها لوحة المشاركين — فلا تناقض
+ * بين العرض والسلوك أبدًا).
+ */
+function sharedFanOutTargets({ hermesStatus, drafts, mimoStatus, integrations } = {}) {
+    const live = [];
+    const unavailable = [];
+    for (const key of SHARED_FANOUT_KEYS) {
+        const check = chatTargetAvailability(key, { hermesStatus, drafts, mimoStatus, integrations });
+        if (check.live) live.push(key);
+        else unavailable.push({ key, reason: check.reason });
+    }
+    return { live, unavailable };
+}
+/** تسميات أسباب عدم التوفر — لملاحظة صادقة تسمّي كل وكيل وسببه. */
+const SHARED_UNAVAILABLE_REASON_LABEL = {
+    'hermes-unknown': 'تعذّر التحقق من توفره',
+    'hermes-unregistered': 'غير مسجّل في سجل الوكلاء',
+    'hermes-no-key': 'بلا مفتاح محفوظ',
+    'hermes-down': 'متعذّر الوصول إليه الآن',
+    'mimo-unknown': 'تعذّر التحقق من التفعيل',
+    'mimo-unavailable': 'حساب المالك غير مفعّل لخدمة ميمو',
+    'provider-not-configured': 'غير مُكوَّن بعد',
+    'local-orchestrator': 'المنسّق لا ينفّذ عبر مزوّد',
+    'local-unknown-target': 'هدف غير معروف',
+};
+/**
+ * ملاحظة «لا يوجد وكيل متاح» الصادقة — تسمّي كل وكيل وسببه؛ لا تظهر إلا
+ * بعد فحص حقيقي وجد المجموعة فارغة (انظر القرار — بلا أي ادعاء كاذب).
+ */
+function sharedUnavailableNote(unavailable, names) {
+    const labelMap = names || { 'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي', chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' };
+    const list = (Array.isArray(unavailable) ? unavailable : []).map(({ key, reason }) =>
+        `${labelMap[key] || key}: ${SHARED_UNAVAILABLE_REASON_LABEL[reason] || reason || 'غير متاح'}`).join('؛ ');
+    return `لا يوجد وكيل متاح للرد الآن — ${list || 'لم يُفحَص أي وكيل'}. لم تُرسَل الرسالة إلى أي وكيل.`;
+}
+/**
+ * موجه التنفيذ بسياق الخيط المشترك — دالة خالصة.
+ * آخر 10 رسائل ذات محتوى (بلا ملاحظات نظام) + الرسالة الجديدة؛ والخيط
+ * الفارغ يعيد النص كما هو. النص المسجَّل في المغلفات هو نص المالك الأصلي
+ * لا هذا الموجه الموسَّع.
+ */
+function buildThreadContextPrompt({ text, thread, limit, names } = {}) {
+    const raw = String(text || '');
+    const rows = (Array.isArray(thread) ? thread : []).filter((m) =>
+        m && typeof m.text === 'string' && m.text.trim()
+        && ['normal', 'delegation-result', 'followup'].includes(m.type));
+    const take = rows.slice(-(typeof limit === 'number' ? limit : 10));
+    if (!take.length) return raw;
+    const labelMap = names || { human: 'أنت (المالك)', 'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي', 'muse-assistant': 'ميمو — المساعد الداخلي', chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' };
+    const lines = take.map((m) => `${labelMap[m.from] || m.from}: ${String(m.text).slice(0, 500)}`);
+    return `سياق المحادثة المشتركة في مساحة التعاون (الرسائل السابقة — اقرأها قبل الرد، فالمشاركون الآخرون يرونها أيضًا):\n${lines.join('\n')}\n\nالرسالة الجديدة من المالك:\n${raw}`;
+}
+/** مغلف send_message لرسالة المالك — المرسل المنسّق نيابة عن المالك. */
+function buildSharedOwnerEnvelope({ sessionId, recipientKey, text, nonce } = {}) {
+    const serverKey = sharedServerKey(recipientKey);
+    return {
+        session_id: sessionId,
+        sender_agent_key: 'orchestrator',
+        recipient_agent_key: serverKey,
+        message_type: 'agent.message',
+        payload: { text: String(text || '') },
+        correlation_id: `chat:${nonce}:${serverKey}`,
+    };
+}
+/** مغلف send_message لرد وكيل — المرسل الوكيل، والمستلم المنسّق. */
+function buildSharedReplyEnvelope({ sessionId, senderKey, taskId, text, nonce } = {}) {
+    return {
+        session_id: sessionId,
+        sender_agent_key: sharedServerKey(senderKey),
+        recipient_agent_key: 'orchestrator',
+        message_type: 'agent.result',
+        payload: { text: String(text || '') },
+        ...(taskId ? { task_id: taskId } : {}),
+        correlation_id: `chat:${nonce}:result`,
+    };
+}
+/**
+ * ترجمة مغلف list_messages إلى رسالة خط زمني — دالة خالصة.
+ * المرسل orchestrator هو المالك (الـ Hub يرسل باسمه)؛ والنص من payload.text.
+ */
+function mapSessionEnvelopeToMessage(env) {
+    if (!env || typeof env !== 'object') return null;
+    const senderKey = env.sender_agent_key || '';
+    const from = senderKey === 'orchestrator' ? 'human' : (senderKey === 'muse-assistant' ? 'mimo' : senderKey);
+    const text = (env.payload && typeof env.payload.text === 'string' && env.payload.text)
+        || (typeof env.content === 'string' ? env.content : '') || '';
+    const type = env.message_type === 'agent.delegation' ? 'delegation' : 'normal';
+    const at = typeof env.created_at === 'string' ? env.created_at.slice(0, 16).replace('T', ' ') : '';
+    return { from, type, text, taskId: env.task_id || '', at };
+}
+/** عدّادات لوحة «ذكاء الجلسة» — مقتصرة على مهام الجلسة وموافقاتها. */
+function sessionIntelCounts({ tasks, approvals, sessionId } = {}) {
+    const TERMINAL = ['completed', 'failed', 'cancelled', 'dead_letter'];
+    const list = Array.isArray(tasks) ? tasks : [];
+    const sessionTasks = sessionId ? list.filter((t) => t && t.session_id === sessionId) : list;
+    const activeTasks = sessionTasks.filter((t) => !TERMINAL.includes(t.status)).length;
+    const ids = new Set(sessionTasks.map((t) => t.id));
+    const pendingApprovals = (Array.isArray(approvals) ? approvals : []).filter((a) =>
+        a && a.status === 'pending' && (!sessionId || (a.task_id && ids.has(a.task_id)))).length;
+    return { activeTasks, pendingApprovals };
+}
+/** عنوان جلسة مساحة العمل من أول رسالة (حتى 120 حرفًا). */
+function workspaceSessionTitle(text) {
+    const t = String(text || '').trim();
+    return t ? t.slice(0, 120) : 'محادثة مساحة التعاون';
+}
 /**
  * إرسال رسالة محادثة إلى الخادم: create_task ثم execute — بلا عرض هنا.
  * الحقن للاختبار فقط: callRuntime افتراضيًا callHubRuntime، وgetAvailability
@@ -585,7 +713,7 @@ function chatResultFromExecute({ data, error }) {
  * أبدًا. هدف 'mimo' يتفرع إلى runMimoLoop (يعيد 'done'|'timeout'|'error')
  * مع أحداثه عبر onMimoProgress.
  */
-async function runChatSend({ text, targetKey, nonce, callRuntime, getAvailability, refreshHermes, refreshMimo, onMimoProgress, sb, getOwnerId, sleep }) {
+async function runChatSend({ text, targetKey, nonce, callRuntime, getAvailability, refreshHermes, refreshMimo, onMimoProgress, sb, getOwnerId, sleep, sessionId, thread }) {
     const runtime = callRuntime || callHubRuntime;
     const avail = getAvailability || ((t) => chatTargetAvailability(t, { hermesStatus, drafts, mimoStatus, integrations: serverIntegrations }));
     let check = avail(targetKey);
@@ -600,18 +728,163 @@ async function runChatSend({ text, targetKey, nonce, callRuntime, getAvailabilit
         check = avail(targetKey);
     }
     if (!check.live) return { kind: 'local', reason: check.reason };
+    // سياق الخيط المشترك في الموجه — ليرى الوكيل ما قاله الآخرون قبله
+    // (execute لا يحقن سجل الجلسة). النص المسجَّل في المغلفات هو نص المالك
+    // الأصلي لا هذا الموجه الموسَّع.
+    const execText = buildThreadContextPrompt({ text, thread, names: AGENT_NAME });
     if (targetKey === 'mimo') {
-        return runMimoLoop({ text, nonce, sb, callRuntime: runtime, sleep, getOwnerId, onProgress: onMimoProgress });
+        return runMimoLoop({ text, bridgeText: execText, nonce, sb, callRuntime: runtime, sleep, getOwnerId, onProgress: onMimoProgress, taskSessionId: sessionId });
     }
-    const body = buildChatTaskBody({ text, targetKey, nonce });
+    const body = buildChatTaskBody({ text, targetKey, nonce, sessionId });
     const created = await runtime(buildRuntimeBody('create_task', body));
     if (created.error || !created.data?.task?.id) {
         return { kind: 'error', message: `تعذّر إنشاء مهمة الخادم: ${runtimeErrorNote(created.error) || 'خطأ غير معروف.'}` };
     }
     const taskId = created.data.task.id;
-    const exec = await runtime(buildRuntimeBody('execute', { task_id: taskId, prompt: text }));
+    const exec = await runtime(buildRuntimeBody('execute', { task_id: taskId, prompt: execText }));
     const outcome = chatResultFromExecute({ data: exec.data, error: exec.error });
     return { ...outcome, taskId };
+}
+/* ── جلسة مساحة العمل المشتركة: فتح/استئناف/تسجيل/لوحة الذكاء ──
+ * الخيط الواحد على الخادم. الفشل في أي خطوة هنا صادق ومحلي — لا جلسة
+ * وهمية ولا رسالة مزيّفة. كل التسجيلات best-effort بعد وصول الرد؛
+ * والملاحظات النظامية محلية فقط لا تُسجَّل.
+ */
+/** قراءة جلسة مساحة العمل المحفوظة (JSON) — بلا رمي أبدًا. */
+function workspaceSessionFromStore(store) {
+    let raw = null;
+    try { raw = store ? store.get(WORKSPACE_SESSION_KEY) : (typeof localStorage !== 'undefined' ? localStorage.getItem(WORKSPACE_SESSION_KEY) : null); } catch (e) { raw = null; }
+    if (!raw) return null;
+    try { const v = JSON.parse(raw); return v && typeof v.id === 'string' && v.id ? v : null; } catch (e) { return null; }
+}
+/** حفظ جلسة مساحة العمل محليًا (مرجع خادمي لمالك واحد). */
+function saveWorkspaceSession(session, store) {
+    if (!session || !session.id) return;
+    try {
+        const v = JSON.stringify({ id: session.id, title: session.title || '', mode: session.mode || 'direct', participants: session.participants || [] });
+        if (store) store.set(WORKSPACE_SESSION_KEY, v); else if (typeof localStorage !== 'undefined') localStorage.setItem(WORKSPACE_SESSION_KEY, v);
+    } catch (e) { /* تجاهل */ }
+}
+/** مسح مرجع جلسة مساحة العمل المحفوظ (جلسة منتهية/محذوفة على الخادم). */
+function clearWorkspaceSession(store) {
+    try { if (store) store.delete(WORKSPACE_SESSION_KEY); else if (typeof localStorage !== 'undefined') localStorage.removeItem(WORKSPACE_SESSION_KEY); } catch (e) { /* تجاهل */ }
+}
+/**
+ * فتح جلسة مساحة العمل (أو إعادة استخدام المحفوظة): تُنشأ عبر
+ * create_session بمشاركيها المتاحين فعلًا — المنسّق يضيفه الخادم.
+ * الفشل يرمي — والمتصل يعرضه بصراحة بلا إرسال.
+ */
+async function ensureWorkspaceSession({ text, callRuntime, getAvailability, store } = {}) {
+    if (workspaceSession && workspaceSession.id) return workspaceSession;
+    const cached = workspaceSessionFromStore(store);
+    if (cached) { workspaceSession = cached; return workspaceSession; }
+    const runtime = callRuntime || callHubRuntime;
+    const targets = getAvailability ? getAvailability() : sharedFanOutTargets({ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
+    const participantKeys = [...new Set((targets.live || []).map(sharedServerKey))];
+    const title = workspaceSessionTitle(text);
+    const res = await runtime(buildRuntimeBody('create_session', {
+        title, mode: isValidMode(mode) ? mode : 'direct',
+        agents: participantKeys.map((k) => ({ agent_key: k })),
+    }));
+    if (res.error || !res.data?.session?.id) throw new Error(`تعذّر فتح جلسة المحادثة المشتركة: ${runtimeErrorNote(res.error) || 'خطأ غير معروف.'}`);
+    workspaceSession = { id: res.data.session.id, title, mode: res.data.session.mode || mode, participants: participantKeys };
+    saveWorkspaceSession(workspaceSession, store);
+    renderSessionIntel();
+    return workspaceSession;
+}
+/**
+ * تسجيل رسالة المالك في الخيط المشترك — مغلف agent.message واحد لكل وكيل
+ * مستلم متاح. best-effort: يعيد {recorded, failed} ولا يرمي أبدًا.
+ */
+async function recordSharedOwnerMessage({ sessionId, recipientKeys, text, nonce, callRuntime } = {}) {
+    const runtime = callRuntime || callHubRuntime;
+    const recorded = [];
+    const failed = [];
+    for (const key of recipientKeys || []) {
+        try {
+            const r = await runtime(buildRuntimeBody('send_message', buildSharedOwnerEnvelope({ sessionId, recipientKey: key, text, nonce })));
+            if (r && r.error) failed.push(key); else recorded.push(key);
+        } catch (e) { failed.push(key); }
+    }
+    return { recorded, failed };
+}
+/**
+ * تسجيل رد وكيل في الخيط المشترك — مغلف agent.result. best-effort صامت:
+ * يعيد false عند الفشل بلا أي رمي.
+ */
+async function recordSharedReply({ sessionId, senderKey, taskId, text, nonce, callRuntime } = {}) {
+    if (!sessionId || !text || !String(text).trim()) return false;
+    const runtime = callRuntime || callHubRuntime;
+    try {
+        const r = await runtime(buildRuntimeBody('send_message', buildSharedReplyEnvelope({ sessionId, senderKey, taskId, text, nonce })));
+        return Boolean(r && !r.error);
+    } catch (e) { return false; }
+}
+/**
+ * مروحة «كل المشاركين» — متسلسلة بالترتيب المعطى: كل هدف يُنفَّذ ثم يُعرض
+ * نتيجته قبل الذي بعده (ليرى كل وكيل رد سابقه في السياق). فشل/رمي هدف لا
+ * يوقف الباقين أبدًا — يُحوَّل إلى {kind:'error'} ويُتابَع.
+ */
+async function runSharedFanOut({ targets, sendOne, onResult } = {}) {
+    const results = [];
+    for (const key of targets || []) {
+        let result;
+        try { result = await sendOne(key); } catch (e) { result = { kind: 'error', message: e?.message || 'خطأ غير معروف.' }; }
+        results.push({ key, result });
+        if (typeof onResult === 'function') { try { await onResult(key, result); } catch (e) { /* مستمع النتيجة لا يوقف المروحة */ } }
+    }
+    return results;
+}
+/**
+ * تحميل خيط الجلسة المشتركة عند الفتح — list_messages ثم ترجمة المغلفات.
+ * جلسة محذوفة/منتهية على الخادم تُمسح محليًا ويُعاد 0 (جلسة جديدة عند
+ * أول رسالة). ملاحظة الاستئناف محلية فقط لا تُسجَّل.
+ */
+async function loadWorkspaceHistory(callRuntime) {
+    const cached = workspaceSessionFromStore();
+    if (!cached || !cached.id) return 0;
+    const runtime = callRuntime || callHubRuntime;
+    let rows = null;
+    try {
+        const r = await runtime(buildRuntimeBody('list_messages', { session_id: cached.id }));
+        if (r.error || !r.data) throw new Error(runtimeErrorNote(r.error) || 'تعذّر تحميل رسائل الجلسة.');
+        rows = Array.isArray(r.data.messages) ? r.data.messages : [];
+    } catch (e) { clearWorkspaceSession(); workspaceSession = null; return 0; }
+    const mapped = rows.map(mapSessionEnvelopeToMessage).filter((m) => m && m.text && String(m.text).trim());
+    messages = mapped.map((m) => ({ id: `m${msgSeq++}`, from: m.from, type: m.type, taskId: m.taskId || '', at: m.at || nowStamp(), text: m.text }));
+    workspaceSession = cached;
+    if (messages.length) pushMessage('orchestrator', 'system', `استؤنفت جلسة «${cached.title || 'محادثة مساحة التعاون'}» — ${messages.length} رسالة مشتركة في الخيط.`);
+    renderTimeline();
+    renderSessionIntel();
+    return messages.length;
+}
+/**
+ * لوحة «ذكاء الجلسة» من الجلسة الحقيقية: الهدف عنوانها، والمرحلة نمطها،
+ * والمهام/الموافقات مقتصرة عليها، والسياق عدد رسائل الخيط. بلا جلسة
+ * مفتوحة تبقى القيم «—» كما كانت.
+ */
+function renderSessionIntel() {
+    const goalEl = $('sessionGoal'); const phaseEl = $('sessionPhase'); const ctxEl = $('sessionContext'); const sumEl = $('sessionSummary');
+    const activeEl = $('sessionActiveTasks'); const pendingEl = $('sessionPendingApprovals');
+    if (!workspaceSession || !workspaceSession.id) {
+        if (goalEl) goalEl.textContent = 'لم يُحدَّد هدف بعد — أنشئ جلسة تعاون جديدة لتحديد الهدف.';
+        if (phaseEl) phaseEl.textContent = '—';
+        if (ctxEl) ctxEl.textContent = '—';
+        if (sumEl) sumEl.textContent = 'لا جلسة تعاون مفتوحة بعد — ابدأ نقاشًا جديدًا من الزر أعلاه.';
+        if (activeEl) activeEl.textContent = '—';
+        if (pendingEl) pendingEl.textContent = '—';
+        return;
+    }
+    const counts = sessionIntelCounts({ tasks: serverTasks, approvals: serverApprovals, sessionId: workspaceSession.id });
+    if (goalEl) goalEl.textContent = workspaceSession.title || 'محادثة مساحة التعاون';
+    if (phaseEl) phaseEl.textContent = MODE_LABEL[workspaceSession.mode] || '—';
+    if (ctxEl) ctxEl.textContent = `${messages.filter((m) => m.type !== 'system').length} رسالة في الخيط المشترك`;
+    if (sumEl) {
+        const names = (workspaceSession.participants || []).map((k) => AGENT_NAME[sharedServerKey(k)] || AGENT_NAME[k] || k);
+        sumEl.textContent = `جلسة «${workspaceSession.title || 'محادثة مساحة التعاون'}» — النمط ${MODE_LABEL[workspaceSession.mode] || '—'} — المشاركون: ${names.length ? names.join('، ') : 'المنسّق فقط'}.`;
+    }
+    if (activeEl) activeEl.textContent = String(counts.activeTasks);
+    if (pendingEl) pendingEl.textContent = String(counts.pendingApprovals);
 }
 /* ───────────────────────── ميمو — المساعد الداخلي (الجسر) ─────────────────────────
  * ميمو ليس مزوّدًا في الـ runtime: لا execute له ولا محوّل ولا مفتاح.
@@ -869,27 +1142,36 @@ async function loadMimoHistory(sb) {
         rows = data.slice().reverse();
     } catch (e) { return 0; }
     let shown = 0;
+    // إسقاط المكرر مع الخيط المشترك: رد ميمو المسجَّل في جلسة مساحة العمل
+    // لا يُعرض مرتين؛ ورسالة مالك أصلها الجسر تُعرض مرة واحدة. هذا يغطي
+    // أيضًا ردًا متأخرًا وصل بعد مهلة والصفحة مغلقة.
+    const seen = new Set(messages.filter((x) => x.from === 'human' || x.from === 'mimo').map((x) => String(x.text || '').trim()));
     for (const m of rows) {
         if (typeof m.content !== 'string' || !m.content.trim()) continue;
         if (m.content.startsWith('[تفويض Hub')) continue;
+        if (seen.has(m.content.trim())) continue;
         if (m.role === 'user') pushMessage('human', 'normal', m.content);
         else if (m.role === 'assistant') pushMessage('mimo', 'normal', m.content);
         else continue;
+        seen.add(m.content.trim());
         shown++;
     }
     return shown;
 }
-/** عرض أحداث حلقة ميمو في الخط الزمني — المتكلم والاتجاه موسومان دائمًا. */
+/** عرض أحداث حلقة ميمو في الخط الزمني — المتكلم والاتجاه موسومان دائمًا.
+ * ctx.recordReply اختياري: يُنادى عند كل رد فعلي (ميمو/متابعة/Hermes) ليسجَّل
+ * في خيط الجلسة المشتركة — best-effort، لا يحجب العرض أبدًا. */
 function handleMimoEvent(ev, ctx = {}) {
     if (!ev || typeof ev !== 'object') return;
     const waiting = ctx.waiting || null;
+    const record = typeof ctx.recordReply === 'function' ? ctx.recordReply : null;
     if (ev.kind === 'mimo-waiting') { if (waiting) waiting.text = 'بانتظار رد ميمو — الجسر يرد خلال دقيقة أو دقيقتين عادةً…'; }
-    else if (ev.kind === 'mimo-reply') { if (ev.visible) pushMessage('mimo', 'normal', ev.visible, ev.taskId || ''); }
+    else if (ev.kind === 'mimo-reply') { if (ev.visible) pushMessage('mimo', 'normal', ev.visible, ev.taskId || ''); if (record && ev.visible) { try { record(ev); } catch (e) { /* تسجيل best-effort */ } } }
     else if (ev.kind === 'delegated') { pushMessage('mimo', 'delegation', `فوّض ميمو إلى Hermes: «${ev.prompt}»`, ev.taskId || ''); }
     else if (ev.kind === 'system-note') { if (ev.text) pushMessage('orchestrator', 'system', ev.text, ev.taskId || ''); }
-    else if (ev.kind === 'hermes-reply') { pushMessage('hermes-agent', 'delegation-result', ev.reply, ev.taskId || ''); }
+    else if (ev.kind === 'hermes-reply') { pushMessage('hermes-agent', 'delegation-result', ev.reply, ev.taskId || ''); if (record && ev.reply) { try { record(ev); } catch (e) { /* تسجيل best-effort */ } } }
     else if (ev.kind === 'hermes-error') { pushMessage('hermes-agent', 'delegation-error', ev.error, ev.taskId || ''); }
-    else if (ev.kind === 'mimo-followup') { if (ev.visible) pushMessage('mimo', 'followup', ev.visible, ev.taskId || ''); }
+    else if (ev.kind === 'mimo-followup') { if (ev.visible) pushMessage('mimo', 'followup', ev.visible, ev.taskId || ''); if (record && ev.visible) { try { record(ev); } catch (e) { /* تسجيل best-effort */ } } }
     else if (ev.kind === 'timeout') { pushMessage('orchestrator', 'system', 'لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.', ev.taskId || ''); }
     else if (ev.kind === 'error') { pushMessage('orchestrator', 'system', `تعذّرت محادثة ميمو: ${ev.message || 'خطأ غير معروف.'}`, ev.taskId || ''); }
     renderTimeline();
@@ -901,7 +1183,7 @@ function handleMimoEvent(ev, ctx = {}) {
  * بلا رد مزيّف أبدًا. الحقن للاختبار فقط: sb وcallRuntime وsleep
  * وgetOwnerId افتراضيًا من الصفحة نفسها.
  */
-async function runMimoLoop({ text, nonce, sb, callRuntime, sleep, getOwnerId, onProgress, store, pollIntervalMs, pollMaxWaitMs, maxDelegationRounds, processedReplyIds } = {}) {
+async function runMimoLoop({ text, bridgeText, nonce, sb, callRuntime, sleep, getOwnerId, onProgress, store, pollIntervalMs, pollMaxWaitMs, maxDelegationRounds, processedReplyIds, taskSessionId } = {}) {
     const client = sb || supabase;
     const runtime = callRuntime || callHubRuntime;
     const sleepFn = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -930,15 +1212,18 @@ async function runMimoLoop({ text, nonce, sb, callRuntime, sleep, getOwnerId, on
         const collab = await findOrCreateMimoCollabSession(runtime, { store });
         collabSessionId = collab && collab.id ? collab.id : null;
     } catch (e) { collabSessionId = null; }
+    // مهمة المحادثة تُربط بجلسة مساحة العمل المشتركة (لتظهر في مهام الجلسة)،
+    // أما أظرف التفويض فتبقى في جلسة التعاون الخاصة بميمو↔Hermes.
+    const chatSessionId = taskSessionId || collabSessionId;
     let taskId = null;
     try {
-        const created = await runtime({ action: 'create_task', ...buildMimoTaskBody({ text, nonce, sessionId: collabSessionId }) });
+        const created = await runtime({ action: 'create_task', ...buildMimoTaskBody({ text, nonce, sessionId: chatSessionId }) });
         if (created && !created.error && created.data && created.data.task && created.data.task.id) taskId = created.data.task.id;
     } catch (e) { taskId = null; }
     let userMsg = null;
     try {
         const inserted = await client.from('ai_session_messages')
-            .insert({ session_id: session.id, role: 'user', content: text, model_id: 'muse-hub' })
+            .insert({ session_id: session.id, role: 'user', content: typeof bridgeText === 'string' ? bridgeText : text, model_id: 'muse-hub' })
             .select('id, role, content, created_at').single();
         if (!inserted || inserted.error) throw inserted ? inserted.error : new Error('بلا رد من قاعدة البيانات.');
         userMsg = inserted.data;
@@ -1003,7 +1288,7 @@ async function runMimoLoop({ text, nonce, sb, callRuntime, sleep, getOwnerId, on
                 description: `متابعة ميمو بعد تفويض Hermes — الرسالة الأصلية: ${text}`,
                 agents: [{ agent_key: 'muse-assistant', role: 'assignee' }],
                 strategy: 'direct', priority: 'medium',
-                ...(collabSessionId ? { session_id: collabSessionId } : {}),
+                ...(chatSessionId ? { session_id: chatSessionId } : {}),
                 idempotency_key: `chat-followup:${nonce}-r${roundsUsed}`,
             });
             if (follow && !follow.error && follow.data && follow.data.task && follow.data.task.id) lastTaskId = follow.data.task.id;
@@ -1013,76 +1298,156 @@ async function runMimoLoop({ text, nonce, sb, callRuntime, sleep, getOwnerId, on
 
 /** حارس إرسال مزدوج — بلا إعادة محاولة تلقائية. */
 let composerSending = false;
-function sendComposer(e) {
+/**
+ * عرض نتيجة تنفيذ هدف محادثة واحد — تُستدعى من المؤلّف المفرد ومن المروحة.
+ * ميمو: تحديث الانتظار + تنبيه + تحديث المهام (الردود نفسها وصلت عبر
+ * أحداث الحلقة). غير ميمو: الرد يُدفع في الخط الزمني ويُسجَّل في الخيط
+ * المشترك (best-effort)؛ والموافقة والخطأ كما كانا — بلا أي تغيير في النصوص.
+ */
+async function finishChatTarget({ result, target, targetAgent, waiting, sessionId, nonce }) {
+    const isMimo = target === 'mimo';
+    if (isMimo) {
+        if (result.kind === 'done') {
+            waiting.text = 'اكتملت محادثة ميمو.';
+            say('وصل رد ميمو من الجسر.');
+            await loadServerTasks();
+        } else if (result.kind === 'timeout') {
+            waiting.text = 'لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.';
+            say('لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.', 'error');
+        } else {
+            waiting.text = `تعذّر: ${result.message || 'خطأ غير معروف.'}`;
+            say(`تعذّر: ${result.message || 'خطأ غير معروف.'}`, 'error');
+        }
+        renderTimeline();
+        return;
+    }
+    if (result.kind === 'local') {
+        waiting.text = 'تعذّر التحقق من توفر الوكيل — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.';
+    } else if (result.kind === 'reply') {
+        waiting.text = `وصل الرد من ${targetAgent?.name || target}${result.usage?.total_tokens != null ? ` (توكنات ${result.usage.total_tokens})` : ''}${result.latencyMs != null ? ` — ${result.latencyMs}ms` : ''}.`;
+        pushMessage(target, 'normal', result.reply, result.taskId || '');
+        void recordSharedReply({ sessionId, senderKey: target, taskId: result.taskId || '', text: result.reply, nonce }).catch(() => {});
+        say(`وصل رد ${targetAgent?.name || target} من الخادم.`);
+        await loadServerTasks();
+    } else if (result.kind === 'approval') {
+        waiting.text = 'المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.';
+        say('المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.');
+        await loadServerApprovals(); await loadServerTasks();
+    } else {
+        waiting.text = `تعذّر التنفيذ: ${result.message}`;
+        say(`تعذّر التنفيذ: ${result.message}`, 'error');
+    }
+    renderTimeline();
+}
+/**
+ * إرسال المؤلّف — الخيط المشترك الواحد.
+ * - 'orchestrator' وحده: ملاحظة محلية صادقة (المنسّق لا ينفّذ عبر مزوّد).
+ * - '' (كل المشاركين): مروحة متسلسلة على المتاحين فعلًا؛ والمجموعة الفارغة
+ *   بعد فحص حقيقي تظهر ملاحظة تسمّي كل وكيل وسببه — وفقط عندها يجوز عبارة
+ *   «لا يوجد وكيل متصل».
+ * - هدف مفرد: فحص التوفر كما كان، ثم تسجيل رسالة المالك في الخيط، ثم
+ *   التنفيذ، ثم تسجيل الرد. كل رسالة تنتمي إلى جلسة مساحة العمل — تُفتح
+ *   عند أول رسالة إن لم تكن مفتوحة؛ وفشل فتحها يوقف الإرسال بملاحظة صادقة.
+ */
+async function sendComposer(e) {
     e.preventDefault();
     if (composerSending) return;
     const text = $('composerText').value.trim();
     if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
+    const contextBase = messages.slice();
     pushMessage('human', 'normal', (replyTo ? '↩ رد على رسالة سابقة: ' : '') + text);
     $('composerText').value = '';
     $('replyHint').hidden = true;
     replyTo = null;
+    const nonce = `${Date.now()}-${msgSeq}`;
     const targetAgent = [ORCHESTRATOR_AGENT, ...realAgents].find((a) => a.id === target)
         || (target ? { id: target, name: AGENT_NAME[target] || target } : null);
+    // المنسّق وحده: لا تنفيذ ولا خادم — ملاحظة محلية صادقة لا تدّعي غياب الوكلاء.
+    if (target === 'orchestrator') {
+        pushMessage('orchestrator', 'system', 'المنسّق لا ينفّذ عبر مزوّد — رسالتك إلى المنسّق محفوظة محلياً فقط في هذه الجلسة ولم تُرسَل لأي وكيل.');
+        return;
+    }
     const localReply = () => {
         if (target === 'mimo') {
             pushMessage('orchestrator', 'system', 'ميمو غير متاح الآن — حساب المالك غير مفعّل لخدمة ميمو، أو تعذّر التحقق من التفعيل. الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.');
-        } else if (!target || target === 'orchestrator') {
-            pushMessage('orchestrator', 'system', 'استلم المنسّق رسالتك. لا يوجد وكيل متصل فعلياً للرد — الرسالة محفوظة محلياً فقط في هذه الجلسة.');
         } else {
             pushMessage('orchestrator', 'system', `استلم المنسّق رسالتك الموجَّهة إلى ${targetAgent?.name || target}، لكنه غير متصل فعلياً — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.`);
         }
     };
-    // الأهداف المحلية تُرد فورًا كما كانت — بلا أي نداء خادم.
-    const availability = chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
-    if (!availability.live && availability.reason !== 'hermes-unknown' && availability.reason !== 'mimo-unknown') { localReply(); return; }
-    // هدف حي (أو Hermes/ميمو بحالة غير معروفة تُحدَّث أولًا) — إرسال حقيقي عبر الخادم.
+    // تحديث التوفر قبل القرار (Hermes/ميمو عند «غير معروف») — كما في runChatSend.
+    try { if (!hermesStatus) await loadHermesStatus(); } catch (err) { /* يبقى غير معروف */ }
+    try { if (!mimoStatus) await loadMimoStatus(); } catch (err) { /* يبقى غير معروف */ }
+    // جلسة الخيط المشترك أولًا — فشل فتحها يوقف الإرسال بصراحة.
+    let sessionId = workspaceSession && workspaceSession.id ? workspaceSession.id : null;
+    if (!sessionId) {
+        try {
+            const s = await ensureWorkspaceSession({ text });
+            sessionId = s.id;
+        } catch (err) {
+            pushMessage('orchestrator', 'system', `${err?.message || 'تعذّر فتح جلسة المحادثة المشتركة.'} لم تُرسَل الرسالة إلى أي وكيل.`);
+            return;
+        }
+    }
+    const isAll = !target;
+    // الهدف المفرد: فحص التوفر كما كان — قبل أي رسالة انتظار.
+    if (!isAll) {
+        const availability = chatTargetAvailability(target, { hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
+        if (!availability.live && availability.reason !== 'hermes-unknown' && availability.reason !== 'mimo-unknown') { localReply(); return; }
+    }
     composerSending = true;
     const sendBtn = $('composerSend');
     if (sendBtn) sendBtn.disabled = true;
-    const isMimo = target === 'mimo';
-    const waiting = pushMessage('orchestrator', 'system', isMimo ? 'بانتظار رد ميمو — الجسر يرد خلال دقيقة أو دقيقتين عادةً…' : `جارٍ إرسال رسالتك إلى ${targetAgent?.name || target} عبر الخادم…`);
-    runChatSend({ text, targetKey: target, nonce: `${Date.now()}-${msgSeq}`, onMimoProgress: isMimo ? (ev) => handleMimoEvent(ev, { waiting }) : undefined }).then(async (result) => {
-        if (isMimo) {
-            if (result.kind === 'done') {
-                waiting.text = 'اكتملت محادثة ميمو.';
-                say('وصل رد ميمو من الجسر.');
-                await loadServerTasks();
-            } else if (result.kind === 'timeout') {
-                waiting.text = 'لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.';
-                say('لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.', 'error');
-            } else {
-                waiting.text = `تعذّر: ${result.message || 'خطأ غير معروف.'}`;
-                say(`تعذّر: ${result.message || 'خطأ غير معروف.'}`, 'error');
+    const waiting = pushMessage('orchestrator', 'system', isAll ? 'جارٍ إرسال رسالتك إلى المشاركين المتاحين عبر الخادم…' : (target === 'mimo' ? 'بانتظار رد ميمو — الجسر يرد خلال دقيقة أو دقيقتين عادةً…' : `جارٍ إرسال رسالتك إلى ${targetAgent?.name || target} عبر الخادم…`));
+    // سياق الخيط لكل هدف: ما قبل رسالة المالك + الردود التي وصلت أثناء المروحة.
+    const threadFor = () => [...contextBase, ...messages.slice(contextBase.length + 1)];
+    const recordReplyFor = () => (ev) => {
+        const entry = { 'mimo-reply': ['muse-assistant', ev.visible], 'mimo-followup': ['muse-assistant', ev.visible], 'hermes-reply': ['hermes-agent', ev.reply] }[ev.kind];
+        if (!entry || !entry[1]) return;
+        void recordSharedReply({ sessionId, senderKey: entry[0], taskId: ev.taskId || '', text: entry[1], nonce: `${nonce}:${ev.kind}` }).catch(() => {});
+    };
+    const sendOne = async (key) => {
+        const name = AGENT_NAME[key] || key;
+        waiting.text = `جارٍ إرسال رسالتك إلى ${name} عبر الخادم…`;
+        const isMimo = key === 'mimo';
+        return runChatSend({
+            text, targetKey: key, nonce: `${nonce}:${key}`, sessionId, thread: threadFor(),
+            onMimoProgress: isMimo ? (ev) => handleMimoEvent(ev, { waiting, recordReply: recordReplyFor() }) : undefined,
+        });
+    };
+    try {
+        if (isAll) {
+            const fan = sharedFanOutTargets({ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
+            if (!fan.live.length) {
+                waiting.text = sharedUnavailableNote(fan.unavailable, AGENT_NAME);
+                renderTimeline();
+                return;
             }
-            renderTimeline();
-            return;
-        }
-        if (result.kind === 'local') {
-            waiting.text = 'تعذّر التحقق من توفر الوكيل — الرسالة محفوظة محلياً فقط ولم تُرسَل لأي مزوّد.';
-        } else if (result.kind === 'reply') {
-            waiting.text = `وصل الرد من ${targetAgent?.name || target}${result.usage?.total_tokens != null ? ` (توكنات ${result.usage.total_tokens})` : ''}${result.latencyMs != null ? ` — ${result.latencyMs}ms` : ''}.`;
-            pushMessage(target, 'normal', result.reply, result.taskId || '');
-            say(`وصل رد ${targetAgent?.name || target} من الخادم.`);
-            await loadServerTasks();
-        } else if (result.kind === 'approval') {
-            waiting.text = 'المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.';
-            say('المهمة بانتظار موافقة بشرية — راجع طلبات موافقة الخادم.');
-            await loadServerApprovals(); await loadServerTasks();
+            const rec = await recordSharedOwnerMessage({ sessionId, recipientKeys: fan.live, text, nonce });
+            if (!rec.recorded.length && rec.failed.length) {
+                pushMessage('orchestrator', 'system', 'تعذّر تسجيل رسالتك في الخيط المشترك على الخادم — ستظهر الردود هنا، لكن الرسالة لن تُحفظ في سجل الجلسة.');
+            }
+            await runSharedFanOut({
+                targets: fan.live,
+                sendOne,
+                onResult: async (key, result) => { await finishChatTarget({ result, target: key, targetAgent: { id: key, name: AGENT_NAME[key] || key }, waiting, sessionId, nonce: `${nonce}:${key}` }); },
+            });
         } else {
-            waiting.text = `تعذّر التنفيذ: ${result.message}`;
-            say(`تعذّر التنفيذ: ${result.message}`, 'error');
+            const rec = await recordSharedOwnerMessage({ sessionId, recipientKeys: [target], text, nonce });
+            if (!rec.recorded.length && rec.failed.length) {
+                pushMessage('orchestrator', 'system', 'تعذّر تسجيل رسالتك في الخيط المشترك على الخادم — سيظهر الرد هنا، لكن الرسالة لن تُحفظ في سجل الجلسة.');
+            }
+            const result = await sendOne(target);
+            await finishChatTarget({ result, target, targetAgent, waiting, sessionId, nonce: `${nonce}:${target}` });
         }
-        renderTimeline();
-    }).catch((err) => {
+    } catch (err) {
         waiting.text = `تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`;
         say(`تعذّر التنفيذ: ${err?.message || 'خطأ غير معروف.'}`, 'error');
         renderTimeline();
-    }).finally(() => {
+    } finally {
         composerSending = false;
         if (sendBtn) sendBtn.disabled = false;
-    });
+    }
 }
 
 /* ───────────────────────── المهام — ai_tasks على الخادم ─────────────────────────
@@ -1096,7 +1461,7 @@ function renderTasks() {
     if (!serverTasksAvailable) {
         $('taskCount').textContent = '';
         box.innerHTML = stateBlock({ text: serverTasksAvailable === false ? `مهام الخادم غير متاحة — ${serverTasksError} تحقق من نشر hub-agent-runtime.` : 'جارٍ تحميل المهام…' });
-        $('sessionActiveTasks').textContent = '—';
+        renderSessionIntel();
         return;
     }
     const q = ($('taskSearch').value || '').trim();
@@ -1127,8 +1492,7 @@ function renderTasks() {
         { empty: 'لا مهام بعد — أنشئ أول مهمة من زر «مهمة جديدة».' },
     );
     box.querySelectorAll('[data-server-task]').forEach((b) => b.addEventListener('click', () => openServerTaskDetails(b.dataset.serverTask)));
-    const active = serverTasks.filter((t) => !['completed', 'failed', 'cancelled', 'dead_letter'].includes(t.status)).length;
-    $('sessionActiveTasks').textContent = String(active);
+    renderSessionIntel();
     renderAnalyticsBars();
     renderKpis();
 }
@@ -1834,12 +2198,13 @@ function openNewCollab() {
             agents: chosen.map((k) => ({ agent_key: k === 'mimo' ? 'muse-assistant' : k })),
         }));
         if (s.error || !s.data?.session?.id) { showErr(`تعذّر إنشاء الجلسة: ${runtimeErrorNote(s.error)}`); return; }
-        // حارس null: أي تغيير مستقبلي في ترتيب قائمة الجلسة في HTML يجب ألا يرمي.
-        const goalDd = document.querySelector('.hub-session-list div dd');
-        if (goalDd) goalDd.textContent = goal;
-        $('sessionSummary').textContent = `جلسة «${goal}» — النمط ${MODE_LABEL[mode]} — المشاركون: ${chosen.map((c) => AGENT_NAME[c] || c).join('، ') || 'المنسّق فقط'}.`;
-        messages = [{ id: `m${msgSeq++}`, from: 'orchestrator', type: 'system', taskId: '', at: nowStamp(), text: `فُتحت جلسة تعاون «${goal}» على الخادم — النمط: ${MODE_LABEL[mode]}. أنشئ مهمة خادم مرتبطة بها لتبدأ رسائل الوكلاء.` }];
+        // الجلسة المنشأة من المعالج تصبح جلسة مساحة العمل — خيطها فارغ عند
+        // الإنشاء فيظهر فراغ صادق، لا رسالة نظام مزيّفة كسجل.
+        workspaceSession = { id: s.data.session.id, title: goal, mode: $('ncMode').value, participants: chosen };
+        saveWorkspaceSession(workspaceSession);
+        messages = [];
         renderTimeline();
+        renderSessionIntel();
         say('فُتحت جلسة التعاون الجديدة على الخادم.');
         modal.close();
         showSection('workspace');
@@ -2322,12 +2687,12 @@ async function loadServerApprovals() {
     if (error || !data) {
         serverApprovals = [];
         list.innerHTML = stateBlock({ text: `طلبات موافقة الخادم غير متاحة — ${runtimeErrorNote(error) || "تعذّر الوصول."}` });
-        $('sessionPendingApprovals').textContent = '—';
+        renderSessionIntel();
         renderKpis();
         return;
     }
     serverApprovals = Array.isArray(data.approvals) ? data.approvals : [];
-    $('sessionPendingApprovals').textContent = String(serverApprovals.length);
+    renderSessionIntel();
     renderKpis();
     list.innerHTML = serverApprovals.length ? serverApprovals.map((a) => `
         <article class="hub-approval-item ${a.risk === "high" ? "hub-approval-item--high" : ""}">
@@ -2734,6 +3099,8 @@ async function init() {
     loadServerApprovals();
     loadHermesStatus();
     loadMimoStatus().then((s) => { if (s) { renderAgents(); renderDirectory(); renderParticipants(); renderKpis(); } });
+    // الخيط المشترك أولًا (مصدر الحقيقة الواحد) ثم تاريخ ميمو مع إسقاط المكرر.
+    await loadWorkspaceHistory();
     loadMimoHistory();
     loadServerMemory();
     loadServerUsage();
@@ -2844,3 +3211,4 @@ init().catch((err) => {
     console.error('[AgentHub]', err);
     say(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
 });
+

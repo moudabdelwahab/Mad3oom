@@ -264,6 +264,9 @@ test('(5) renderTasks: حالة تحميل وخطأ وفراغ صادقة، وص
         `const PRIORITY_LABEL = ${extractConstValue(src, 'PRIORITY_LABEL')};`,
         `const PRIORITY_RANK = ${extractConstValue(src, 'PRIORITY_RANK')};`,
         extractFunction(src, 'runtimeTaskStatusLabel'),
+        // renderTasks يحدّث لوحة «ذكاء الجلسة» عبر renderSessionIntel — تُستبدل
+        // هنا بدالة وهمية تحاكي سلوكها: بلا مهام محمّلة «—»، وإلا عدّ النشطة.
+        `function renderSessionIntel() { calls.push('renderSessionIntel'); const el = $('sessionActiveTasks'); if (!el) return; if (!serverTasksAvailable) { el.textContent = '—'; return; } el.textContent = String(serverTasks.filter((t) => !['completed', 'failed', 'cancelled', 'dead_letter'].includes(t.status)).length); }`,
         extractFunction(src, 'renderTasks'),
     ].join('\n');
     const run = (state) => {

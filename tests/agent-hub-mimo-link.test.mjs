@@ -71,6 +71,8 @@ const MIMO_COLLAB_KEY = 'mad3oom-agent-hub-mimo-collab-session-v1';
 let mimoStatus = null;
 let hermesStatus = null;
 let hubOwnerId = null;
+const AGENT_NAME = { human: 'أنت (المالك)', 'hermes-agent': 'Hermes Agent', mimo: 'ميمو — المساعد الداخلي', 'muse-assistant': 'ميمو — المساعد الداخلي', chatgpt: 'ChatGPT', muse: 'Meta Muse', claude: 'Claude', orchestrator: 'المنسّق' };
+let messages = [];
 let __pushed = [];
 function pushMessage(from, type, text, taskId) { const m = { from, type, text, taskId: taskId || '' }; __pushed.push(m); return m; }
 function renderTimeline() {}
@@ -90,6 +92,7 @@ const FNS = [
     'findOrCreateMimoSession', 'findOrCreateMimoCollabSession',
     'findMimoReplyAfter', 'pollMimoReply', 'completeHubTask',
     'chatResultFromExecute', 'delegateToHermes',
+    'buildThreadContextPrompt',
     'getMimoOwnerId', 'loadMimoStatus', 'loadMimoHistory', 'handleMimoEvent',
     'runMimoLoop', 'runChatSend',
 ];
@@ -799,11 +802,15 @@ test('(9) sendComposer: فرع ميمو — نص الانتظار الصادق +
     const src = pageJs();
     const sendSrc = extractFunction(src, 'sendComposer');
     assert.match(sendSrc, /بانتظار رد ميمو — الجسر يرد خلال دقيقة أو دقيقتين عادةً/);
-    assert.match(sendSrc, /onMimoProgress: isMimo \? \(ev\) => handleMimoEvent\(ev, \{ waiting \}\) : undefined/);
+    // onMimoProgress يمرر recordReply ليسجَّل رد ميمو في الخيط المشترك.
+    assert.match(sendSrc, /onMimoProgress: isMimo \? \(ev\) => handleMimoEvent\(ev, \{ waiting, recordReply: recordReplyFor\(\) \}\) : undefined/);
     assert.match(sendSrc, /chatTargetAvailability\(target, \{ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations \}\)/);
     assert.match(sendSrc, /availability\.reason !== 'mimo-unknown'/);
-    assert.match(sendSrc, /result\.kind === 'timeout'/);
-    assert.match(sendSrc, /لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة/);
+    // فروع نتيجة ميمو تعيش الآن في finishChatTarget (المستدعاة من المؤلّف والمروحة).
+    const finishSrc = extractFunction(src, 'finishChatTarget');
+    assert.match(finishSrc, /result\.kind === 'timeout'/);
+    assert.match(finishSrc, /لم يصل رد ميمو بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة/);
+    assert.match(sendSrc, /finishChatTarget\(/);
     const runSrc = extractFunction(src, 'runChatSend');
     assert.match(runSrc, /targetKey === 'mimo'/);
     assert.match(runSrc, /runMimoLoop\(\{/);

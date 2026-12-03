@@ -920,12 +920,20 @@ test('(12) عزل المستخدم: تبدّل المالك يمسح مفاتي�
 
 /* ── (13) عناصر DOM مفقودة ───────────────────────────────────────── */
 
-test('(13) عناصر DOM مفقودة: حارس null في openNewCollab ومعالجة #pageStatus', () => {
+test('(13) عناصر DOM مفقودة: حارس null في renderSessionIntel ومعالجة #pageStatus', () => {
     const src = pageJs();
-    const collab = src.slice(src.indexOf('function openNewCollab'), src.indexOf('/* ───────────────────────── التهيئة'));
-    assert.match(collab, /const goalDd = document\.querySelector\('\.hub-session-list div dd'\);/);
-    assert.match(collab, /if \(goalDd\) goalDd\.textContent = goal;/);
-    assert.doesNotMatch(collab, /document\.querySelector\('\.hub-session-list div dd'\)\.textContent = goal;/);
+    // المحدد الهش القديم أُزيل تمامًا — الهدف يُكتب عبر معرّف ثابت بحارس null.
+    assert.doesNotMatch(src, /document\.querySelector\('\.hub-session-list div dd'\)/);
+    const intel = src.slice(src.indexOf('function renderSessionIntel'), src.indexOf('/* ───────────────────────── ميمو'));
+    assert.match(intel, /const goalEl = \$\('sessionGoal'\);/);
+    assert.match(intel, /if \(goalEl\) goalEl\.textContent = /);
+    assert.match(intel, /if \(phaseEl\) phaseEl\.textContent = /);
+    assert.match(intel, /if \(ctxEl\) ctxEl\.textContent = /);
+    assert.match(intel, /if \(sumEl\) sumEl\.textContent = /);
+    // openNewCollab يعتمد renderSessionIntel بدل الكتابة المباشرة.
+    const collab = src.slice(src.indexOf('function openNewCollab'), src.indexOf('/* ───────────────────────── ربط الخادم'));
+    assert.match(collab, /renderSessionIntel\(\);/);
+    assert.doesNotMatch(collab, /\.textContent = goal;/);
     // say مع #pageStatus مفقودة: لا رمي.
     const say = makeSay(() => null);
     assert.doesNotThrow(() => say('نص', 'error'));
