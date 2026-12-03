@@ -775,7 +775,7 @@ test('(8) index.ts: يحقن executeHermes في المسارين + يستورد 
     assert.ok(src.includes('logIntegrationFailure'), 'فشل Hermes يُسجَّل');
 });
 
-test('(8) handlers.js: التماس + hermes_status في الموجّه والإجراءات (الإجمالي 39)', () => {
+test('(8) handlers.js: التماس + hermes_status في الموجّه والإجراءات (الإجمالي 40)', () => {
     const src = read('supabase/functions/hub-agent-runtime/handlers.js');
     assert.ok(src.includes('hermes_status'), 'الإجراء hermes_status موجود');
     assert.ok(src.includes('mimo_status'), 'الإجراء mimo_status موجود');
@@ -787,7 +787,8 @@ test('(8) handlers.js: التماس + hermes_status في الموجّه والإ
     assert.ok(HUB_RUNTIME_ACTIONS.includes('mimo_status'), 'mimo_status معلن في HUB_RUNTIME_ACTIONS');
     assert.ok(HUB_RUNTIME_ACTIONS.includes('list_integrations'), 'list_integrations معلن في HUB_RUNTIME_ACTIONS');
     assert.ok(src.includes('handleListIntegrations'), 'معالج list_integrations موجود');
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
+    assert.ok(HUB_RUNTIME_ACTIONS.includes('rename_agent'), 'rename_agent معلن في HUB_RUNTIME_ACTIONS');
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 40);
     assert.doesNotMatch(src, /وكيل Hermes يُنفَّذ عبر agent-manager\/chat/, 'رسالة الرفض القديمة أُزيلت');
 });
 

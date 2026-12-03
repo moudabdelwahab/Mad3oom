@@ -1065,9 +1065,9 @@ test('(12) handlers.js: بلا تنفيذ كود مولّد، والمطالبة
         'request_approval', 'cancel_approval', 'expire_approvals',
         'list_tools', 'check_tool',
         'get_usage', 'set_budget', 'list_budgets', 'delete_budget', 'list_integrations',
-        'list_activity', 'hermes_status', 'mimo_status'];
+        'list_activity', 'hermes_status', 'mimo_status', 'rename_agent'];
     for (const a of expected) assert.ok(HUB_RUNTIME_ACTIONS.includes(a), `الإجراء ${a} مفقود`);
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 40);
 });
 
 test('(12) الهجرة 166: تنفيذات + مفاتيح عدم تكرار + RLS + وظيفة جدولة معلّقة', () => {

@@ -16,7 +16,8 @@
  * 8) recordSharedOwnerMessage / recordSharedReply: تسجيل best-effort.
  * 9) runSharedFanOut: متسلسل بالترتيب، وفشل هدف لا يوقف الباقين.
  * 10) فحوص سلكية: الرسالة الجاهزة القديمة (1032) زالت؛ والمؤلّف يستدعي
- *     ensureWorkspaceSession + المروحة + التسجيل؛ ولا إجراء runtime جديد.
+ *     ensureWorkspaceSession + المروحة + التسجيل؛ والإجراء الوحيد الجديد
+ *     منذ v7 هو rename_agent (إعادة تسمية — فرع UX).
  *
  * بلا أي نداء حي وبلا مفتاح حقيقي: كل الأسرار هنا وهمية، وfetch وهمي.
  */
@@ -397,9 +398,9 @@ test('(10) الرسالة الجاهزة القديمة (1032) زالت؛ وال
     assert.match(pageHtml(), /id="sessionContext"/);
 });
 
-test('(10) لا إجراء runtime جديد: الجلسة والرسائل والقوائم موجودة حيًا (v7)', () => {
+test('(10) إجراء runtime الوحيد الجديد منذ v7 هو rename_agent: الجلسة والرسائل والقوائم موجودة حيًا (v7)', () => {
     const handlers = runtimeJs();
-    for (const a of ['create_session', 'send_message', 'list_messages', 'create_task', 'execute', 'update_task_status']) {
+    for (const a of ['create_session', 'send_message', 'list_messages', 'create_task', 'execute', 'update_task_status', 'rename_agent']) {
         assert.match(handlers, new RegExp(`case "${a}":`), `الإجراء ${a} مفقود`);
     }
     assert.doesNotMatch(pageJs(), /list_sessions/);

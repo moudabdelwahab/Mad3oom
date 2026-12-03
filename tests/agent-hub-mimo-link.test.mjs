@@ -748,7 +748,7 @@ function makeMimoDeps(db, caller) {
 
 test('(8) mimo_status: مفعّل → متاح؛ غير مفعّل/بلا صف → غير متاح', async () => {
     assert.ok(HUB_RUNTIME_ACTIONS.includes('mimo_status'), 'mimo_status معلن');
-    assert.equal(HUB_RUNTIME_ACTIONS.length, 39);
+    assert.equal(HUB_RUNTIME_ACTIONS.length, 40);
     const db = makeMimoDb([{ owner_id: 'owner-a', email: 'mahmoud@mad3oom.com', active: true }]);
     const r = await handleHubRuntime(makeMimoDeps(db, { userId: 'owner-a', isAdmin: false }), { action: 'mimo_status' });
     assert.equal(r.status, 200);

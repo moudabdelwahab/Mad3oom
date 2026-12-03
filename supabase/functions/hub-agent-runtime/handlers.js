@@ -56,6 +56,9 @@ export const HUB_RUNTIME_ACTIONS = [
     // ميمو (المساعد الداخلي): هل المتصل مفعّل في muse_account_activations؟
     // قراءة فقط — بلا كتابة، وبلا أسرار في الرد.
     "mimo_status",
+    // إعادة تسمية وكيل (الاسم فقط — slug/id لا يُمسَّان)؛ يتطلب إعادة نشر
+    // الدالة بعد الدمج، وإلا ردّ الخادم الحي «action غير معروف».
+    "rename_agent",
     // المراقبة (Phase 3 — Stage 7): قراءة سجل التدقيق (ai_agent_activity)
     // للمالك/الإداري فقط — بلا كتابة من هذا الإجراء.
     "list_activity",
@@ -2386,6 +2389,46 @@ async function handleMimoStatus(deps, body) {
 }
 
 // ----------------------------------------------------------------------------
+// إعادة تسمية وكيل (rename_agent) — الاسم فقط، والـ slug والمعرّف لا يُمسَّان.
+// ----------------------------------------------------------------------------
+
+/**
+ * rename_agent: يغيّر عمود name في ai_agents (موجود منذ الهجرة 134:
+ * name text NOT NULL) — بلا أي هجرة جديدة. للمالك/الإداري فقط
+ * (ai_agents بلا owner_id؛ والـ Hub صفحة مالك أصلًا)؛ والمنسّق المحلي
+ * (orchestrator) ليس صفًا فلا يُعاد تسميته من هنا. يُسجَّل التدقيق
+ * agent.renamed بالاسمين القديم والجديد. يتطلب إعادة نشر
+ * hub-agent-runtime بعد الدمج — حتى ذلك الحين يرد الخادم الحي
+ * «action غير معروف» فتُظهر الواجهة خطأً صادقًا بلا نجاح وهمي.
+ */
+async function handleRenameAgent(deps, body) {
+    const caller = requireCaller(deps);
+    if (!caller.isAdmin) throw new HubError(403, "إعادة تسمية الوكلاء للمالك فقط.");
+    const agentKey = typeof body?.agent_key === "string" ? body.agent_key.trim() : "";
+    const agentId = typeof body?.agent_id === "string" ? body.agent_id.trim() : "";
+    if (!agentKey && !agentId) throw badRequest("agent_key أو agent_id مطلوب.");
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    if (!name) throw badRequest("name مطلوب — اكتب اسمًا غير فارغ.");
+    if (name.length > 100) throw badRequest("name طويل جدًا — 100 حرف كحد أقصى.");
+    if (/[\u0000-\u001F\u007F]/.test(name)) throw badRequest("name يحوي محارف غير مسموحة.");
+    const filters = agentId ? [["id", agentId]] : [["slug", agentKey]];
+    const row = await selectOne(deps.adminClient, "ai_agents", "id, slug, name", filters);
+    if (!row) throw notFound("الوكيل غير موجود.");
+    if (row.name === name) {
+        return { status: 200, json: { agent: { id: row.id, slug: row.slug, name: row.name }, unchanged: true } };
+    }
+    const updated = await updateWhere(deps.adminClient, "ai_agents", { name, updated_at: nowIso(deps) }, [["id", row.id]]);
+    const agent = updated && updated[0] ? updated[0] : { ...row, name };
+    await audit(deps.adminClient, deps, {
+        owner_id: caller.userId, agent_id: row.id, agent_key: row.slug,
+        action: "agent.renamed",
+        details: { agent_id: row.id, slug: row.slug, old_name: row.name, new_name: name },
+    });
+    // يُعاد id/slug/name فقط — لا يُكشَف أي عمود آخر من الصف (ولا سيما المفاتيح).
+    return { status: 200, json: { agent: { id: agent.id, slug: agent.slug, name: agent.name } } };
+}
+
+// ----------------------------------------------------------------------------
 // الموجّه
 // ----------------------------------------------------------------------------
 
@@ -2435,6 +2478,7 @@ export async function handleHubRuntime(deps, body) {
             case "list_activity": return await handleListActivity(deps, body);
             case "hermes_status": return await handleHermesStatus(deps, body);
             case "mimo_status": return await handleMimoStatus(deps, body);
+            case "rename_agent": return await handleRenameAgent(deps, body);
             default: throw badRequest("action غير معروف.");
         }
     } catch (e) {

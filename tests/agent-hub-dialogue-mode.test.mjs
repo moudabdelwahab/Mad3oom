@@ -18,8 +18,9 @@
  * 8) runDialogue: فشل وكيل ← تخطٍّ ومتابعة؛ الكل فشل ← إيقاف مؤقت؛
  *    3 فشل متتالٍ ← إيقاف مؤقت؛ موافقة ← تخطٍّ بلا عدّ فشل.
  * 9) renderDialogueStatus + stopDialogue (DOM وهمي عبر globalThis).
- * 10) فحوص سلكية: أزرار النقاش + سطر الحالة + CSS + حارس المؤلّف +
- *     حدّا الأمان مثبَّتان + بلا إجراء runtime جديد.
+ * 10) فحوص سلكية: أزرار النقاش + سطر الحالة + CSS + ربط init + مداخلة
+ *     المالك (المؤلّف مفتوح أثناء الجريان) + حدّا الأمان مثبَّتان +
+ *     بلا إجراء runtime جديد للنقاش نفسه.
  *
  * ما لا يغطيه هذا الجناح: startDialogue نفسه (يحتاج صفحة كاملة + runtime
  * وهمي + جسر ميمو) — تغطيه الفحوص السلكية (12) + اختبارات المحرك هنا.
@@ -90,6 +91,7 @@ function el() { return { hidden: false, disabled: false, textContent: '', value:
 function seedEls() {
     globalThis.__dlgEls = {
         dialogueStatus: el(), dialogueStartBtn: el(), dialogueStopBtn: el(),
+        dialogueJoinBtn: el(), dialogueJoinHint: el(),
         composerSend: el(), composerText: el(), composerAgent: el(),
     };
     return globalThis.__dlgEls;
@@ -401,7 +403,7 @@ test('(13) runDialogue: موافقة ← تخطٍّ بلا عدّ فشل؛ وم�
 
 /* ═══════════ (14) سطر الحالة ═══════════ */
 
-test('(14) renderDialogueStatus: الأزرار + قفل المؤلّف + نص الدور والجولة ومهلة ميمو', () => {
+test('(14) renderDialogueStatus: الأزرار + المؤلّف مفتوح أثناء الجريان (مداخلة المالك) + نص الدور والجولة ومهلة ميمو', () => {
     const els = seedEls();
     resetDlg({ running: true, current: 'hermes-agent', turns: 2, rounds: 1, topic: 'تنظيم المهام' });
     fns.renderDialogueStatus();
@@ -412,13 +414,19 @@ test('(14) renderDialogueStatus: الأزرار + قفل المؤلّف + نص �
     assert.match(els.dialogueStatus.textContent, /الجولة 1/);
     assert.match(els.dialogueStatus.textContent, /الدور 3\/30/);
     assert.match(els.dialogueStatus.textContent, /دقيقة أو دقيقتين/);
-    assert.equal(els.composerText.disabled, true);
-    assert.equal(els.composerAgent.disabled, true);
-    assert.equal(els.composerSend.disabled, true);
+    assert.match(els.dialogueStatus.textContent, /يمكنك المشاركة من المؤلّف/);
+    // المؤلّف مفتوح أثناء الجريان — المداخلة لا قفل المؤلّف (فرع UX).
+    assert.equal(els.composerText.disabled, false);
+    assert.equal(els.composerAgent.disabled, false);
+    assert.equal(els.composerSend.disabled, false);
+    assert.equal(els.dialogueJoinBtn.hidden, false);
+    assert.equal(els.dialogueJoinHint.hidden, false);
     resetDlg({ running: false, turns: 4, rounds: 2, topic: 'تنظيم المهام' });
     fns.renderDialogueStatus();
     assert.equal(els.dialogueStartBtn.hidden, false);
     assert.equal(els.dialogueStopBtn.hidden, true);
+    assert.equal(els.dialogueJoinBtn.hidden, true);
+    assert.equal(els.dialogueJoinHint.hidden, true);
     assert.equal(els.composerText.disabled, false);
     assert.equal(els.composerSend.disabled, false);
     assert.match(els.dialogueStatus.textContent, /توقف النقاش — 4 دورًا في 2 جولة/);
@@ -442,7 +450,7 @@ test('(15) stopDialogue: يضبط العلم فقط — الحلقة تنهي ن
 
 /* ═══════════ (16) فحوص سلكية ═══════════ */
 
-test('(16) سلكية: الأزرار + سطر الحالة + CSS + ربط init + حارس المؤلّف + حدّا الأمان + بلا إجراء runtime جديد', () => {
+test('(16) سلكية: الأزرار + سطر الحالة + CSS + ربط init + مداخلة المالك + حدّا الأمان + بلا إجراء runtime جديد للنقاش', () => {
     const html = pageHtml();
     for (const id of ['dialogueStartBtn', 'dialogueStopBtn', 'dialogueStatus']) assert.ok(html.includes(`id="${id}"`), id);
     assert.ok(html.includes('ابدأ النقاش'));
@@ -452,7 +460,14 @@ test('(16) سلكية: الأزرار + سطر الحالة + CSS + ربط init 
     const js = pageJs();
     assert.ok(js.includes(`$('dialogueStartBtn').addEventListener('click'`));
     assert.ok(js.includes(`$('dialogueStopBtn').addEventListener('click'`));
-    assert.ok(js.includes(`if (dialogueState.running) { say('النقاش جارٍ — أوقف النقاش أولاً لإرسال رسالة.', 'error'); return; }`));
+    // المؤلّف لم يعد مقفلًا أثناء النقاش (فرع agent-hub-ux-export-rename):
+    // الحارس القديم «أوقف النقاش أولاً لإرسال رسالة» زال، وحلّت محله مداخلة
+    // المالك — sendComposer يسجّل الرسالة في الخيط المشترك أثناء الجريان.
+    assert.equal(js.includes('أوقف النقاش أولاً لإرسال رسالة'), false, 'حارس قفل المؤلّف القديم ما زال موجودًا');
+    assert.ok(js.includes('if (dialogueState.running) {'), 'فرع الجريان في sendComposer مفقود');
+    assert.ok(js.includes('recordSharedOwnerMessage({ sessionId, recipientKeys: fan.live, text, nonce })') || js.includes('interject:'), 'مداخلة المالك لا تسجَّل في الخيط المشترك');
+    assert.ok(js.includes(`$('dialogueJoinBtn').addEventListener('click'`), 'زر «شارك في النقاش» غير موصول');
+    assert.ok(js.includes('sendBtn.disabled = composerSending;'), 'زر الإرسال ما زال يُقفل مع حالة النقاش');
     assert.ok(js.includes('outcome = await runDialogue({'));
     assert.match(js, /const DIALOGUE_MAX_TURNS = 30;/);
     assert.match(js, /const DIALOGUE_MAX_CONSECUTIVE_FAILURES = 3;/);

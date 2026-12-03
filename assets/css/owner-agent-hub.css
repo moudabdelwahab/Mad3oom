@@ -56,8 +56,9 @@
     font-size: var(--fs-md);
 }
 .hub-agent-icon--muse { background: var(--tint-neutral); color: var(--on-neutral); }
-.hub-agent-icon--claude { background: var(--tint-warning); color: var(--on-warning); }
-.hub-agent-icon--orchestrator { background: var(--tint-success); color: var(--on-success); }
+/* أيقونة Claude كانت كهرمانية (tint-warning) خارج لوحة الـ teal — حيادية الآن. */
+.hub-agent-icon--claude { background: var(--tint-neutral); color: var(--on-neutral); }
+.hub-agent-icon--orchestrator { background: var(--tint-accent); color: var(--on-accent); }
 .hub-agent-icon--hermes { background: var(--tint-accent); color: var(--on-accent); }
 .hub-agent-name { font-weight: 800; font-size: var(--fs-md); margin: 0; }
 .hub-agent-provider { color: var(--color-text-secondary); font-size: var(--fs-sm); margin: 0; }
@@ -86,7 +87,9 @@
     font-size: var(--fs-sm);
 }
 .hub-flow-node--human { background: var(--tint-accent); border-color: var(--color-accent-2); }
-.hub-flow-node--decision { background: var(--tint-success); border-color: var(--color-success); }
+/* عقدة القرار كانت خضراء (tint-success) كفقاعة نظام — teal الآن؛ الأخضر
+   يبقى للدلالة الدلالية فقط (متصل/ناجح)، لا لونًا زخرفيًا. */
+.hub-flow-node--decision { background: var(--tint-accent); border-color: var(--color-accent-2); }
 .hub-flow-node--off { opacity: .65; border-style: dashed; }
 .hub-flow-node small { font-weight: 400; color: var(--color-text-secondary); }
 .hub-flow-arrow { color: var(--color-text-3); font-size: var(--fs-lg); }
@@ -122,22 +125,34 @@
     margin: 0;
 }
 
-/* مساحة التعاون: 3 أعمدة */
+/* مساحة التعاون: 3 أعمدة — الخط الزمني يملأ الارتفاع المتاح فعلًا
+   (flex + حد أدنى 34rem وسقف مرتبط بارتفاع النافذة)، والأعمدة الجانبية
+   تتمدد معه وتتمرّر داخليًا بدل أن تُقصَر الصفحة. */
 .hub-workspace {
     display: grid;
-    grid-template-columns: 13rem minmax(0, 1fr) 15rem;
+    grid-template-columns: 14rem minmax(0, 1fr) 16rem;
     gap: var(--sp-4);
-    align-items: start;
+    align-items: stretch;
 }
 .hub-participants, .hub-session {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
     border-radius: var(--r-lg);
     padding: var(--sp-4);
+    overflow-y: auto;
+    max-block-size: calc(100vh - 13rem);
+}
+.hub-timeline-wrap {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
 }
 .hub-participants h3, .hub-session h3, .hub-session h4 { margin-block: 0 var(--sp-3); font-size: var(--fs-md); }
 .hub-participants ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .hub-participant { display: flex; gap: var(--sp-2); align-items: flex-start; font-size: var(--fs-sm); }
+.hub-participant .hub-participant-main { flex: 1 1 auto; min-width: 0; }
+.hub-participant .hub-rename-btn { flex: 0 0 auto; padding: .1rem .5rem; font-size: var(--fs-xs); }
 .hub-participant .hub-dot { flex: 0 0 auto; inline-size: .6rem; block-size: .6rem; border-radius: 50%; background: var(--color-text-3); margin-block-start: .3rem; }
 .hub-participant.is-online .hub-dot { background: var(--color-success); }
 .hub-participant small { display: block; color: var(--color-text-secondary); }
@@ -146,44 +161,64 @@
 .hub-session-list dt { color: var(--color-text-secondary); font-weight: 700; }
 .hub-session-list dd { margin: 0; }
 
+/* الخط الزمني أطول وأوسع: حد أدنى 34rem (كان 26rem سقفًا) وسقف مرتبط
+   بالنافذة، وتباعد أكبر بين الرسائل، وسطر أطول قابلًا للقراءة. */
 .hub-timeline {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-3);
-    max-block-size: 26rem;
+    flex: 1 1 auto;
+    gap: var(--sp-4);
+    min-block-size: 34rem;
+    max-block-size: calc(100vh - 21rem);
     overflow-y: auto;
-    padding: var(--sp-2);
+    padding: var(--sp-4);
     border: 1px solid var(--color-border);
     border-radius: var(--r-lg);
     background: var(--color-surface);
+    line-height: 1.7;
 }
 .hub-msg {
     border: 1px solid var(--color-border);
     border-inline-start: 3px solid var(--color-accent-2);
     border-radius: var(--r-md);
-    padding: var(--sp-3);
+    padding: var(--sp-4);
     background: var(--color-surface-2);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-md);
+    line-height: 1.7;
 }
 .hub-msg--human { border-inline-start-color: var(--color-accent-2); }
-.hub-msg--chatgpt { border-inline-start-color: var(--color-warning); }
-.hub-msg--muse { border-inline-start-color: var(--color-purple); }
-.hub-msg--claude { border-inline-start-color: var(--on-warning); }
-.hub-msg--orchestrator { border-inline-start-color: var(--color-success); background: var(--tint-success); }
+/* شارة المتحدث لكل وكيل من عائلة الـ teal نفسها بدرجات مختلفة — لا كهرمان
+   (كان warning لـ ChatGPT) ولا بنفسجي (كان purple لـ Muse) ولا توكن نص
+   على تحذير (كان on-warning لـ Claude، يُستخدم كنص فوق كهرماني لا كحدّ):
+   الكهرماني يبقى للتحذيرات الحقيقية فقط، والبنفسجي خارج اللوحة. */
+.hub-msg--chatgpt { border-inline-start-color: var(--color-accent-soft); }
+.hub-msg--muse { border-inline-start-color: var(--color-accent); }
+.hub-msg--claude { border-inline-start-color: var(--tint-accent-border-strong); }
+/* رسالة المنسّق كانت فقاعة خضراء (tint-success) — teal الآن؛ الأخضر يبقى
+   للدلالة الدلالية (متصل/ناجح) لا للفقاعات. */
+.hub-msg--orchestrator { border-inline-start-color: var(--color-accent-2); background: var(--tint-accent); }
 .hub-msg--conflict { border-inline-start-color: var(--color-danger); background: var(--tint-danger); }
 .hub-msg--approval { border-inline-start-color: var(--color-warning); background: var(--tint-warning); }
 .hub-msg-head { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; margin-block-end: var(--sp-1); }
 .hub-msg-head strong { font-size: var(--fs-sm); }
 .hub-msg-head time { color: var(--color-text-secondary); font-size: var(--fs-xs); }
 .hub-msg-head .hub-msg-task { color: var(--color-text-secondary); font-size: var(--fs-xs); }
-.hub-msg p { margin: 0; }
+.hub-msg p { margin: 0; max-width: 68ch; }
 .hub-msg-actions { margin-block-start: var(--sp-2); display: flex; gap: var(--sp-2); }
 
+/* المؤلّف أكبر: حقل أطول (3.25rem بدل سطر واحد) وخط أكبر، وزر المشاركة
+   في النقاش يظهر أثناء الجريان فقط. */
 .hub-composer { margin-block-start: var(--sp-3); }
-.hub-composer-row { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.hub-composer-row { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .hub-composer-row .form-control { flex: 1 1 12rem; }
 .hub-composer-row select.form-control { flex: 0 1 10rem; }
+.hub-composer #composerText { min-block-size: 3.25rem; font-size: var(--fs-md); }
+.hub-composer #composerSend { min-block-size: 3.25rem; padding-inline: var(--sp-4); }
 .hub-reply-hint { font-size: var(--fs-sm); color: var(--on-accent); margin-block: 0 var(--sp-2); }
+.hub-dialogue-join-hint { font-size: var(--fs-sm); color: var(--on-accent); margin-block: 0 var(--sp-2); }
+
+/* أزرار تصدير المحادثة بجانب أزرار النقاش. */
+.hub-export-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 
 /* الذاكرة */
 .hub-cat-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block: var(--sp-3); }
@@ -250,7 +285,10 @@
 /* وضع النقاش المستمر + عرض أخطاء نظيف */
 .hub-header-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: flex-start; }
 .hub-dialogue-status { font-size: var(--fs-sm); font-weight: 700; color: var(--color-text); margin-block-start: var(--sp-2); }
-.hub-dialogue-stop { background: var(--color-danger); border-color: var(--color-danger); color: #fff; font-weight: 700; }
+/* زر الإيقاف: أحمر دلالي (صحيح لفعل مدمّر/إيقاف) — لكن النص كان أبيض
+   مكتوبًا hex صريحًا مخالفًا لقاعدة «لا hex في هذا الملف»؛ الآن توكن
+   أبيض ثابت في الثيمين (color-nav-text). */
+.hub-dialogue-stop { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-nav-text); font-weight: 700; }
 .hub-dialogue-stop:hover { filter: brightness(1.1); }
 .hub-msg--error { border-inline-start-color: var(--color-danger); background: var(--tint-danger); }
 .hub-msg-detail { margin-block-start: var(--sp-2); font-size: var(--fs-xs); color: var(--color-text-secondary); }

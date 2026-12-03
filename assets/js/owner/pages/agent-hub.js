@@ -216,6 +216,48 @@ function rebuildAgentNames() {
     for (const a of realAgents) if (a && a.id) next[a.id] = a.name;
     AGENT_NAME = next;
 }
+/* ── إعادة تسمية الوكلاء — دوال خالصة ──
+ * الاسم الجديد يُحفَظ على الخادم (rename_agent → عمود name في ai_agents)؛
+ * والـ slug والمعرّف لا يُمسَّان أبدًا — لا هنا ولا على الخادم. بعد نجاح
+ * الخادم تُحدَّث realAgents محليًا عبر renameAgentInList ثم rebuildAgentNames
+ * فتظهر التسمية الجديدة في كل موضع يقرأ AGENT_NAME (بطاقات، دليل، مشاركون،
+ * خط زمني، مؤلّف، سطر حالة النقاش، سجل النشاط).
+ */
+/** تحقق اسم وكيل جديد — 1–100 حرفًا بعد القصّ، بلا محارف تحكم. */
+function validateAgentName(name) {
+    const clean = typeof name === 'string' ? name.trim() : '';
+    if (!clean) return { ok: false, error: 'الاسم مطلوب — اكتب اسمًا غير فارغ.' };
+    if (clean.length > 100) return { ok: false, error: 'الاسم طويل جدًا — 100 حرف كحد أقصى.' };
+    if (/[\u0000-\u001F\u007F]/.test(clean)) return { ok: false, error: 'الاسم يحوي محارف غير مسموحة.' };
+    return { ok: true, name: clean };
+}
+/** قائمة وكلاء جديدة بالاسم الجديد — نسخة جديدة، والـ slug والـ id كما هما. */
+function renameAgentInList(agents, slug, newName) {
+    return (Array.isArray(agents) ? agents : []).map((a) =>
+        (a && a.slug === slug ? { ...a, name: newName } : a));
+}
+/** اسم العرض لمفتاح وكيل — من القائمة المسماة أولًا، ثم الافتراضي، ثم المفتاح نفسه. */
+function agentDisplayName(key, agents, fallback) {
+    const list = Array.isArray(agents) ? agents : [];
+    const found = list.find((a) => a && (a.id === key || a.slug === key));
+    if (found && found.name) return found.name;
+    if (fallback && typeof fallback[key] === 'string' && fallback[key]) return fallback[key];
+    return key;
+}
+/** نداء rename_agent — يعيد {ok, agent} أو {ok:false, error, notDeployed}.
+ * notDeployed صحيح عندما يرد الخادم الحي «action غير معروف» (الدالة v7
+ * بلا الإجراء الجديد حتى إعادة النشر بعد الدمج) — فتُظهر الواجهة خطأً
+ * صادقًا بلا نجاح وهمي. */
+async function renameAgentOnServer({ agentKey, newName, callRuntime } = {}) {
+    const runtime = callRuntime || callHubRuntime;
+    const r = await runtime(buildRuntimeBody('rename_agent', { agent_key: agentKey, name: newName }));
+    if (r.error) {
+        const msg = runtimeErrorNote(r.error) || 'خطأ غير معروف.';
+        return { ok: false, error: msg, notDeployed: /action غير معروف/.test(msg) };
+    }
+    if (!r.data || !r.data.agent) return { ok: false, error: 'رد غير متوقع من الخادم.' };
+    return { ok: true, agent: r.data.agent };
+}
 const MEM_CAT_LABEL = { project: 'سياق المشروع', conversation: 'سياق المحادثة', docs: 'وثائق تقنية', prefs: 'تفضيلات الوكلاء', decisions: 'قرارات واتفاقات', history: 'سجل المهام', kb: 'قاعدة المعرفة' };
 /** تسميات Phase 3 لأنواع الذاكرة ومستويات الوصول (مطابقة governance-core.js). */
 const MEMORY_TYPE_LABEL = { agent: 'وكيل', task: 'مهمة', conversation: 'محادثة', workspace: 'مساحة عمل', knowledge: 'معرفة' };
@@ -350,6 +392,7 @@ function renderAgents() {
             <div class="hub-agent-actions">
                 <button type="button" class="btn btn-outline btn-sm" data-agent-config="${esc(a.id)}">تكوين</button>
                 <button type="button" class="btn btn-outline btn-sm" data-agent-details="${esc(a.id)}">التفاصيل</button>
+                ${a.id === 'orchestrator' ? '' : `<button type="button" class="btn btn-outline btn-sm" data-agent-rename="${esc(a.id)}">إعادة تسمية</button>`}
                 <button type="button" class="btn btn-primary btn-sm" data-agent-open="${esc(a.id)}">فتح مساحة العمل</button>
             </div>
         </article>`).join('');
@@ -373,6 +416,7 @@ function renderAgents() {
             </div>
         </article>`).join('');
     $('agentCards').querySelectorAll('[data-agent-details]').forEach((b) => b.addEventListener('click', () => openAgentDetails(b.dataset.agentDetails)));
+    $('agentCards').querySelectorAll('[data-agent-rename]').forEach((b) => b.addEventListener('click', () => openRenameAgentDialog(b.dataset.agentRename)));
     $('agentCards').querySelectorAll('[data-agent-config]').forEach((b) => b.addEventListener('click', () => openIntegrationWizard(b.dataset.agentConfig)));
     $('agentCards').querySelectorAll('[data-agent-open]').forEach((b) => b.addEventListener('click', () => {
         const agent = [ORCHESTRATOR_AGENT, ...realAgents].find((a) => a.id === b.dataset.agentOpen);
@@ -406,6 +450,64 @@ function openAgentDetails(id) {
             <p class="panel-subtitle">${esc(a.note)}</p>
             <p class="panel-subtitle">مصدر البطاقة: صف ai_agents عبر agent-manager — والحالة من التوفر الحي فقط (hermes_status / mimo_status / تكامل المزوّد).</p>
         </div>`,
+    });
+}
+/**
+ * مودال إعادة تسمية وكيل — الاسم فقط، والـ slug لا يُعرض ولا يُعدَّل.
+ * النجاح: يُحدَّث realAgents محليًا وتُعاد كل العروض (بطاقات/دليل/مشاركون/
+ * مؤلّف/خط زمني/سطر النقاش) — والاسم الجديد يظهر فورًا لأنه يأتي من
+ * AGENT_NAME المُعاد بناؤه. الفشل: نص خطأ داخل المودال نفسه (بلا say —
+ * عدّاد مواقع say يبقى 64)؛ وإن ردّ الخادم «action غير معروف» فالرسالة
+ * صريحة: الإجراء غير منشور بعد ويعمل بعد إعادة نشر hub-agent-runtime
+ * عقب الدمج — لا نجاح وهمي أبدًا. المنسّق المحلي بلا زر (ليس صفًا).
+ */
+function openRenameAgentDialog(id) {
+    const a = realAgents.find((x) => x.id === id || x.slug === id);
+    if (!a) return;
+    const modal = openModal({
+        title: `إعادة تسمية «${a.name}»`,
+        html: `<div class="hub-form-grid">
+            <p class="panel-subtitle">الاسم الجديد يظهر في كل موضع يظهر فيه الوكيل (البطاقات، المشاركون، الخط الزمني، ذكاء الجلسة، سطر النقاش). المعرّف التقني <span dir="ltr">${esc(a.slug || a.id)}</span> لا يتغير أبدًا.</p>
+            <label>الاسم الجديد
+                <input type="text" class="form-control" id="renameAgentName" value="${esc(a.name)}" maxlength="100" autocomplete="off">
+            </label>
+            <p class="hub-secret-note" id="renameAgentError" hidden></p>
+            <div class="hub-approval-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="renameAgentSave">حفظ الاسم</button>
+                <button type="button" class="btn btn-outline btn-sm" id="renameAgentCancel">إلغاء</button>
+            </div>
+        </div>`,
+    });
+    $('renameAgentCancel').addEventListener('click', () => modal.close());
+    $('renameAgentSave').addEventListener('click', async () => {
+        const errEl = $('renameAgentError');
+        const input = $('renameAgentName');
+        const check = validateAgentName(input ? input.value : '');
+        if (!check.ok) {
+            if (errEl) { errEl.hidden = false; errEl.textContent = check.error; }
+            return;
+        }
+        const res = await renameAgentOnServer({ agentKey: a.slug || a.id, newName: check.name });
+        if (!res.ok) {
+            if (errEl) {
+                errEl.hidden = false;
+                errEl.textContent = res.notDeployed
+                    ? `تعذّرت إعادة التسمية: إجراء rename_agent غير منشور على الخادم بعد — أُعيد نشر hub-agent-runtime بعد الدمج ليعمل. (${res.error})`
+                    : `تعذّرت إعادة التسمية: ${res.error}`;
+            }
+            return;
+        }
+        realAgents = renameAgentInList(realAgents, a.slug, res.agent.name);
+        rebuildAgentNames();
+        renderAgents();
+        renderDirectory();
+        renderParticipants();
+        renderComposerTargets();
+        renderFlowAgents();
+        renderTimeline();
+        renderDialogueStatus();
+        renderSessionIntel();
+        modal.close();
     });
 }
 
@@ -468,12 +570,14 @@ function renderParticipants() {
     $('participantsList').innerHTML = [ORCHESTRATOR_AGENT, ...realAgents].map((a) => displayAgent(a)).map((a) => `
         <li class="hub-participant ${a.status === 'local' ? 'is-online' : ''}">
             <span class="hub-dot" aria-hidden="true"></span>
-            <span><strong>${esc(a.name)}</strong> <small>${esc(a.role)} · ${esc(a.activity)}</small></span>
+            <span class="hub-participant-main"><strong>${esc(a.name)}</strong> <small>${esc(a.role)} · ${esc(a.activity)}</small></span>
+            ${a.id === 'orchestrator' ? '' : `<button type="button" class="btn btn-outline btn-sm hub-rename-btn" data-participant-rename="${esc(a.id)}" title="إعادة تسمية الوكيل">تسمية</button>`}
         </li>`).join('') + `
         <li class="hub-participant is-online">
             <span class="hub-dot" aria-hidden="true"></span>
             <span><strong>أنت (المالك)</strong> <small>مشرف الجلسة · متصل</small></span>
         </li>`;
+    $('participantsList').querySelectorAll('[data-participant-rename]').forEach((b) => b.addEventListener('click', () => openRenameAgentDialog(b.dataset.participantRename)));
 }
 function renderTimeline() {
     if (!messages.length) {
@@ -756,6 +860,112 @@ function mapSessionEnvelopeToMessage(env) {
     const type = env.message_type === 'agent.delegation' ? 'delegation' : 'normal';
     const at = typeof env.created_at === 'string' ? env.created_at.slice(0, 16).replace('T', ' ') : '';
     return { from, type, text, taskId: env.task_id || '', at };
+}
+/* ── تصدير المحادثة — دوال خالصة + تنزيل من الخيط الحقيقي ──
+ * المصدر الوحيد هو list_messages للجلسة الحالية على الخادم (الخيط المشترك
+ * نفسه الذي تراه كل الأطراف) — لا الحالة المحلية وحدها؛ وفشل list_messages
+ * يعني لا ملف إطلاقًا بملاحظة صادقة. الملف يحمل معرّف الجلسة والتاريخ.
+ */
+/** اسم ملف التصدير — يعرّف الجلسة والتاريخ: agent-hub-session-<8>-<YYYYMMDD-HHmm>.md/json */
+function conversationExportFilename(sessionId, format, now) {
+    const d = now instanceof Date ? now : new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const short = String(sessionId || 'session').slice(0, 8);
+    return `agent-hub-session-${short}-${stamp}.${format === 'json' ? 'json' : 'md'}`;
+}
+/** تنسيق الخيط كـ Markdown — المتحدث + الوقت + الترتيب كما في الخيط. */
+function buildConversationExportMarkdown({ sessionId, sessionTitle, messages, names } = {}) {
+    const list = Array.isArray(messages) ? messages : [];
+    const labelMap = names || {};
+    const lines = [];
+    lines.push(`# ${sessionTitle || 'محادثة مساحة التعاون'}`);
+    lines.push('');
+    lines.push(`- معرّف الجلسة: ${sessionId || '—'}`);
+    lines.push(`- عدد الرسائل: ${list.length}`);
+    lines.push(`- صُدّرت: ${new Date().toISOString()}`);
+    lines.push('');
+    list.forEach((m, i) => {
+        const speaker = m.from === 'human' ? 'أنت (المالك)' : (labelMap[m.from] || m.from || '—');
+        lines.push(`## ${i + 1}. ${speaker}${m.at ? ` — ${m.at}` : ''}`);
+        lines.push('');
+        lines.push(String(m.text || ''));
+        lines.push('');
+    });
+    if (!list.length) lines.push('_لا رسائل في هذه الجلسة بعد._');
+    return lines.join('\n');
+}
+/** تنسيق الخيط كـ JSON — نفس الرسائل والترتيب، بهيكل آلي. */
+function buildConversationExportJson({ sessionId, sessionTitle, messages, names } = {}) {
+    const list = Array.isArray(messages) ? messages : [];
+    const labelMap = names || {};
+    return JSON.stringify({
+        session_id: sessionId || null,
+        session_title: sessionTitle || 'محادثة مساحة التعاون',
+        exported_at: new Date().toISOString(),
+        message_count: list.length,
+        messages: list.map((m, i) => ({
+            index: i + 1,
+            from: m.from || '',
+            speaker: m.from === 'human' ? 'أنت (المالك)' : (labelMap[m.from] || m.from || ''),
+            type: m.type || 'normal',
+            task_id: m.taskId || null,
+            at: m.at || '',
+            text: m.text || '',
+        })),
+    }, null, 2);
+}
+/** تنزيل نص كملف من المتصفح — بلا خادم وسيط. */
+function downloadTextFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+}
+/**
+ * تصدير خيط الجلسة الحالية من الخادم — يعيد {ok, filename, messageCount}
+ * أو {ok:false, reason:'no-session'|'server', error}. بلا جلسة مفتوحة لا
+ * ملف؛ وفشل list_messages لا ملف أيضًا (لا تصدير محلي صامت).
+ */
+async function exportWorkspaceConversation(format, { callRuntime } = {}) {
+    const runtime = callRuntime || callHubRuntime;
+    const session = (workspaceSession && workspaceSession.id) ? workspaceSession : workspaceSessionFromStore();
+    if (!session || !session.id) return { ok: false, reason: 'no-session' };
+    let rows;
+    try {
+        const r = await runtime(buildRuntimeBody('list_messages', { session_id: session.id }));
+        if (r.error || !r.data) throw new Error(runtimeErrorNote(r.error) || 'تعذّر تحميل رسائل الجلسة.');
+        rows = Array.isArray(r.data.messages) ? r.data.messages : [];
+    } catch (e) {
+        return { ok: false, reason: 'server', error: e?.message || 'خطأ غير معروف.' };
+    }
+    const mapped = rows.map(mapSessionEnvelopeToMessage)
+        .filter((m) => m && m.text && String(m.text).trim())
+        .map((m) => ({ from: m.from, type: m.type, taskId: m.taskId || '', at: m.at || '', text: m.text }));
+    const meta = { sessionId: session.id, sessionTitle: session.title || 'محادثة مساحة التعاون', messages: mapped, names: AGENT_NAME };
+    const fmt = format === 'json' ? 'json' : 'md';
+    const filename = conversationExportFilename(session.id, fmt);
+    const content = fmt === 'json' ? buildConversationExportJson(meta) : buildConversationExportMarkdown(meta);
+    downloadTextFile(filename, content, fmt === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8');
+    return { ok: true, filename, messageCount: mapped.length, format: fmt };
+}
+/** معالج زرّي التصدير — النتيجة ملاحظة نظام في الخط الزمني (بلا say). */
+async function onExportConversation(format) {
+    const res = await exportWorkspaceConversation(format);
+    if (res.ok) {
+        pushMessage('orchestrator', 'system', `صُدّرت المحادثة (${res.messageCount} رسالة) إلى ملف ${res.filename}.`);
+    } else if (res.reason === 'no-session') {
+        pushMessage('orchestrator', 'system', 'لا جلسة محادثة مفتوحة بعد — لا شيء لتصديره. ابدأ محادثة أولاً.');
+    } else {
+        pushMessage('orchestrator', 'system', `تعذّر تصدير المحادثة من الخادم: ${res.error || 'خطأ غير معروف.'} لم يُنزَّل أي ملف.`);
+    }
+    renderTimeline();
 }
 /** عدّادات لوحة «ذكاء الجلسة» — مقتصرة على مهام الجلسة وموافقاتها. */
 function sessionIntelCounts({ tasks, approvals, sessionId } = {}) {
@@ -1525,6 +1735,12 @@ async function runDialogue({ topic, participants, sessionId, nonce, sendOne, get
             } else if (result && result.kind === 'approval') {
                 skipped.add(key);
                 emit({ kind: 'turn-skipped', key, reason: 'approval', turn: turnNo, round: roundNo });
+            } else if (result && result.kind === 'local' && (result.reason === 'provider-not-configured' || result.reason === 'vanished')) {
+                // مزوّد اختفى أثناء النقاش (حُذف تكامله — كما حُذف ChatGPT حيًا):
+                // يُتخطّى دوره بلا عدّ فشل وبلا إيقاف الحلقة، والملاحظة الصادقة
+                // في onEvent تسمّيه. لا رمي هنا أبدًا.
+                skipped.add(key);
+                emit({ kind: 'turn-skipped', key, reason: 'vanished', turn: turnNo, round: roundNo });
             } else {
                 const raw = result && result.kind === 'timeout'
                     ? 'لم يصل رد الوكيل بعد — الرسالة محفوظة في الجلسة وسيظهر الرد عند إعادة فتح الصفحة.'
@@ -1548,25 +1764,31 @@ async function runDialogue({ topic, participants, sessionId, nonce, sendOne, get
         throw e;
     }
 }
-/** سطر حالة النقاش + الأزرار + قفل المؤلّف أثناء الجريان. */
+/** سطر حالة النقاش + الأزرار + المؤلّف — المؤلّف مفتوح أثناء الجريان
+ * لمشاركة المالك (انظر sendComposer: المداخلة تدخل الخيط المشترك ويقرأها
+ * الدور التالي)؛ فزر الإرسال يُعطَّل فقط أثناء إرسال جارٍ فعلًا. */
 function renderDialogueStatus() {
     const statusEl = $('dialogueStatus');
     const startBtn = $('dialogueStartBtn');
     const stopBtn = $('dialogueStopBtn');
+    const joinBtn = $('dialogueJoinBtn');
+    const joinHint = $('dialogueJoinHint');
     const sendBtn = $('composerSend');
     const textEl = $('composerText');
     const agentEl = $('composerAgent');
     if (startBtn) startBtn.hidden = dialogueState.running;
     if (stopBtn) stopBtn.hidden = !dialogueState.running;
-    if (sendBtn) sendBtn.disabled = dialogueState.running || composerSending;
-    if (textEl) textEl.disabled = dialogueState.running;
-    if (agentEl) agentEl.disabled = dialogueState.running;
+    if (joinBtn) joinBtn.hidden = !dialogueState.running;
+    if (joinHint) joinHint.hidden = !dialogueState.running;
+    if (sendBtn) sendBtn.disabled = composerSending;
+    if (textEl) textEl.disabled = false;
+    if (agentEl) agentEl.disabled = false;
     if (!statusEl) return;
     if (!dialogueState.running && !dialogueState.topic) { statusEl.hidden = true; statusEl.textContent = ''; return; }
     statusEl.hidden = false;
     if (dialogueState.running) {
         const current = dialogueState.current ? (AGENT_NAME[dialogueState.current] || dialogueState.current) : '—';
-        statusEl.textContent = `النقاش جارٍ — دور ${current} (الجولة ${dialogueState.rounds || 1}، الدور ${dialogueState.turns + 1}/${DIALOGUE_MAX_TURNS}) — رد ميمو يستغرق دقيقة أو دقيقتين. أوقف النقاش من زر «أوقف النقاش» في أي وقت.`;
+        statusEl.textContent = `النقاش جارٍ — دور ${current} (الجولة ${dialogueState.rounds || 1}، الدور ${dialogueState.turns + 1}/${DIALOGUE_MAX_TURNS}) — رد ميمو يستغرق دقيقة أو دقيقتين. يمكنك المشاركة من المؤلّف أدناه وسيرد الوكيل التالي على رسالتك؛ وأوقف النقاش من زر «أوقف النقاش» في أي وقت.`;
     } else {
         statusEl.textContent = `توقف النقاش — ${dialogueState.turns} دورًا في ${dialogueState.rounds} جولة.`;
     }
@@ -1646,7 +1868,11 @@ async function startDialogue() {
         } else if (ev.kind === 'turn-error') {
             pushMessage(ev.key, 'error', ev.action ? `${ev.headline} — ${ev.action}` : ev.headline, '', ev.detail || '');
         } else if (ev.kind === 'turn-skipped') {
-            pushMessage('orchestrator', 'system', `تخطّى النقاش دور ${(AGENT_NAME[ev.key] || ev.key)} هذه الجولة (${ev.reason === 'approval' ? 'بانتظار موافقة بشرية' : 'تعذّر'}).`);
+            if (ev.reason === 'vanished') {
+                pushMessage('orchestrator', 'system', `غادر ${(AGENT_NAME[ev.key] || ev.key)} النقاش — لم يعد مهيأً (حُذف تكامله) فتُخطّى دوره، ويتابع الباقون.`);
+            } else {
+                pushMessage('orchestrator', 'system', `تخطّى النقاش دور ${(AGENT_NAME[ev.key] || ev.key)} هذه الجولة (${ev.reason === 'approval' ? 'بانتظار موافقة بشرية' : 'تعذّر'}).`);
+            }
         }
         renderTimeline();
     };
@@ -1694,7 +1920,42 @@ async function startDialogue() {
 async function sendComposer(e) {
     e.preventDefault();
     if (composerSending) return;
-    if (dialogueState.running) { say('النقاش جارٍ — أوقف النقاش أولاً لإرسال رسالة.', 'error'); return; }
+    // مشاركة المالك أثناء نقاش جارٍ (بدل قفل المؤلّف القديم): الرسالة تدخل
+    // الخيط المشترك عبر send_message نفسه، والدور التالي يقرأها لأن
+    // getThread() في الحلقة حيّ (messages.slice() عند بناء كل موجه).
+    // لا يُلمَس عدّاد الأدوار/الجولات ولا علم الإيقاف؛ وإن كان دور ميمو
+    // جاريًا فالرسالة تُسجَّل الآن ويقرأها الدور الذي بعده — لا تُسقَط
+    // ولا تُرحَّل مكررة (تسجيل واحد هنا فقط، والحلقة لا تعيد دفع رسائل بشرية).
+    if (dialogueState.running) {
+        const text = $('composerText').value.trim();
+        if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
+        composerSending = true;
+        const sendBtn = $('composerSend');
+        if (sendBtn) sendBtn.disabled = true;
+        try {
+            pushMessage('human', 'normal', text);
+            $('composerText').value = '';
+            $('replyHint').hidden = true;
+            replyTo = null;
+            const sessionId = workspaceSession && workspaceSession.id ? workspaceSession.id : null;
+            if (!sessionId) {
+                pushMessage('orchestrator', 'system', 'لا جلسة نقاش مفتوحة لتسجيل مشاركتك — رسالتك ظاهرة هنا فقط، وسيقرأها الدور التالي من الخط الزمني.');
+            } else {
+                const fan = sharedFanOutTargets({ hermesStatus, drafts, mimoStatus, integrations: serverIntegrations });
+                const nonce = `interject:${Date.now()}-${msgSeq}`;
+                const rec = await recordSharedOwnerMessage({ sessionId, recipientKeys: fan.live, text, nonce });
+                if (!rec.recorded.length && rec.failed.length) {
+                    pushMessage('orchestrator', 'system', 'تعذّر تسجيل مشاركتك في الخيط المشترك على الخادم — ستظهر هنا، وسيقرأها الدور التالي من الخط الزمني المحلي فقط.');
+                }
+            }
+            renderTimeline();
+        } finally {
+            composerSending = false;
+            if (sendBtn) sendBtn.disabled = false;
+            renderDialogueStatus();
+        }
+        return;
+    }
     const text = $('composerText').value.trim();
     if (!text) { say('اكتب رسالة أولاً.', 'error'); return; }
     const target = $('composerAgent').value;
@@ -3545,6 +3806,10 @@ async function init() {
     // وضع النقاش المستمر — المالك يبدأ ويوقف؛ الحلقة في المتصفح.
     $('dialogueStartBtn').addEventListener('click', () => { void startDialogue(); });
     $('dialogueStopBtn').addEventListener('click', () => { stopDialogue(); });
+    // المشاركة في النقاش: تركيز المؤلّف (المفتوح أثناء الجريان) + التصدير من الخيط الحقيقي.
+    $('dialogueJoinBtn').addEventListener('click', () => { const t = $('composerText'); if (t) t.focus(); });
+    $('exportMdBtn').addEventListener('click', () => { void onExportConversation('md'); });
+    $('exportJsonBtn').addEventListener('click', () => { void onExportConversation('json'); });
     $('mentionBtn').addEventListener('click', () => {
         const target = $('composerAgent').value;
         const name = target ? `@${AGENT_NAME[target] || target} ` : '@';
