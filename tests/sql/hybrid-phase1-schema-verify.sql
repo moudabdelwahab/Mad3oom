@@ -83,21 +83,15 @@ begin
   select count(*) into v from pg_constraint
     where conrelid = 'public.ai_agent_permissions'::regclass and contype = 'f';
   if v <> 4 then raise exception 'SCHEMA: permissions must have 4 FKs, got %', v; end if;
-  -- اتجاه الحذف (قرار (ب)): علاقات RESTRICT للأب/الابن (confdeltype 'r')،
-  -- CASCADE للمالك البشري (confdeltype 'c'). لا SET NULL هنا إطلاقًا.
-  select count(*) into v from pg_constraint
-    where conrelid = 'public.ai_agent_relationships'::regclass and contype = 'f' and confdeltype = 'r';
-  if v <> 2 then raise exception 'SCHEMA: relationships must have 2 RESTRICT FKs (parent/child), got %', v; end if;
-  select count(*) into v from pg_constraint
-    where conrelid = 'public.ai_agent_relationships'::regclass and contype = 'f' and confdeltype = 'c';
-  if v <> 2 then raise exception 'SCHEMA: relationships must have 2 CASCADE FKs (owner/created_by), got %', v; end if;
+  -- اتجاه الحذف: علاقات SET NULL للأب/الابن، CASCADE للمالك البشري.
   if exists (select 1 from pg_constraint
       where conrelid = 'public.ai_agent_relationships'::regclass and contype = 'f'
-        and confdeltype = 'n') then
-    raise exception 'SCHEMA: relationships must have no SET NULL FK (decision B)';
+        and pg_get_constraintdef(oid) not ilike '%on delete set null%'
+        and pg_get_constraintdef(oid) not ilike '%on delete cascade%') then
+    raise exception 'SCHEMA: relationships FK delete rule unexpected';
   end if;
 end $$;
-\echo 'SCHEMA-V2 PASS: FK counts (4/2/4) + delete rules (RESTRICT x2 / CASCADE x2)'
+\echo 'SCHEMA-V2 PASS: FK counts (4/2/4)'
 
 -- ── CHECKs + UNIQUEs ────────────────────────────────────────────────────────
 do $$
@@ -179,23 +173,23 @@ begin
 end $$;
 \echo 'SCHEMA-V6 PASS: RLS enabled, exactly one SELECT policy per new table, no write policy'
 
--- ── FK nullability + RESTRICT + cycle serialization (قرار (ب) + مانع 2) ─────
+-- ── FK nullability + end-orphan trigger + cycle serialization (مانعا 1 و2) ─
 do $$
 begin
-  -- parent/child ‏NOT NULL‏ (قرار (ب))؛ وRESTRICT يفحص وجود الصف لا حالته.
+  -- parent/child قابلان لـ NULL عمدًا (FK SET NULL يحتاجه)؛ والإدراج بطرف
+  -- NULL يرفضه trigger لا CHECK (CHECK لا يمنع NULL).
   if exists (select 1 from information_schema.columns
       where table_name = 'ai_agent_relationships' and column_name in ('parent_agent_id', 'child_agent_id')
-        and is_nullable = 'YES') then
-    raise exception 'SCHEMA: relationships parent/child must be NOT NULL (decision B)';
+        and is_nullable = 'NO') then
+    raise exception 'SCHEMA: relationships parent/child must be nullable (SET NULL needs it)';
   end if;
-  -- بلا دالة/trigger إنهاء يتيم (أُلغيا مع البديل (أ)).
-  if exists (select 1 from pg_trigger
+  if not exists (select 1 from pg_trigger
       where tgrelid = 'public.ai_agent_relationships'::regclass
         and tgname = 'trg_end_orphaned_relationship' and not tgisinternal) then
-    raise exception 'SCHEMA: trg_end_orphaned_relationship must not exist (decision B)';
+    raise exception 'SCHEMA: trg_end_orphaned_relationship missing';
   end if;
-  if exists (select 1 from pg_proc where proname = 'end_orphaned_relationship') then
-    raise exception 'SCHEMA: end_orphaned_relationship() must not exist (decision B)';
+  if not exists (select 1 from pg_proc where proname = 'end_orphaned_relationship') then
+    raise exception 'SCHEMA: end_orphaned_relationship() missing';
   end if;
   -- قفل استشاري للتسلسل داخل prevent_agent_cycle().
   if not exists (select 1 from pg_proc where proname = 'prevent_agent_cycle'
@@ -203,6 +197,6 @@ begin
     raise exception 'SCHEMA: prevent_agent_cycle() must take the advisory lock';
   end if;
 end $$;
-\echo 'SCHEMA-V7 PASS: NOT NULL FKs + RESTRICT + advisory lock, no orphan trigger'
+\echo 'SCHEMA-V7 PASS: nullable FKs + end-orphan trigger + advisory lock'
 
 \echo 'HYBRID-SCHEMA-ALL-PASS'

@@ -490,84 +490,33 @@ begin
 end $$;
 \echo 'T168-U16 PASS: role NOT NULL (23502 on INSERT/UPDATE to NULL; default participant)'
 
--- ── T168-U17: حذف Parent مرفوض مع علاقة — والإنهاء لا يرفع الحجب (قرار (ب)) ─
--- البديل (ب): NOT NULL + ON DELETE RESTRICT. RESTRICT يفحص وجود صف يشير إلى
--- الوكيل لا حالته — فالإنهاء الصريح وحده لا يرفع الحجب (مثبت تنفيذًا
--- 2026-12-03 بسكربت مستقل قبل كتابة هذا الاختبار: حذف بعد الإنهاء → 23503
--- مجددًا). والطريق الوحيد لحذف الوكيل هو حذف صفوف علاقاته أولًا — وهذا
--- يمحو التاريخ (ثمن (ب) الموثق في HYBRID_FK_REWRITE_B_REPORT.md).
+-- ── T168-U17: حذف Parent له علاقة — الصف يبقى كتاريخ منتهٍ (مانع 1) ───────
 insert into public.ai_agents (id, slug, name, type, status)
 values ('a0000000-0000-0000-0000-000000000007', 'del-parent', 'Del Parent', 'sub_agent', 'stopped'),
        ('a0000000-0000-0000-0000-000000000008', 'del-child', 'Del Child', 'sub_agent', 'stopped');
 insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
 values ('a0000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-000000000008',
         '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
--- 1) حذف الأب مع علاقة نشطة → 23503.
-do $$
-begin
-  delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000007';
-  raise exception 'T168-U17: parent delete with active relationship succeeded';
-exception when foreign_key_violation then null; end $$;
--- 2) الوكيلان والصف بقوا سليمة بكلا المعرفين.
-do $$
-declare r record;
-begin
-  select * into r from public.ai_agent_relationships
-    where child_agent_id = 'a0000000-0000-0000-0000-000000000008';
-  if r.id is null then raise exception 'T168-U17: relationship row vanished after refused delete'; end if;
-  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000007' then raise exception 'T168-U17: parent_agent_id changed'; end if;
-  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000008' then raise exception 'T168-U17: child_agent_id changed'; end if;
-  if r.status is distinct from 'active' then raise exception 'T168-U17: row must still be active, got %', r.status; end if;
-end $$;
--- 3) إنهاء صريح للعلاقة.
-update public.ai_agent_relationships
-  set status = 'ended', ended_at = now(), ended_reason = 'agent_deleted'
-  where parent_agent_id = 'a0000000-0000-0000-0000-000000000007'
-    and child_agent_id = 'a0000000-0000-0000-0000-000000000008'
-    and status = 'active';
--- 4) حذف الأب بعد الإنهاء → ما زال 23503 (الإنهاء لا يرفع حجب RESTRICT).
-do $$
-begin
-  delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000007';
-  raise exception 'T168-U17: parent delete after ending succeeded (RESTRICT must still block)';
-exception when foreign_key_violation then null; end $$;
--- 5) الصف بقي بكلا المعرفين منتهيًا.
-do $$
-declare r record;
-begin
-  select * into r from public.ai_agent_relationships
-    where child_agent_id = 'a0000000-0000-0000-0000-000000000008';
-  if r.id is null then raise exception 'T168-U17: relationship row vanished after refused delete'; end if;
-  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000007' then raise exception 'T168-U17: parent_agent_id changed'; end if;
-  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000008' then raise exception 'T168-U17: child_agent_id changed'; end if;
-  if r.status is distinct from 'ended' then raise exception 'T168-U17: row must be ended, got %', r.status; end if;
-  if r.ended_reason is distinct from 'agent_deleted' then raise exception 'T168-U17: ended_reason must be agent_deleted, got %', r.ended_reason; end if;
-  if r.ended_at is null then raise exception 'T168-U17: ended_at must be set'; end if;
-end $$;
--- 6) الطريق الوحيد لحذف الأب: حذف صف العلاقة أولًا (وهذا يمحو التاريخ).
-delete from public.ai_agent_relationships
-  where parent_agent_id = 'a0000000-0000-0000-0000-000000000007'
-    and child_agent_id = 'a0000000-0000-0000-0000-000000000008';
 delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000007';
 do $$
+declare r record;
 begin
-  if exists (select 1 from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000007') then
-    raise exception 'T168-U17: parent agent still exists after row deletion';
-  end if;
-  if not exists (select 1 from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000008') then
-    raise exception 'T168-U17: child agent vanished';
-  end if;
+  select * into r from public.ai_agent_relationships
+    where child_agent_id = 'a0000000-0000-0000-0000-000000000008';
+  if r.id is null then raise exception 'T168-U17: relationship row vanished after parent delete'; end if;
+  if r.parent_agent_id is not null then raise exception 'T168-U17: parent_agent_id must be NULL after parent delete, got %', r.parent_agent_id; end if;
+  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000008' then raise exception 'T168-U17: child_agent_id changed'; end if;
+  if r.status is distinct from 'ended' then raise exception 'T168-U17: orphan row must be ended, got %', r.status; end if;
+  if r.ended_reason is distinct from 'parent_deleted' then raise exception 'T168-U17: ended_reason must be parent_deleted, got %', r.ended_reason; end if;
+  if r.ended_at is null then raise exception 'T168-U17: ended_at must be set'; end if;
 end $$;
--- 7) الطفل الباقي يستطيع أبًا جديدًا فورًا.
+-- الطفل الباقي يستطيع أبًا جديدًا فورًا (الصف اليتيم المنتهي لا يحجب الفهرس الجزئي).
 insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
 values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000008',
         '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
-\echo 'T168-U17 PASS: parent delete refused (23503) with active row AND after ending — only row deletion unblocks (history erased) + child re-parents'
+\echo 'T168-U17 PASS: deleting parent keeps history (ended/parent_deleted, parent NULL) + child re-parents'
 
--- ── T168-U18: حذف Child مرفوض مع علاقة — والإنهاء لا يرفع الحجب (قرار (ب)) ──
--- نفس نمط U17 للابن: الرفض 23503 مع علاقة نشطة، ثم الرفض مجددًا بعد الإنهاء
--- الصريح، والصف يبقى بكلا المعرفين منتهيًا؛ والطريق الوحيد لحذف الابن هو
--- حذف صف العلاقة أولًا (يمحو التاريخ)؛ ثم الأب الباقي يأخذ ابنًا جديدًا.
+-- ── T168-U18: حذف Child له علاقة — الصف يبقى كتاريخ منتهٍ (مانع 1) ────────
 insert into public.ai_agents (id, slug, name, type, status)
 values ('a0000000-0000-0000-0000-000000000009', 'del-parent-2', 'Del Parent 2', 'sub_agent', 'stopped'),
        ('a0000000-0000-0000-0000-000000000010', 'del-child-2', 'Del Child 2', 'sub_agent', 'stopped'),
@@ -575,66 +524,23 @@ values ('a0000000-0000-0000-0000-000000000009', 'del-parent-2', 'Del Parent 2', 
 insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
 values ('a0000000-0000-0000-0000-000000000009', 'a0000000-0000-0000-0000-000000000010',
         '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
--- 1) حذف الابن مع علاقة نشطة → 23503.
-do $$
-begin
-  delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000010';
-  raise exception 'T168-U18: child delete with active relationship succeeded';
-exception when foreign_key_violation then null; end $$;
--- 2) الوكيلان والصف بقوا بكلا المعرفين.
-do $$
-declare r record;
-begin
-  select * into r from public.ai_agent_relationships
-    where parent_agent_id = 'a0000000-0000-0000-0000-000000000009';
-  if r.id is null then raise exception 'T168-U18: relationship row vanished after refused delete'; end if;
-  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000009' then raise exception 'T168-U18: parent_agent_id changed'; end if;
-  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000010' then raise exception 'T168-U18: child_agent_id changed'; end if;
-  if r.status is distinct from 'active' then raise exception 'T168-U18: row must still be active, got %', r.status; end if;
-end $$;
--- 3) إنهاء صريح للعلاقة.
-update public.ai_agent_relationships
-  set status = 'ended', ended_at = now(), ended_reason = 'agent_deleted'
-  where parent_agent_id = 'a0000000-0000-0000-0000-000000000009'
-    and child_agent_id = 'a0000000-0000-0000-0000-000000000010'
-    and status = 'active';
--- 4) حذف الابن بعد الإنهاء → ما زال 23503 (الإنهاء لا يرفع حجب RESTRICT).
-do $$
-begin
-  delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000010';
-  raise exception 'T168-U18: child delete after ending succeeded (RESTRICT must still block)';
-exception when foreign_key_violation then null; end $$;
--- 5) الصف بقي بكلا المعرفين منتهيًا.
-do $$
-declare r record;
-begin
-  select * into r from public.ai_agent_relationships
-    where parent_agent_id = 'a0000000-0000-0000-0000-000000000009';
-  if r.id is null then raise exception 'T168-U18: relationship row vanished after refused delete'; end if;
-  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000009' then raise exception 'T168-U18: parent_agent_id changed'; end if;
-  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000010' then raise exception 'T168-U18: child_agent_id changed'; end if;
-  if r.status is distinct from 'ended' then raise exception 'T168-U18: row must be ended, got %', r.status; end if;
-  if r.ended_reason is distinct from 'agent_deleted' then raise exception 'T168-U18: ended_reason must be agent_deleted, got %', r.ended_reason; end if;
-  if r.ended_at is null then raise exception 'T168-U18: ended_at must be set'; end if;
-end $$;
--- 6) الطريق الوحيد لحذف الابن: حذف صف العلاقة أولًا (يمحو التاريخ).
-delete from public.ai_agent_relationships
-  where parent_agent_id = 'a0000000-0000-0000-0000-000000000009'
-    and child_agent_id = 'a0000000-0000-0000-0000-000000000010';
 delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000010';
 do $$
+declare r record;
 begin
-  if exists (select 1 from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000010') then
-    raise exception 'T168-U18: child agent still exists after row deletion';
-  end if;
-  if not exists (select 1 from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000009') then
-    raise exception 'T168-U18: parent agent vanished';
-  end if;
+  select * into r from public.ai_agent_relationships
+    where parent_agent_id = 'a0000000-0000-0000-0000-000000000009';
+  if r.id is null then raise exception 'T168-U18: relationship row vanished after child delete'; end if;
+  if r.child_agent_id is not null then raise exception 'T168-U18: child_agent_id must be NULL after child delete, got %', r.child_agent_id; end if;
+  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000009' then raise exception 'T168-U18: parent_agent_id changed'; end if;
+  if r.status is distinct from 'ended' then raise exception 'T168-U18: orphan row must be ended, got %', r.status; end if;
+  if r.ended_reason is distinct from 'child_deleted' then raise exception 'T168-U18: ended_reason must be child_deleted, got %', r.ended_reason; end if;
+  if r.ended_at is null then raise exception 'T168-U18: ended_at must be set'; end if;
 end $$;
--- 7) الأب الباقي يستطيع ابنًا جديدًا.
+-- الأب الباقي يستطيع ابنًا جديدًا (الفهرس الجزئي على الابن — لا حجب من جهة الأب).
 insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
 values ('a0000000-0000-0000-0000-000000000009', 'a0000000-0000-0000-0000-000000000011',
         '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
-\echo 'T168-U18 PASS: child delete refused (23503) with active row AND after ending — only row deletion unblocks (history erased) + parent takes a new child'
+\echo 'T168-U18 PASS: deleting child keeps history (ended/child_deleted, child NULL) + parent takes a new child'
 
 \echo 'HYBRID-168-ALL-PASS'
