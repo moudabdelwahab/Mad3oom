@@ -7,6 +7,8 @@
 -- التراجع نفسه يحتاج أمرًا صريحًا مستقلًا من محمود + تسجيل في سجل الهجرات.
 -- ----------------------------------------------------------------------------
 
+drop trigger if exists trg_end_orphaned_relationship on public.ai_agent_relationships;
+drop function if exists public.end_orphaned_relationship();
 drop trigger if exists trg_prevent_agent_cycle on public.ai_agent_relationships;
 drop function if exists public.prevent_agent_cycle();
 drop table if exists public.ai_agent_team_settings;

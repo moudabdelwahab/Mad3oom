@@ -456,4 +456,91 @@ values ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-0000000
 rollback;
 \echo 'T168-R7 PASS: service_role writes (BYPASSRLS, as in Supabase)'
 
+-- ── T168-U16: nullability عمود ai_session_participants.role (§0.2) ─────────
+-- العمود NOT NULL من 164 (ليس من 168) — وهذا مستقل عن nullable أعمدة FK
+-- في المانع 1. إدراج NULL مرفوض 23502؛ وتحديث صف قائم إلى NULL مرفوض
+-- والصف يبقى coordinator؛ وحذف الدور عند الإدراج يعطي participant.
+do $$
+begin
+  insert into public.ai_session_participants (session_id, agent_id, agent_key, role, status)
+  values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'null-role', NULL, 'active');
+  raise exception 'T168-U16: NULL role insert succeeded';
+exception when not_null_violation then null; end $$;
+do $$
+begin
+  update public.ai_session_participants set role = NULL
+    where session_id = 'c0000000-0000-0000-0000-000000000002' and agent_key = 'orchestrator';
+  raise exception 'T168-U16: update to NULL role succeeded';
+exception when not_null_violation then null; end $$;
+do $$
+declare v text;
+begin
+  select role into v from public.ai_session_participants
+    where session_id = 'c0000000-0000-0000-0000-000000000002' and agent_key = 'orchestrator';
+  if v is distinct from 'coordinator' then raise exception 'T168-U16: seeded coordinator row lost its role (got %)', v; end if;
+end $$;
+insert into public.ai_session_participants (session_id, agent_id, agent_key, status)
+values ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'default-role', 'active');
+do $$
+declare v text;
+begin
+  select role into v from public.ai_session_participants
+    where session_id = 'c0000000-0000-0000-0000-000000000001' and agent_key = 'default-role';
+  if v is distinct from 'participant' then raise exception 'T168-U16: omitted role must default to participant, got %', v; end if;
+end $$;
+\echo 'T168-U16 PASS: role NOT NULL (23502 on INSERT/UPDATE to NULL; default participant)'
+
+-- ── T168-U17: حذف Parent له علاقة — الصف يبقى كتاريخ منتهٍ (مانع 1) ───────
+insert into public.ai_agents (id, slug, name, type, status)
+values ('a0000000-0000-0000-0000-000000000007', 'del-parent', 'Del Parent', 'sub_agent', 'stopped'),
+       ('a0000000-0000-0000-0000-000000000008', 'del-child', 'Del Child', 'sub_agent', 'stopped');
+insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000007', 'a0000000-0000-0000-0000-000000000008',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000007';
+do $$
+declare r record;
+begin
+  select * into r from public.ai_agent_relationships
+    where child_agent_id = 'a0000000-0000-0000-0000-000000000008';
+  if r.id is null then raise exception 'T168-U17: relationship row vanished after parent delete'; end if;
+  if r.parent_agent_id is not null then raise exception 'T168-U17: parent_agent_id must be NULL after parent delete, got %', r.parent_agent_id; end if;
+  if r.child_agent_id is distinct from 'a0000000-0000-0000-0000-000000000008' then raise exception 'T168-U17: child_agent_id changed'; end if;
+  if r.status is distinct from 'ended' then raise exception 'T168-U17: orphan row must be ended, got %', r.status; end if;
+  if r.ended_reason is distinct from 'parent_deleted' then raise exception 'T168-U17: ended_reason must be parent_deleted, got %', r.ended_reason; end if;
+  if r.ended_at is null then raise exception 'T168-U17: ended_at must be set'; end if;
+end $$;
+-- الطفل الباقي يستطيع أبًا جديدًا فورًا (الصف اليتيم المنتهي لا يحجب الفهرس الجزئي).
+insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000008',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+\echo 'T168-U17 PASS: deleting parent keeps history (ended/parent_deleted, parent NULL) + child re-parents'
+
+-- ── T168-U18: حذف Child له علاقة — الصف يبقى كتاريخ منتهٍ (مانع 1) ────────
+insert into public.ai_agents (id, slug, name, type, status)
+values ('a0000000-0000-0000-0000-000000000009', 'del-parent-2', 'Del Parent 2', 'sub_agent', 'stopped'),
+       ('a0000000-0000-0000-0000-000000000010', 'del-child-2', 'Del Child 2', 'sub_agent', 'stopped'),
+       ('a0000000-0000-0000-0000-000000000011', 'del-child-3', 'Del Child 3', 'sub_agent', 'stopped');
+insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000009', 'a0000000-0000-0000-0000-000000000010',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+delete from public.ai_agents where id = 'a0000000-0000-0000-0000-000000000010';
+do $$
+declare r record;
+begin
+  select * into r from public.ai_agent_relationships
+    where parent_agent_id = 'a0000000-0000-0000-0000-000000000009';
+  if r.id is null then raise exception 'T168-U18: relationship row vanished after child delete'; end if;
+  if r.child_agent_id is not null then raise exception 'T168-U18: child_agent_id must be NULL after child delete, got %', r.child_agent_id; end if;
+  if r.parent_agent_id is distinct from 'a0000000-0000-0000-0000-000000000009' then raise exception 'T168-U18: parent_agent_id changed'; end if;
+  if r.status is distinct from 'ended' then raise exception 'T168-U18: orphan row must be ended, got %', r.status; end if;
+  if r.ended_reason is distinct from 'child_deleted' then raise exception 'T168-U18: ended_reason must be child_deleted, got %', r.ended_reason; end if;
+  if r.ended_at is null then raise exception 'T168-U18: ended_at must be set'; end if;
+end $$;
+-- الأب الباقي يستطيع ابنًا جديدًا (الفهرس الجزئي على الابن — لا حجب من جهة الأب).
+insert into public.ai_agent_relationships (parent_agent_id, child_agent_id, owner_id, created_by)
+values ('a0000000-0000-0000-0000-000000000009', 'a0000000-0000-0000-0000-000000000011',
+        '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111');
+\echo 'T168-U18 PASS: deleting child keeps history (ended/child_deleted, child NULL) + parent takes a new child'
+
 \echo 'HYBRID-168-ALL-PASS'

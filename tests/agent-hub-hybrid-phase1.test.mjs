@@ -89,6 +89,49 @@ test('168: role CHECK covers every role the runtime writes (coordinator fix)', (
   assert.match(runner, /reapply-coordinator verified/);
 });
 
+test('168: FK delete semantics — nullable + SET NULL + end-orphan trigger (blocker 1)', () => {
+  const sql = read(M168);
+  assert.match(sql, /parent_agent_id uuid references public\.ai_agents\(id\) on delete set null/);
+  assert.match(sql, /child_agent_id uuid references public\.ai_agents\(id\) on delete set null/);
+  assert.doesNotMatch(sql, /parent_agent_id uuid not null/);
+  assert.doesNotMatch(sql, /child_agent_id uuid not null/);
+  assert.match(sql, /trg_end_orphaned_relationship/);
+  assert.match(sql, /end_orphaned_relationship\(\)/);
+  assert.match(sql, /parent_deleted/);
+  assert.match(sql, /child_deleted/);
+  // التراجع يسقط الـ trigger والدالة الجديدين.
+  const r168 = read(R168);
+  assert.match(r168, /drop trigger if exists trg_end_orphaned_relationship/);
+  assert.match(r168, /drop function if exists public\.end_orphaned_relationship\(\)/);
+});
+
+test('168: cycle guard serializes concurrent writers — advisory lock (blocker 2)', () => {
+  const sql = read(M168);
+  assert.match(sql, /pg_advisory_xact_lock\(168, 1\)/);
+  assert.ok(exists('tests/hybrid-phase1-concurrency.sh'), 'missing concurrency test');
+  const runner = read('tests/hybrid-phase1-local-db.sh');
+  assert.match(runner, /hybrid-phase1-concurrency\.sh/);
+  const conc = read('tests/hybrid-phase1-concurrency.sh');
+  assert.match(conc, /pg_sleep/);
+  assert.match(conc, /HYBRID-CONCURRENCY-PASS/);
+});
+
+test('Runner safety — mktemp paths + loopback only + no inherited env (blocker 3)', () => {
+  const runner = read('tests/hybrid-phase1-local-db.sh');
+  assert.match(runner, /mktemp -d \/tmp\/hybrid-phase1-pgdata\./);
+  assert.match(runner, /mktemp \/tmp\/hybrid-phase1\./);
+  assert.match(runner, /PGHOST="127\.0\.0\.1"/);
+  assert.match(runner, /listen-address verified/);
+  // بلا وراثة بيئة مع قيمة افتراضية مسار: PGHOST/PGPORT بلا أي ${...:- وPGDATA/
+  // PGLOG بلا ${...:-/<مسار>. (ملاحظة: cleanup تستعمل ${PGDATA:-} و${PGLOG:-}
+  // بلا قيمة افتراضية — مرجع دفاعي لمسار mktemp فقط، لا وراثة بيئة.)
+  assert.doesNotMatch(runner, /\$\{PGHOST:-/);
+  assert.doesNotMatch(runner, /\$\{PGDATA:-\//);
+  assert.doesNotMatch(runner, /\$\{PGLOG:-\//);
+  assert.doesNotMatch(runner, /\$\{PGPORT:-/);
+  assert.ok(exists('tests/hybrid-phase1-runner-safety.sh'), 'missing runner safety test');
+});
+
 test('168: RLS is SELECT owner-or-admin only, no user write policy (§5)', () => {
   const sql = read(M168);
   assert.match(sql, /enable row level security/);
@@ -117,6 +160,8 @@ test('Rollback files drop only the new objects (§12)', () => {
   const r168 = read(R168);
   assert.match(r168, /drop trigger if exists trg_prevent_agent_cycle/);
   assert.match(r168, /drop function if exists public\.prevent_agent_cycle\(\)/);
+  assert.match(r168, /drop trigger if exists trg_end_orphaned_relationship/);
+  assert.match(r168, /drop function if exists public\.end_orphaned_relationship\(\)/);
   assert.match(r168, /drop table if exists public\.ai_agent_team_settings/);
   assert.match(r168, /drop table if exists public\.ai_agent_relationships/);
   assert.match(r168, /drop constraint if exists ai_session_participants_role_check/);
@@ -153,6 +198,8 @@ test('Local test harness exists and takes credentials only via env (no JWTs in f
     'tests/sql/hybrid-phase1-169.test.sql',
     'tests/sql/hybrid-phase1-schema-verify.sql',
     'tests/hybrid-phase1-local-db.sh',
+    'tests/hybrid-phase1-concurrency.sh',
+    'tests/hybrid-phase1-runner-safety.sh',
   ]) assert.ok(exists(f), `missing ${f}`);
   const all = ['tests/sql/hybrid-phase1-local-base.sql',
     'tests/sql/hybrid-phase1-local-grants.sql',
@@ -160,7 +207,9 @@ test('Local test harness exists and takes credentials only via env (no JWTs in f
     'tests/sql/hybrid-phase1-168.test.sql',
     'tests/sql/hybrid-phase1-169.test.sql',
     'tests/sql/hybrid-phase1-schema-verify.sql',
-    'tests/hybrid-phase1-local-db.sh'].map(read).join('\n');
+    'tests/hybrid-phase1-local-db.sh',
+    'tests/hybrid-phase1-concurrency.sh',
+    'tests/hybrid-phase1-runner-safety.sh'].map(read).join('\n');
   assert.doesNotMatch(all, /HUB_TEST_USER_[AB]_JWT|eyJ[A-Za-z0-9_-]{10,}/);
   assert.match(all, /request\.jwt\.claim\.sub/);
 });

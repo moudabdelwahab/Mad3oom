@@ -13,9 +13,12 @@
 #      ثم يعيد تطبيق 168/169 ويثبت عودتها (دورة تراجع/إعادة تطبيق).
 #   7. يوقف الخادم ويمسح بيانات /tmp (لا أثر دائم).
 #
-# الاتصال عبر متغيرات بيئة فقط (بلا كلمات مرور — مصادقة trust محلية):
-#   PGHOST (افتراضي 127.0.0.1)، PGPORT (افتراضي 54399)، PGUSER (postgres)،
-#   PGDATABASE (hybrid_phase1_test).
+# الاتصال والمسارات — مثبتة هنا، لا تُورَث من البيئة إطلاقًا (مانع 3):
+#   PGHOST مثبت 127.0.0.1 (لا ربط بواجهة عامة مع --auth=trust)؛ وPGPORT مثبت
+#   54399 (قيمة موروثة كانت قد توجّه `drop database` إلى خادم حقيقي)؛
+#   وPGUSER/PGDATABASE مثبتان؛ وPGDATA/PGLOG من mktemp وحده (مسارات جديدة
+#   مملوكة للمشغّل، ويُحذف ما أنشأه فقط). وPGBIN وحده قابل للتجاوز من
+#   البيئة (مسار الثنائيات فقط؛ قيمة خاطئة تُفشل فحص -x قبل أي عمل مدمر).
 # بلا JWTs إطلاقًا: الهويات مستخدمون محليون في auth.users + أدوار Postgres.
 # الخروج غير صفري عند أول فشل (set -euo pipefail + ON_ERROR_STOP).
 # ----------------------------------------------------------------------------
@@ -23,12 +26,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PGBIN="${PGBIN:-/usr/local/lib/python3.12/dist-packages/pgserver/pginstall/bin}"
-PGHOST="${PGHOST:-127.0.0.1}"
-PGPORT="${PGPORT:-54399}"
-PGUSER="${PGUSER:-postgres}"
-PGDATABASE="${PGDATABASE:-hybrid_phase1_test}"
-PGDATA="${PGDATA:-/tmp/hybrid-phase1-pgdata}"
-PGLOG="${PGLOG:-/tmp/hybrid-phase1.log}"
+PGHOST="127.0.0.1"
+PGPORT="54399"
+PGUSER="postgres"
+PGDATABASE="hybrid_phase1_test"
+PGDATA="$(mktemp -d /tmp/hybrid-phase1-pgdata.XXXXXX)"
+PGLOG="$(mktemp /tmp/hybrid-phase1.XXXXXX.log)"
 PGLIB="${PGBIN%/*}/lib"
 OS_USER="${PG_OS_USER:-nobody}"
 
@@ -51,22 +54,40 @@ run_as() {
 }
 
 cleanup() {
-  if [ -d "$PGDATA" ]; then
+  if [ -d "${PGDATA:-}" ]; then
     run_as "$PGBIN/pg_ctl" -D "$PGDATA" -m fast stop >/dev/null 2>&1 || true
   fi
-  rm -rf "$PGDATA" "$PGLOG"
+  # يُحذف ما أنشأه المشغّل وحده: مسارات mktemp تحت /tmp/hybrid-phase1-* فقط.
+  # أي قيمة خارج هذا النمط (مستحيلة بعد mktemp) تُرفَض صراحةً ولا تُحذف.
+  case "${PGDATA:-}" in
+    /tmp/hybrid-phase1-pgdata.*) rm -rf "$PGDATA" ;;
+    *) echo "CLEANUP-REFUSE: unexpected PGDATA, not deleting: ${PGDATA:-<unset>}" >&2 ;;
+  esac
+  case "${PGLOG:-}" in
+    /tmp/hybrid-phase1.*.log) rm -f "$PGLOG" ;;
+    *) echo "CLEANUP-REFUSE: unexpected PGLOG, not deleting: ${PGLOG:-<unset>}" >&2 ;;
+  esac
 }
 trap cleanup EXIT
 
-rm -rf "$PGDATA" "$PGLOG"
-mkdir -p "$PGDATA"
-chown "$OS_USER" "$PGDATA" 2>/dev/null || true
+# mktemp أنشأ المسارين أعلاه (جديدان، مملوكان للمشغّل) — بلا rm مسبق.
+# وإن شُغِّل المشغّل كـ root: الملكية لمستخدم Postgres غير الجذري.
+chown "$OS_USER" "$PGDATA" "$PGLOG" 2>/dev/null || true
 
 run_as "$PGBIN/initdb" -D "$PGDATA" -U "$PGUSER" --auth=trust >/dev/null
 run_as "$PGBIN/pg_ctl" -D "$PGDATA" -o "-p $PGPORT -k /tmp -h $PGHOST" -l "$PGLOG" start >/dev/null
 
-export PGHOST PGPORT PGUSER PGDATABASE
+export PGBIN PGHOST PGPORT PGUSER PGDATABASE
 PSQL=("$PGBIN/psql" -v ON_ERROR_STOP=1 -X -q)
+
+# إثبات الربط الحلقي: الخادم يجب أن يستمع على 127.0.0.1 فقط (لا 0.0.0.0/*).
+LISTEN_ADDR="$("${PSQL[@]}" -d postgres -tAc "show listen_addresses;" | tr -d '[:space:]')"
+LISTEN_PORT="$("${PSQL[@]}" -d postgres -tAc "show port;" | tr -d '[:space:]')"
+if [ "$LISTEN_ADDR" != "127.0.0.1" ] || [ "$LISTEN_PORT" != "54399" ]; then
+  echo "LISTEN-FAIL: listen_addresses=$LISTEN_ADDR port=$LISTEN_PORT (expected 127.0.0.1:54399)" >&2
+  exit 1
+fi
+echo "== listen-address verified: 127.0.0.1:54399 (loopback only)"
 
 "${PSQL[@]}" -d postgres -c "drop database if exists $PGDATABASE;" >/dev/null
 "$PGBIN/createdb" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" "$PGDATABASE" >/dev/null
@@ -89,6 +110,10 @@ run "grants"          tests/sql/hybrid-phase1-local-grants.sql
 run "test-168"        tests/sql/hybrid-phase1-168.test.sql
 run "test-169"        tests/sql/hybrid-phase1-169.test.sql
 
+# ── اختبار التزامن الحقيقي (§2.4، مانع 2): جلستان منفصلتان A→B مقابل B→A ──
+bash "$ROOT/tests/hybrid-phase1-concurrency.sh" \
+  || { echo 'CONCURRENCY-FAIL: see above' >&2; exit 1; }
+
 # ── التراجع (§12): 169 ثم 168، مع التحقق من الاختفاء النظيف ───────────────
 run "rollback-169"    migrations/_rollback/169_agent_permissions.down.sql
 "${PSQL[@]}" -d "$PGDATABASE" -tAc \
@@ -102,6 +127,9 @@ run "rollback-168"    migrations/_rollback/168_agent_relationships.down.sql
 "${PSQL[@]}" -d "$PGDATABASE" -tAc \
   "select count(*) from pg_proc where proname='prevent_agent_cycle';" \
   | grep -qx '0' || { echo 'ROLLBACK-168-FAIL: prevent_agent_cycle() still exists' >&2; exit 1; }
+"${PSQL[@]}" -d "$PGDATABASE" -tAc \
+  "select count(*) from pg_proc where proname='end_orphaned_relationship';" \
+  | grep -qx '0' || { echo 'ROLLBACK-168-FAIL: end_orphaned_relationship() still exists' >&2; exit 1; }
 "${PSQL[@]}" -d "$PGDATABASE" -tAc \
   "select count(*) from pg_constraint where conrelid='public.ai_session_participants'::regclass and conname='ai_session_participants_role_check';" \
   | grep -qx '0' || { echo 'ROLLBACK-168-FAIL: participants role CHECK still exists' >&2; exit 1; }

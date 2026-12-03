@@ -173,4 +173,30 @@ begin
 end $$;
 \echo 'SCHEMA-V6 PASS: RLS enabled, exactly one SELECT policy per new table, no write policy'
 
+-- ── FK nullability + end-orphan trigger + cycle serialization (مانعا 1 و2) ─
+do $$
+begin
+  -- parent/child قابلان لـ NULL عمدًا (FK SET NULL يحتاجه)؛ والإدراج بطرف
+  -- NULL يرفضه trigger لا CHECK (CHECK لا يمنع NULL).
+  if exists (select 1 from information_schema.columns
+      where table_name = 'ai_agent_relationships' and column_name in ('parent_agent_id', 'child_agent_id')
+        and is_nullable = 'NO') then
+    raise exception 'SCHEMA: relationships parent/child must be nullable (SET NULL needs it)';
+  end if;
+  if not exists (select 1 from pg_trigger
+      where tgrelid = 'public.ai_agent_relationships'::regclass
+        and tgname = 'trg_end_orphaned_relationship' and not tgisinternal) then
+    raise exception 'SCHEMA: trg_end_orphaned_relationship missing';
+  end if;
+  if not exists (select 1 from pg_proc where proname = 'end_orphaned_relationship') then
+    raise exception 'SCHEMA: end_orphaned_relationship() missing';
+  end if;
+  -- قفل استشاري للتسلسل داخل prevent_agent_cycle().
+  if not exists (select 1 from pg_proc where proname = 'prevent_agent_cycle'
+      and pg_get_functiondef(oid) ilike '%pg_advisory_xact_lock%') then
+    raise exception 'SCHEMA: prevent_agent_cycle() must take the advisory lock';
+  end if;
+end $$;
+\echo 'SCHEMA-V7 PASS: nullable FKs + end-orphan trigger + advisory lock'
+
 \echo 'HYBRID-SCHEMA-ALL-PASS'
