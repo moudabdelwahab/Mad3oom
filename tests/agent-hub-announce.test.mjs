@@ -198,6 +198,9 @@ const STUB_CTX = {
     name: 'ChatGPT',
     err: { message: 'boom' },
     error: { message: 'boom' },
+    // مواقع say الجديدة من ربط المؤلّف الحي (محادثة الخادم).
+    targetAgent: { name: 'Hermes Agent' },
+    target: 'hermes-agent',
     result: { ok: true, message: 'تم الاتصال بنجاح.', latencyMs: 12 },
     outcomeMsg: 'نجح اختبار الاتصال: تم الاتصال بنجاح. (12ms)',
     integrationId: 'openai',
@@ -250,9 +253,9 @@ test('(1) الـ wrapper say موجود بشكله الصحيح ووحيد، و�
     assert.match(src, /import \{[^}]*\bannounce\b[^}]*\} from '\/assets\/js\/owner\/owner-page\.js'/);
 });
 
-test('(1) عدد مواقع say هو 56 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
+test('(1) عدد مواقع say هو 60 بالضبط، وكلها نص غير فارغ ونبرة صالحة', () => {
     const sites = sayCallSites(pageJs());
-    assert.equal(sites.length, 56, `مواقع say: ${sites.length} (المتوقع 56) — ${sites.map((s) => s.line).join(',')}`);
+    assert.equal(sites.length, 60, `مواقع say: ${sites.length} (المتوقع 60) — ${sites.map((s) => s.line).join(',')}`);
     const tones = new Set(['info', 'success', 'error', undefined]);
     for (const s of sites) {
         const parts = splitTopArgs(s.args);
@@ -281,7 +284,7 @@ test('(1) الدالة المشتركة announce ما زالت تتوقع عنص
 
 /* ── (4) معالجة الأخطاء: say لا يرمي أبداً ────────────────────────── */
 
-test('(4) كل مواقع say الـ 56 تعمل بلا رمي مع العنصر الحقيقي', () => {
+test('(4) كل مواقع say الـ 60 تعمل بلا رمي مع العنصر الحقيقي', () => {
     const src = pageJs();
     for (const s of sayCallSites(src)) {
         const el = makeEl();
