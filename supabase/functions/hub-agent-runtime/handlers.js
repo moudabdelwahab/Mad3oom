@@ -53,6 +53,9 @@ export const HUB_RUNTIME_ACTIONS = [
     "create_session",
     // Hermes الداخلي: حالة الوكيل (فحص /health العام + has_key منطقي فقط).
     "hermes_status",
+    // ميمو (المساعد الداخلي): هل المتصل مفعّل في muse_account_activations؟
+    // قراءة فقط — بلا كتابة، وبلا أسرار في الرد.
+    "mimo_status",
     // المراقبة (Phase 3 — Stage 7): قراءة سجل التدقيق (ai_agent_activity)
     // للمالك/الإداري فقط — بلا كتابة من هذا الإجراء.
     "list_activity",
@@ -2326,6 +2329,23 @@ async function handleHermesStatus(deps, body) {
 }
 
 // ----------------------------------------------------------------------------
+// ميمو — المساعد الداخلي: تفعيل حساب المالك لبطاقة الواجهة
+// ----------------------------------------------------------------------------
+
+/**
+ * mimo_status: هل المتصل مفعّل لخدمة ميمو؟ قراءة فقط في
+ * muse_account_activations (owner_id + active) — نفس فحص muse-bubble.js.
+ * بلا كتابة وبلا أسرار؛ غياب الصف أو active=false تعني غير متاح.
+ */
+async function handleMimoStatus(deps, body) {
+    const caller = requireCaller(deps);
+    const db = deps.adminClient;
+    const row = await selectOne(db, "muse_account_activations", "*", [["owner_id", caller.userId]]);
+    const available = !!row && row.active === true;
+    return { status: 200, json: { available, activated: available } };
+}
+
+// ----------------------------------------------------------------------------
 // الموجّه
 // ----------------------------------------------------------------------------
 
@@ -2373,6 +2393,7 @@ export async function handleHubRuntime(deps, body) {
             case "create_session": return await handleCreateSession(deps, body);
             case "list_activity": return await handleListActivity(deps, body);
             case "hermes_status": return await handleHermesStatus(deps, body);
+            case "mimo_status": return await handleMimoStatus(deps, body);
             default: throw badRequest("action غير معروف.");
         }
     } catch (e) {
