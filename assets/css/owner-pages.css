@@ -194,6 +194,13 @@ body.owner-modal-open { overflow: hidden; }
 
 .owner-shell .admin-table th { color: var(--color-text-secondary); }
 
+/* صف عنوان مجموعة الحساب في جدول مفاتيح المالك (owner/integrations.html):
+   يفصل مفاتيح كل حساب عن غيرها داخل الجدول الواحد (170). */
+.owner-shell .admin-table .owner-group-row th {
+    text-align: start;
+    background: var(--owner-tint);
+}
+
 /* بطاقات المؤشرات في الصفحات المستقلة: نفس الحدّ الجانبي للوحة الرئيسية. */
 .owner-shell .kpi-grid .kpi { border-inline-start: 3px solid var(--owner-border); }
 

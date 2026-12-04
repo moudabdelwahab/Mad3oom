@@ -52,7 +52,7 @@ function resolveRows(table) {
 /** query builder قابل للسلسلة (chainable) وقابل للانتظار (thenable). */
 function builder(table, mode = 'select') {
     const state = {
-        table, filters: [], notFilters: [], gtFilters: [],
+        table, filters: [], notFilters: [], gtFilters: [], orFilters: [],
         single: false, maybeSingle: false, head: false, countMode: null, range: null
     };
 
@@ -88,6 +88,30 @@ function builder(table, mode = 'select') {
             else rows = rows.filter(r => String(r[col]) !== String(value));
         }
         if (state.isNull) rows = rows.filter(r => r[state.isNull] === null || r[state.isNull] === undefined);
+        // PostgREST ‎.or()‎: مجموعة شروط OR تُضاف AND مع باقي الفلاتر.
+        // تُستخدم من owner/integrations.html (170) لإخفاء المنتهية على مستوى الاستعلام.
+        if (state.orFilters.length) {
+            const orMatch = (r, [col, op, value]) => {
+                if (op === 'is' && value === 'null') return r[col] === null || r[col] === undefined;
+                if (op === 'is' && value === 'not-null') return r[col] !== null && r[col] !== undefined;
+                if (op === 'eq') return String(r[col]) === String(value);
+                if (op === 'neq') return String(r[col]) !== String(value);
+                if (op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte') {
+                    const a = Number(r[col]); const b = Number(value);
+                    if (Number.isFinite(a) && Number.isFinite(b)) {
+                        return op === 'gt' ? a > b : op === 'gte' ? a >= b : op === 'lt' ? a < b : a <= b;
+                    }
+                    const da = Date.parse(r[col]); const db = Date.parse(value);
+                    if (Number.isFinite(da) && Number.isFinite(db)) {
+                        return op === 'gt' ? da > db : op === 'gte' ? da >= db : op === 'lt' ? da < db : da <= db;
+                    }
+                    return op === 'gt' ? String(r[col]) > String(value) : op === 'gte' ? String(r[col]) >= String(value)
+                        : op === 'lt' ? String(r[col]) < String(value) : String(r[col]) <= String(value);
+                }
+                return false;
+            };
+            rows = rows.filter(r => state.orFilters.some(c => orMatch(r, c)));
+        }
 
         // العدّ قبل الترقيم: بيقلّد سلوك count:'exact' مع range في PostgREST
         const count = rows.length;
@@ -156,7 +180,16 @@ function builder(table, mode = 'select') {
         lt() { return api; },
         in(col, values) { state.filters.push([col, values]); return api; },
         is(col) { state.isNull = col; return api; },
-        or() { return api; },
+        or(expr) {
+            // 'col.op.value,col2.op2.value2' — القيم قد تحوي '.' (طوابع ISO)، فتُعاد ربطًا.
+            for (const cond of String(expr || '').split(',')) {
+                const parts = cond.split('.');
+                if (parts.length < 3) continue;
+                const [col, op, ...rest] = parts;
+                state.orFilters.push([col, op, rest.join('.')]);
+            }
+            return api;
+        },
         ilike() { return api; },
         order() { return api; },
         limit(n) { state.limit = n; return api; },
