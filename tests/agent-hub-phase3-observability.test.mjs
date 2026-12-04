@@ -378,7 +378,7 @@ test('(ج) handlers.js: لا نص خطأ خام في 500، ولا أسرار ف�
 
 test('(د) الواجهة: نشاط حي + أحداث أمان + قائمة إعادة محاولة + صحة مزوّدين + سجل تنفيذ', () => {
     const js = read('assets/js/owner/pages/agent-hub.js');
-    const html = read('owner/agent-hub.html');
+    const html = read('owner/agents.html');
     // النشاط الحي عبر list_activity في #activityTable نفسها (بلا حاوية منفصلة).
     assert.ok(js.includes('list_activity'), 'النشاط يُقرأ من list_activity');
     assert.ok(js.includes('loadServerActivity'), 'محمّل نشاط الخادم موجود');

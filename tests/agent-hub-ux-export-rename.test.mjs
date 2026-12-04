@@ -37,7 +37,7 @@ import { handleHubRuntime, HUB_RUNTIME_ACTIONS } from '../supabase/functions/hub
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const pageJs = () => read('assets/js/owner/pages/agent-hub.js');
-const pageHtml = () => read('owner/agent-hub.html');
+const pageHtml = () => read('owner/agents.html');
 const pageCss = () => read('assets/css/owner-agent-hub.css');
 const runtimeJs = () => read('supabase/functions/hub-agent-runtime/handlers.js');
 

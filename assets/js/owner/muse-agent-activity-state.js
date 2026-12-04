@@ -1,7 +1,7 @@
 /**
  * muse-agent-activity-state.js — منطق خالص مشترك بين صفحتي الوكيل الداخلي
- * في لوحة المالك: سجل نشاط الوكيل (owner/muse-activity-log.html) وصفحة
- * تفعيل الوكيل لحسابات تانية (owner/muse-activations.html).
+ * في لوحة المالك: سجل نشاط الوكيل (owner/muse-activity-log.html) وقسم
+ * تفعيل الوكيل لحسابات تانية في الصفحة الموحّدة (owner/agents.html#activations).
  *
  * لا نداءات شبكة هنا ولا قراءة DOM — دوال خالصة تُختبر في
  * tests/muse-agent-activity.test.mjs. صفحتا العرض تستوردان منها التسميات

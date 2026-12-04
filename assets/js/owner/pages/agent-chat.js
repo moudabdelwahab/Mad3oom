@@ -1,8 +1,9 @@
 /**
- * owner/agent-chat.html — شات الوكلاء في لوحة المالك.
+ * قسم «شات الوكلاء» في الصفحة الموحّدة owner/agents.html.
  *
- * نفس قشرة owner/agents.html (bootOwnerPage + platformAuthority isAdmin +
- * رسالة «للأدمن فقط»)، لكن المحتوى محادثة لا إدارة: منتقي وكلاء + محادثة.
+ * القشرة يبنيها منسّق الصفحة الموحّدة مرة واحدة ويمرّر isAdmin سياقًا؛
+ * وبلا سياق تُبنى هنا كما كان (bootOwnerPage + platformAuthority isAdmin +
+ * رسالة «للأدمن فقط»). المحتوى محادثة لا إدارة: منتقي وكلاء + محادثة.
  *
  * النقل: chatWithAgent من /agent-service.js (agent-manager `chat`) — لا نداء
  * مباشر لـ Hermes من المتصفح أبدًا، فالمفتاح لا يغادر الخادم.
@@ -142,7 +143,7 @@ function appendMessage(role, text, { typing = false } = {}) {
     return el;
 }
 
-/** فقاعة تلميح المفتاح: نص + رابط داخل اللوحة نفسها إلى /owner/agents.html. */
+/** فقاعة تلميح المفتاح: نص + رابط يفتح تبويب الوكلاء في الصفحة نفسها. */
 function appendMissingKeyHint() {
     const box = $('chatMessages');
     const empty = $('chatEmpty');
@@ -151,7 +152,8 @@ function appendMissingKeyHint() {
     el.className = 'msg hint';
     el.append(document.createTextNode('هذا الوكيل بلا مفتاح صالح — '));
     const link = document.createElement('a');
-    link.href = '/owner/agents.html';
+    link.href = '#agents';
+    link.dataset.agentsTabLink = 'agents';
     link.textContent = MISSING_KEY_HINT;
     el.append(link);
     box.appendChild(el);
@@ -173,7 +175,8 @@ function showPickerHint(htmlText, linkText) {
     hint.replaceChildren();
     hint.append(document.createTextNode(htmlText + ' — '));
     const link = document.createElement('a');
-    link.href = '/owner/agents.html';
+    link.href = '#agents';
+    link.dataset.agentsTabLink = 'agents';
     link.textContent = linkText;
     hint.append(link);
     hint.hidden = false;
@@ -336,9 +339,19 @@ function clearChat() {
     announce($('pageStatus'), 'بدأت محادثة جديدة', 'success');
 }
 
-(async function init() {
-    if (!await bootOwnerPage()) return;
-    const { isAdmin } = await platformAuthority();
+/**
+ * تهيئة قسم الشات — يستدعيها منسّق الصفحة الموحّدة عند أول تفعيل لتبويب
+ * الشات. context اختياري: إن وُجد { isAdmin } يُستخدم بلا إقلاع ثانٍ
+ * للقشرة؛ وإلا (استخدام مستقل) تُبنى القشرة هنا كما كان.
+ */
+export async function initAgentChatPage(context = null) {
+    let isAdmin;
+    if (context && typeof context.isAdmin === 'boolean') {
+        isAdmin = context.isAdmin;
+    } else {
+        if (!await bootOwnerPage()) return;
+        ({ isAdmin } = await platformAuthority());
+    }
     if (!isAdmin) {
         $('agentChatRoot').innerHTML = `
             <div class="not-authorized">
@@ -351,4 +364,4 @@ function clearChat() {
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
     $('btnClearChat').addEventListener('click', clearChat);
     await loadAgents();
-})();
+}

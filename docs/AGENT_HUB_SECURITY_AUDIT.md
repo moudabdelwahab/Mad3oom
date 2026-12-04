@@ -119,7 +119,7 @@ Hub مستقبلي لـ Telegram يمر عبره تلقائيًا. **لا حذف
 
 | المسار | البوابة | الدليل |
 |---|---|---|
-| صفحة Hub (`/owner/agent-hub.html`) | `bootOwnerPage()` — سياق مالك المنصة | عرض فقط؛ الخادم هو السلطة |
+| قسم Hub في الصفحة الموحّدة (`/owner/agents.html#hub`) | `bootOwnerPage()` — سياق مالك المنصة | عرض فقط؛ الخادم هو السلطة |
 | `hub-agent-runtime` (كل الإجراءات) | JWT مستخدم + `is_admin` حيث يلزم؛ owner-or-admin لكل صف (الغائب = 404) | `resolveCaller` + `loadTaskOr404` + اختبارات عزل (وهميات) |
 | `dispatch_claim` | `x-scheduler-secret` أو service_role داخلي فقط | فشل مغلق 503 بلا سرّ مضبوط؛ 403 بسرّ خاطئ |
 | `ai_agent_connections` / `ai_agent_capabilities` / `ai_hub_tools` | `is_admin()` فقط | سياسات RLS + رفض إنشاء مستخدم عادي (سكربت §2.3) |

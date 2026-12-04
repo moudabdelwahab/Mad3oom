@@ -3679,8 +3679,16 @@ function applyOwnerIsolation(boot) {
     }
 }
 
-async function init() {
-    const boot = await bootOwnerPage();
+/**
+ * سياق إقلاع مشترك يمرّره منسّق الصفحة الموحّدة (owner/agents.html) عند
+ * أول تفعيل لتبويب المركز — فيُستخدم بلا إقلاع ثانٍ للقشرة. بلا سياق
+ * تُبنى القشرة هنا كما كان (صفحة مستقلة).
+ */
+let sharedBoot = null;
+export function setAgentHubBoot(boot) { sharedBoot = boot; }
+
+export async function init() {
+    const boot = sharedBoot || await bootOwnerPage();
     if (!boot) return;
     dropLegacyDemoKeys();
     applyOwnerIsolation(boot);
@@ -3819,8 +3827,12 @@ async function init() {
     $('attachBtn').addEventListener('click', () => say('المرفقات غير متاحة بعد في مركز الوكلاء.', 'error'));
 }
 
-init().catch((err) => {
-    console.error('[AgentHub]', err);
-    say(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
-});
+// التشغيل الذاتي لصفحة المركز المستقلة فقط — في الصفحة الموحّدة
+// (data-owner-page="agents") يستدعي المنسّق init() عند أول تفعيل للتبويب.
+if (document.body?.dataset?.ownerPage === 'agent-hub') {
+    init().catch((err) => {
+        console.error('[AgentHub]', err);
+        say(`تعذّر تحميل مركز الوكلاء: ${err?.message || 'خطأ غير متوقع'}.`, 'error');
+    });
+}
 

@@ -24,7 +24,14 @@ import { handleHubRuntime, HUB_RUNTIME_ACTIONS } from '../supabase/functions/hub
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const pageJs = () => read('assets/js/owner/pages/agent-hub.js');
-const pageHtml = () => read('owner/agent-hub.html');
+const pageHtml = () => read('owner/agents.html');
+// قسم المركز وحده داخل الصفحة الموحّدة — فحوص «بلا عرض تجريبي» تخصّ
+// المركز: قسم الوكلاء يحوي بانر «وضع تجريبي محلي» قديمًا (يظهر فقط حين
+// تكون agent-manager غير منشورة) فلا يشمله الفحص.
+const hubSectionHtml = () => {
+    const html = pageHtml();
+    return html.slice(html.indexOf('id="agentsTab-hub"'), html.indexOf('id="pageStatus"'));
+};
 
 /* ── أدوات استخراج (نفس نمط باقي مجموعات Agent Hub) ── */
 
@@ -414,7 +421,7 @@ test('(6) list_integrations: بلا أي سر في الرد — العمود ا�
 /* ═══════════ (7) فحوصات سلكية ثابتة: لا بانر ولا بذور ولا لوحات مكررة ═══════════ */
 
 test('(7) HTML: بلا بانر عرض ولا كلمة تجريبي ولا لوحات خادم مكررة', () => {
-    const html = pageHtml();
+    const html = hubSectionHtml();
     assert.doesNotMatch(html, /hub-demo-notice/);
     assert.doesNotMatch(html, /نسخة عرض/);
     assert.doesNotMatch(html, /تجريبي/);
