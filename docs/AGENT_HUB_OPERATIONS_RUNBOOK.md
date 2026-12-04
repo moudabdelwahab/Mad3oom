@@ -9,7 +9,7 @@
 
 | المكوّن | الحالة الحية 2026-12-03 |
 |---|---|
-| الواجهة (`/owner/agent-hub.html`) | **غير منشورة بعد الدمج** — الفرع لم يُدمج في `main`؛ الحي على `main` نسخة Phase 1 |
+| الواجهة (قسم «مركز الوكلاء» في `/owner/agents.html#hub`) | **غير منشورة بعد الدمج** — الفرع لم يُدمج في `main`؛ الحي على `main` نسخة Phase 1 |
 | `hub-agent-runtime` | **v3 ACTIVE** (`verify_jwt: false`) — نُشرت في Stage 7 بعد dry-run (الهاش `98dfd67f…` == المنشور؛ علامات v3 في الجسم الحي) |
 | `ai-gateway` v31 / `manage-external-integration` v38 / `test-integration-connection` v32 / `agent-manager` v34 | منشورة، بلا تغيير في هذه المرحلة |
 | الهجرات | **164 مطبَّقة** (سجل `20261202235218`)؛ **165/166/167 مسودات فرع فقط** — لم تُطبَّق |

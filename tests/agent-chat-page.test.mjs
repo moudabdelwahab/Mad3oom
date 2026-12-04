@@ -1,5 +1,5 @@
 /**
- * اختبارات صفحة شات الوكلاء (owner/agent-chat.html).
+ * اختبارات قسم شات الوكلاء في الصفحة الموحّدة (owner/agents.html).
  *
  * نوعان من الفحوص (نفس نمط agent-manager-hermes.test.mjs و
  * agent-admin-page.test.mjs):
@@ -21,7 +21,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const pageJs = () => read('assets/js/owner/pages/agent-chat.js');
-const pageHtml = () => read('owner/agent-chat.html');
+const pageHtml = () => read('owner/agents.html');
 
 /* ── استخراج المنطق الخالص من agent-chat.js وتنفيذه ─────────────────── */
 
@@ -171,8 +171,9 @@ test('مسار الإرسال يميّز خطأ المفتاح ويعرض الت
     assert.match(js, /if \(isMissingKeyError\(err\)\)/);
     assert.match(js, /appendMissingKeyHint\(\)/);
     assert.match(js, /تعذّر إرسال الرسالة، حاول مجددًا/);
-    // فقاعة التلميح فيها رابط داخل اللوحة نفسها إلى صفحة الوكلاء.
-    assert.match(js, /link\.href = '\/owner\/agents\.html'/);
+    // فقاعة التلميح فيها رابط يفتح تبويب الوكلاء في الصفحة نفسها.
+    assert.match(js, /link\.href = '#agents'/);
+    assert.match(js, /link\.dataset\.agentsTabLink = 'agents'/);
     assert.match(js, /MISSING_KEY_HINT/);
 });
 
@@ -235,12 +236,14 @@ test('الإرسال عبر chatWithAgent من agent-service فقط', () => {
 test('قشرة المالك: نفس بوابة agents.html لا تحقق إدارة', () => {
     const html = pageHtml();
     const js = pageJs();
-    assert.match(html, /data-owner-page="agent-chat"/);
+    assert.match(html, /data-owner-page="agents"/);
     assert.match(html, /id="sidebar-container"/);
     assert.match(html, /id="ownerGate"/);
     assert.match(html, /id="ownerContent"/);
-    assert.match(html, /src="\/assets\/js\/owner\/pages\/agent-chat\.js"/);
-    assert.match(html, /شات الوكلاء - لوحة المالك/);
+    // قسم الشات وحدة مستقلة يستوردها منسّق الصفحة الموحّدة عند أول تفعيل
+    // للتبويب — لا وسم script مباشر لها في الـ HTML.
+    assert.match(read('assets/js/owner/pages/agents.js'), /import\('\/assets\/js\/owner\/pages\/agent-chat\.js'\)/);
+    assert.match(html, /<h1>شات الوكلاء<\/h1>/);
     assert.doesNotMatch(html, /checkAdminAuth|initSidebar|assets\/js\/admin\/auth\.js/);
     assert.doesNotMatch(html, /href="\/admin\/[^"]*\.html"/);
     assert.doesNotMatch(html, /robot\.css/);
@@ -252,7 +255,7 @@ test('قشرة المالك: نفس بوابة agents.html لا تحقق إدا�
 
 /* ── كل id يقرأه الـ JS موجود فعلاً في الصفحة ────────────────────────── */
 
-test('كل عنصر يطلبه agent-chat.js بالـ id موجود في agent-chat.html', () => {
+test('كل عنصر يطلبه agent-chat.js بالـ id موجود في agents.html', () => {
     const html = pageHtml();
     const js = pageJs();
     const ids = [...js.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]);

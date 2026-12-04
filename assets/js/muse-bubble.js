@@ -40,7 +40,7 @@ const MESSAGE_COLUMNS = 'id, role, content, created_at';
 const SESSION_COLUMNS = 'id, title, model_id, status, extensions, last_active_at, created_at';
 const QUOTA_REFRESH_MS = 30000;
 /** صفحات الشات الكاملة — لا تُركَّب الفقاعة فيها حتى لو أُضيف المحمّل خطأً. */
-const FULL_CHAT_PATHS = ['owner/muse-chat.html', 'owner/agent-chat.html', 'admin/inbox.html', 'admin/agent.html'];
+const FULL_CHAT_PATHS = ['owner/muse-chat.html', 'owner/agents.html', 'admin/inbox.html', 'admin/agent.html'];
 
 let ownerId = null;
 let sessionId = null;

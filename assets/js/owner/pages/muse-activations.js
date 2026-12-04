@@ -1,5 +1,8 @@
 /**
- * owner/muse-activations.html — صفحة تفعيل الوكيل لحسابات تانية.
+ * قسم «تفعيل الوكيل لحسابات تابعة» في الصفحة الموحّدة owner/agents.html.
+ *
+ * القشرة يبنيها منسّق الصفحة الموحّدة مرة واحدة ويمرّر الجلسة سياقًا؛
+ * وبلا سياق تُبنى هنا كما كان.
  *
  * القراءة: profiles (الحسابات) + muse_account_activations (سجل التفعيل).
  * غياب سجل التفعيل لحساب = غير مفعّل؛ لا افتراض تفعيل أبدًا، ولا حساب
@@ -179,8 +182,13 @@ async function toggleActivation(input) {
     document.querySelector(`input[data-owner-id="${CSS.escape(owner.id)}"]`)?.focus({ preventScroll: true });
 }
 
-(async function init() {
-    const booted = await bootOwnerPage();
+/**
+ * تهيئة قسم التفعيل — يستدعيها منسّق الصفحة الموحّدة عند أول تفعيل
+ * لتبويب التفعيل. context اختياري: إن وُجد { session } يُستخدم بلا إقلاع
+ * ثانٍ للقشرة؛ وإلا (استخدام مستقل) تُبنى القشرة هنا كما كان.
+ */
+export async function initMuseActivationsPage(context = null) {
+    const booted = context?.session ? { session: context.session } : await bootOwnerPage();
     if (!booted) return;
     ownerId = booted.session.user.id;
     $('museAccountsFilters').addEventListener('submit', (e) => { e.preventDefault(); page = 0; load(); });
@@ -188,4 +196,4 @@ async function toggleActivation(input) {
         .forEach(id => $(id).addEventListener('change', () => { page = 0; load(); }));
     $('museAccountsRefresh').addEventListener('click', () => { load(); say('تم التحديث.'); });
     load();
-})();
+}

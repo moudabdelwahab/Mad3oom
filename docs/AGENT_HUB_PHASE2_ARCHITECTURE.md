@@ -451,7 +451,7 @@ supabase/functions/hub-agent-runtime/index.ts         (جديد — محوّل D
 supabase/functions/hub-agent-runtime/handlers.js      (جديد — المنطق، بلا Deno)
 supabase/functions/hub-agent-runtime/runtime-core.js  (جديد — منطق خالص)
 assets/js/owner/pages/agent-hub.js                    (مسار الحفظ على الخادم + الاختبار الحقيقي + ربط runtime)
-owner/agent-hub.html                                  (لوحات مهام/مساحة عمل/موافقات الخادم)
+owner/agents.html                                  (قسم «مركز الوكلاء» — لوحات مهام/مساحة عمل/موافقات الخادم)
 migrations/165_agent_hub_meta_provider.sql            (جديد — لم تُطبَّق حيًا)
 migrations/166_agent_hub_runtime_orchestration.sql    (جديد — مسودة فقط، لم تُطبَّق حيًا)
 tests/agent-hub-phase2.test.mjs                       (جديد)

@@ -1,7 +1,7 @@
 /**
  * اختبارات صفحتي الوكيل الداخلي في لوحة المالك:
- * سجل نشاط الوكيل (owner/muse-activity-log.html) وصفحة تفعيل الوكيل
- * لحسابات تانية (owner/muse-activations.html).
+ * سجل نشاط الوكيل (owner/muse-activity-log.html) وقسم تفعيل الوكيل
+ * لحسابات تانية في الصفحة الموحّدة للوكلاء (owner/agents.html#activations).
  *
  * ما تحرسه هذه الاختبارات:
  *
@@ -32,7 +32,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const logHtml = () => read('owner/muse-activity-log.html');
 const logJs = () => read('assets/js/owner/pages/muse-activity-log.js');
-const actHtml = () => read('owner/muse-activations.html');
+const actHtml = () => read('owner/agents.html');
 const actJs = () => read('assets/js/owner/pages/muse-activations.js');
 const sidebarHtml = () => read('assets/components/owner-sidebar.html');
 
@@ -196,8 +196,10 @@ test('صفحة التفعيل: تقرأ profiles و muse_account_activations ف�
     for (const forbidden of ['ai_sessions', 'ai_session_messages', 'chat_sessions', 'chat_messages', 'chat-customer', 'SIE', 'tickets', 'whatsapp']) {
         assert.ok(!js.includes(forbidden), `صفحة التفعيل لا تلمس «${forbidden}»`);
     }
-    assert.match(actHtml(), /data-owner-page="muse-activations"/);
-    assert.match(actHtml(), /src="\/assets\/js\/owner\/pages\/muse-activations\.js"/);
+    assert.match(actHtml(), /data-owner-page="agents"/);
+    // قسم التفعيل وحدة مستقلة يستوردها منسّق الصفحة الموحّدة عند أول تفعيل
+    // للتبويب — لا وسم script مباشر لها في الـ HTML.
+    assert.match(read('assets/js/owner/pages/agents.js'), /import\('\/assets\/js\/owner\/pages\/muse-activations\.js'\)/);
     assert.match(actHtml(), /تفعيل الوكيل لحسابات تانية/);
     assert.match(actHtml(), /غير مفعّل/);
 });
@@ -216,21 +218,26 @@ test('صفحة التفعيل: المبدّل هو آلية التفعيل ال�
 
 /* ─────────────────── القائمة الجانبية والأنماط ─────────────────── */
 
-test('القائمة الجانبية: رابطا الصفحتين بعد شات Muse، وdata-page يطابق الملف', () => {
+test('القائمة الجانبية: سجل النشاط بعد شات Muse، ورابط الوكلاء الموحّد بدل صفحات الأقسام', () => {
     const html = sidebarHtml();
-    for (const [href, dataPage] of [
-        ['/owner/muse-activity-log.html', 'muse-activity-log'],
-        ['/owner/muse-activations.html', 'muse-activations'],
-    ]) {
-        assert.ok(html.includes(`href="${href}"`), `الرابط «${href}» غير موجود`);
-        assert.ok(html.includes(`data-page="${dataPage}"`), `data-page «${dataPage}» غير موجود`);
-        assert.ok(fs.existsSync(path.join(ROOT, href.replace(/^\//, ''))), `الصفحة غير موجودة: ${href}`);
-        assert.ok(fs.existsSync(path.join(ROOT, `assets/js/owner/pages/${dataPage}.js`)), `وحدة الصفحة غير موجودة: ${dataPage}`);
+    // سجل النشاط صفحة مستقلة باقية: الرابط + data-page + الملف + الوحدة.
+    assert.ok(html.includes('href="/owner/muse-activity-log.html"'), 'رابط سجل النشاط غير موجود');
+    assert.ok(html.includes('data-page="muse-activity-log"'), 'data-page سجل النشاط غير موجود');
+    assert.ok(fs.existsSync(path.join(ROOT, 'owner/muse-activity-log.html')), 'صفحة سجل النشاط غير موجودة');
+    assert.ok(fs.existsSync(path.join(ROOT, 'assets/js/owner/pages/muse-activity-log.js')), 'وحدة سجل النشاط غير موجودة');
+    // أقسام الوكلاء الأربعة في صفحة موحّدة واحدة — بلا روابط منفصلة لها.
+    for (const dead of ['/owner/muse-activations.html', '/owner/agent-chat.html', '/owner/agent-hub.html', '/owner/voice-studio.html']) {
+        assert.ok(!html.includes(`href="${dead}"`), `رابط محذوف ما زال في القائمة: ${dead}`);
     }
+    // رابط الوكلاء الموحّد موجود بملفه ووحدته.
+    assert.ok(html.includes('href="/owner/agents.html"'), 'رابط الوكلاء الموحّد غير موجود');
+    assert.ok(html.includes('data-page="agents"'), 'data-page الوكلاء غير موجود');
+    assert.ok(fs.existsSync(path.join(ROOT, 'owner/agents.html')), 'صفحة الوكلاء غير موجودة');
+    assert.ok(fs.existsSync(path.join(ROOT, 'assets/js/owner/pages/agents.js')), 'وحدة الوكلاء غير موجودة');
     const chatPos = html.indexOf('/owner/muse-chat.html');
     const logPos = html.indexOf('/owner/muse-activity-log.html');
-    const actPos = html.indexOf('/owner/muse-activations.html');
-    assert.ok(chatPos > 0 && logPos > chatPos && actPos > logPos, 'الصفحتان بعد شات Muse في مجموعة المنصة');
+    const agentsPos = html.indexOf('/owner/agents.html');
+    assert.ok(chatPos > 0 && logPos > chatPos && agentsPos > logPos, 'الترتيب: شات Muse ثم سجل النشاط ثم الوكلاء في مجموعة المنصة');
 });
 
 test('أنماط الصفحتين: مبدّل التفعيل وشارات الحالة موجودة', () => {

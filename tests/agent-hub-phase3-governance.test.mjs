@@ -680,7 +680,7 @@ test('(5) الإجراءات الجديدة مسجلة في الموجّه؛ و�
 });
 
 test('(5) الواجهة: كل معرّفات Phase 3 موجودة في HTML ومربوطة في JS', () => {
-    const html = read('owner/agent-hub.html');
+    const html = read('owner/agents.html');
     const js = read('assets/js/owner/pages/agent-hub.js');
     for (const id of ['memoryList', 'refreshServerMemoryBtn', 'newMemoryBtn',
         'serverUsageBlock', 'refreshServerUsageBtn', 'budgetList', 'budgetForm',

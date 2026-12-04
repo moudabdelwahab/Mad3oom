@@ -22,7 +22,14 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const pageJs = () => read('assets/js/owner/pages/agent-hub.js');
-const pageHtml = () => read('owner/agent-hub.html');
+const pageHtml = () => read('owner/agents.html');
+// قسم المركز وحده داخل الصفحة الموحّدة — فحوص «بلا عرض تجريبي» تخصّ
+// المركز: قسم الوكلاء يحوي بانر «وضع تجريبي محلي» قديمًا (يظهر فقط حين
+// تكون agent-manager غير منشورة) فلا يشمله الفحص.
+const hubSectionHtml = () => {
+    const html = pageHtml();
+    return html.slice(html.indexOf('id="agentsTab-hub"'), html.indexOf('id="pageStatus"'));
+};
 const workspaceJs = () => read('assets/js/owner/owner-workspace.js');
 
 // الدالة المشتركة announce الحقيقية — مستخرَجة من owner-workspace.js نفسه
@@ -982,7 +989,7 @@ test('(14) دورة حياة المودال: كل مسار نجاح يغلق ب�
 /* ── (15) حدود Demo/حقيقي ────────────────────────────────────────── */
 
 test('(15) حدود حقيقي/محلي: approve_* موسومة، والتدقيق من الخادم، والـ KPIs حيّة بلا أرقام مختلقة', () => {
-    const html = pageHtml();
+    const html = hubSectionHtml();
     const src = pageJs();
     // كل مفاتيح approve_* الأربعة تحمل شارة «مفروضة من الخادم» (Phase 3:
     // الخادم يفرض الموافقة — أُزيلت شارة «غير منفذة — عرض فقط» القديمة).
