@@ -4,7 +4,8 @@
  *
  * ما يثبته: وجود الملفات + أسماؤها + محتواها الأساسي (الجداول، الدالة،
  * الـ trigger، الفهارس الجزئية، سياسات RLS، الـ12 صلاحية، ملفات التراجع)
- * + حدود النطاق المجمد (§19): بلا 170+، بلا تعديل ai_agents، بلا
+ * + حدود النطاق المجمد (§19): بلا 171+ (170 صارت ترحيل حذف مفاتيح API
+ * المعتمد، خارج Hybrid)، بلا تعديل ai_agents، بلا
  * Edge Functions/runtime/cron، بلا حذف سجلات مكررة، بلا تنفيذ أدوات.
  *
  * لا يغني عن الاختبارات التنفيذية (tests/sql/hybrid-phase1-*.test.sql
@@ -35,9 +36,10 @@ const PERMISSIONS_12 = [
 
 test('Phase 1: migration + rollback files exist (repo naming NNN_name.sql)', () => {
   for (const f of [M168, M169, R168, R169]) assert.ok(exists(f), `missing ${f}`);
-  // بلا ملفات 170+ في هذا الفرع.
+  // النطاق المجمّد لـ Phase 1 كان «بلا 170+»؛ 170 صارت ترحيل حذف مفاتيح API
+  // المعتمد (خارج Hybrid) — فالحدّ الآن 171+.
   const migs = fs.readdirSync(path.join(ROOT, 'migrations'));
-  assert.ok(!migs.some((m) => /^17[0-9]_/.test(m) || /^18[0-9]_/.test(m)), '170+ migration present');
+  assert.ok(!migs.some((m) => /^17[1-9]_/.test(m) || /^18[0-9]_/.test(m)), '171+ migration present');
 });
 
 test('168: relationships table is the single source of truth (§2.2, decision 5)', () => {

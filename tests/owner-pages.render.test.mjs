@@ -882,6 +882,42 @@ test('التكاملات: إيقاف مفتاح يكتب is_active و revoked_at
     await context.close();
 });
 
+test('التكاملات (170): مفاتيح كل حساب مجمّعة، والمنتهية لا تظهر أصلًا', { skip: !chromiumPath }, async () => {
+    const fx = fixtures();
+    const future = new Date(Date.now() + 30 * 864e5).toISOString();
+    const past = new Date(Date.now() - 864e5).toISOString();
+    fx.tables.api_tokens = [
+        { id: 'k1', user_id: CUSTOMER, name: 'مفتاح الموقع', is_active: true, revoked_at: null, usage_count: 12, credential_type: 'api_key',
+          secret_last_four: 'abcd', created_at: '2026-09-01T00:00:00Z', last_used_at: '2026-10-25T00:00:00Z', expires_at: future },
+        { id: 'k2', user_id: CUSTOMER, name: 'مفتاح منتهي', is_active: true, revoked_at: null, usage_count: 3, credential_type: 'api_key',
+          secret_last_four: 'efgh', created_at: '2026-09-02T00:00:00Z', expires_at: past },
+        { id: 'k3', user_id: ADMIN, name: 'مفتاح الإدارة', is_active: true, revoked_at: null, usage_count: 0, credential_type: 'api_key',
+          secret_last_four: 'ijkl', created_at: '2026-09-01T00:00:00Z', expires_at: future },
+        { id: 'k4', user_id: ADMIN, name: 'مفتاح موقوف', is_active: false, revoked_at: '2026-10-01T00:00:00Z', usage_count: 0,
+          secret_last_four: 'mnop', created_at: '2026-09-03T00:00:00Z', expires_at: future }
+    ];
+    const { page, context, errors } = await openPage(browser, baseUrl, 'integrations', fx);
+    await page.waitForSelector('#tokensTable table');
+    // المنتهي لا يظهر أصلًا — لا باسمه ولا بعلامة «منتهٍ»؛ والحيّان يظهران
+    const tokensText = await page.textContent('#tokensTable');
+    assert.doesNotMatch(tokensText, /مفتاح منتهي/);
+    assert.doesNotMatch(tokensText, /منتهٍ/);
+    assert.match(tokensText, /مفتاح الموقع/);
+    assert.match(tokensText, /مفتاح الإدارة/);
+    // مجمّعة لكل حساب: عنوانان فرعيان، وثلاثة صفوف مفاتيح
+    assert.equal(await page.locator('.owner-group-row').count(), 2);
+    assert.match(await page.locator('.owner-group-row').nth(0).textContent(), /عميل أ/);
+    assert.match(await page.locator('.owner-group-row').nth(1).textContent(), /إداري/);
+    assert.equal(await page.locator('#tokensTable tbody tr:not(.owner-group-row)').count(), 3);
+    // المؤشرات: «موقوفة» لا «موقوفة أو منتهية»، وقيمتها 1 (الموقوف وحده)
+    const kpis = await page.textContent('#integrationsKpis');
+    assert.match(kpis, /موقوفة/);
+    assert.doesNotMatch(kpis, /موقوفة أو منتهية/);
+    assert.match(kpis, /موقوفة\s*[1١]/);
+    assert.deepEqual(errors, []);
+    await context.close();
+});
+
 test('أكواد المرور: الكود القصير لا يُرسل، والإنشاء والتعطيل عبر دوال المالك', { skip: !chromiumPath }, async () => {
     const { page, context } = await openPage(browser, baseUrl, 'passcodes', fixtures());
     await page.waitForSelector('[data-code="p1"]');

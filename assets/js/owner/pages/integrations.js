@@ -3,6 +3,8 @@
  *
  *   • api_tokens: «Admin can view/update any api token» ← is_admin() (المالك في سياقه). الكتابة هنا الإيقاف
  *     والتفعيل وحدهما (is_active/revoked_at)؛ أعمدة الاعتماد مرفوضة لكل JWT بحارس 110 مهما أُرسل.
+ *   • المنتهية لا تُعرض أصلًا: فلتر على مستوى الاستعلام + حذف نهائي يومي
+ *     (الترحيل 170)؛ والجدول مجمّع لكل حساب — الفصل مرئي، والإنفاذ في RLS.
  *   • api_token_usage_logs: القراءة ← is_admin().
  *   • external_integrations: القراءة لنطاق platform للجميع، والتحديث لنطاق platform ← is_admin(). الأعمدة
  *     مسمّاة: credentials_encrypted لا تُطلب أبدًا.
@@ -48,6 +50,9 @@ async function loadTokens() {
     try {
         ({ data, error } = await supabase.from('api_tokens')
             .select('id, user_id, name, description, is_active, revoked_at, expires_at, created_at, last_used_at, usage_count, credential_type, created_by_role, secret_last_four')
+            // المنتهية لا تُعرض أصلًا: فلتر على مستوى الاستعلام (170) — حزام أمان
+            // مع الحذف النهائي اليومي في القاعدة، فمفتاح ينتهي بين جولتي حذف لا يظهر.
+            .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString())
             .order('created_at', { ascending: false }));
     } catch (err) {
         error = err;
@@ -56,6 +61,32 @@ async function loadTokens() {
     tokens = data || [];
     await loadPeople(tokens.map(t => t.user_id));
     renderTokens();
+}
+
+const TOKEN_COLS = ['المفتاح', 'صاحبه', 'النوع', 'الحالة', 'الاستخدام', 'آخر استخدام', ''];
+
+/** صف مفتاح واحد — المنتهي لا يصل هنا أصلًا (فلتر الاستعلام + حذف 170). */
+function tokenRow(t) {
+    const p = people.get(t.user_id);
+    const live = tokenLive(t);
+    return `<tr>
+            <td><div class="owner-account">
+                <span class="owner-account-name">${esc(t.name || '—')}</span>
+                ${t.secret_last_four ? `<span class="owner-account-email owner-mono">••••${esc(t.secret_last_four)}</span>` : ''}
+            </div></td>
+            <td><div class="owner-account">
+                <span class="owner-account-name">${esc(p?.full_name || p?.email || t.user_id)}</span>
+                <span class="owner-account-email">${esc(label(ROLE_LABELS, p?.role))}</span>
+            </div></td>
+            <td>${esc(t.credential_type || '—')}</td>
+            <td>${live ? '<span class="pill status-resolved">فعّال</span>'
+                : '<span class="pill status-rejected">موقوف</span>'}</td>
+            <td>${esc(num(t.usage_count || 0))}</td>
+            <td>${esc(when(t.last_used_at))}</td>
+            <td>${t.is_active && !t.revoked_at
+                ? `<button type="button" class="btn btn-outline btn-sm" data-token="${esc(t.id)}" data-active="false">إيقاف</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" data-token="${esc(t.id)}" data-active="true">تفعيل</button>`}</td>
+        </tr>`;
 }
 
 function renderTokens() {
@@ -69,30 +100,28 @@ function renderTokens() {
         return [t.name, p?.full_name, p?.email].some(v => String(v || '').toLowerCase().includes(term));
     });
     const box = $('tokensTable');
-    box.innerHTML = table(['المفتاح', 'صاحبه', 'النوع', 'الحالة', 'الاستخدام', 'آخر استخدام', ''], rows, t => {
-        const p = people.get(t.user_id);
-        const live = tokenLive(t);
-        const expired = t.expires_at && new Date(t.expires_at) <= new Date();
-        return `<tr>
-            <td><div class="owner-account">
-                <span class="owner-account-name">${esc(t.name || '—')}</span>
-                ${t.secret_last_four ? `<span class="owner-account-email owner-mono">••••${esc(t.secret_last_four)}</span>` : ''}
-            </div></td>
-            <td><div class="owner-account">
-                <span class="owner-account-name">${esc(p?.full_name || p?.email || t.user_id)}</span>
-                <span class="owner-account-email">${esc(label(ROLE_LABELS, p?.role))}</span>
-            </div></td>
-            <td>${esc(t.credential_type || '—')}</td>
-            <td>${live ? '<span class="pill status-resolved">فعّال</span>'
-                : expired ? '<span class="pill status-neutral">منتهٍ</span>'
-                : '<span class="pill status-rejected">موقوف</span>'}</td>
-            <td>${esc(num(t.usage_count || 0))}</td>
-            <td>${esc(when(t.last_used_at))}</td>
-            <td>${expired ? '' : t.is_active && !t.revoked_at
-                ? `<button type="button" class="btn btn-outline btn-sm" data-token="${esc(t.id)}" data-active="false">إيقاف</button>`
-                : `<button type="button" class="btn btn-primary btn-sm" data-token="${esc(t.id)}" data-active="true">تفعيل</button>`}</td>
-        </tr>`;
-    }, { empty: tokens.length ? 'لا مفاتيح مطابقة.' : 'لا مفاتيح واجهة برمجية على المنصة.' });
+    if (!rows.length) {
+        // بلا صفوف: نفس حالة الفراغ كما قبل، بنفس الأعمدة.
+        box.innerHTML = table(TOKEN_COLS, [], tokenRow, { empty: tokens.length ? 'لا مفاتيح مطابقة.' : 'لا مفاتيح واجهة برمجية على المنصة.' });
+    } else {
+        // مجمّعة لكل حساب: عنوان فرعي للحساب ثم مفاتيحه (170) — الفصل مرئي،
+        // والإنفاذ نفسه في RLS لا في العرض. الترتيب: ظهور الحساب الأول أولًا.
+        const groups = new Map();
+        for (const t of rows) {
+            if (!groups.has(t.user_id)) groups.set(t.user_id, []);
+            groups.get(t.user_id).push(t);
+        }
+        box.innerHTML = `<div class="table-container">
+            <table class="admin-table">
+                <thead><tr>${TOKEN_COLS.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>
+                <tbody>${[...groups.entries()].map(([userId, groupRows]) => {
+                    const p = people.get(userId);
+                    const head = `${esc(p?.full_name || p?.email || userId)}${p?.role ? ` — ${esc(label(ROLE_LABELS, p.role))}` : ''}`;
+                    return `<tr class="owner-group-row"><th colspan="7" scope="rowgroup">${head}</th></tr>`
+                        + groupRows.map(tokenRow).join('');
+                }).join('')}</tbody>
+            </table></div>`;
+    }
 
     box.querySelectorAll('[data-token]').forEach(b => b.addEventListener('click', () =>
         setToken(tokens.find(t => t.id === b.dataset.token), b.dataset.active === 'true', b)));
@@ -201,7 +230,7 @@ function renderKpis() {
     const mcpConnected = mcpServers.filter(s => s.status === 'connected').length;
     $('integrationsKpis').innerHTML = kpis([
         ['مفاتيح الواجهة البرمجية الفعّالة', num(live), 'kpi--success'],
-        ['موقوفة أو منتهية', num(tokens.length - live), ''],
+        ['موقوفة', num(tokens.length - live), ''],
         ['استُخدمت خلال 7 أيام', num(usedWeek), 'kpi--info'],
         ['تكاملات المنصة المفعّلة', num(platform.filter(i => i.is_active).length), ''],
         ['آخر اختبار فاشل', num(failing), failing ? 'kpi--danger' : ''],
