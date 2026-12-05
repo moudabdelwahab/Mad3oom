@@ -1,7 +1,27 @@
 /**
- * Centralized Error Logging System - Frontend Tracker v2.2
+ * Centralized Error Logging System - Frontend Tracker v2.3
  * Project: mad3oom.com
  * Author: Senior Full-Stack Engineer (Manus)
+ *
+ * IGNORE LIST — events below are NEVER sent to public.site_errors:
+ *   1. Browser-extension errors (IGNORE_PATTERNS: extensions/, chrome-/
+ *      moz-/safari-extension:, top.GLOBALS, originalPrompt).
+ *   2. The tracker's own reporting requests: any URL/message mentioning
+ *      'site_errors' (prevents a self-reporting loop).
+ *   3. Facebook Pixel / facebook.com / connect.facebook.net requests
+ *      (third-party tracking noise, e.g. HTTP 0 from the Pixel).
+ *      Exception: graph.facebook.com / graph-video.facebook.com (the
+ *      WhatsApp Graph API) is NOT noise — its failures are real service
+ *      failures and are reported, matching migration 171.
+ *   4. Failed loads of SAME-ORIGIN static assets with these extensions:
+ *      .png .svg .css .js .woff2 (e.g. a missing logo.png — 'Failed to
+ *      load resource'). Third-party (cross-origin) asset failures are
+ *      still reported.
+ *
+ * NOT ignored (reported): Supabase (supabase.co) failures — failed
+ * supabase.co fetches and console errors mentioning supabase.co are
+ * real service failures and are now recorded. Only the site_errors
+ * POST itself stays excluded (see #2 above).
  */
 
 (function() {
@@ -22,10 +42,48 @@
             /safari-extension:/i,
             /top\.GLOBALS/i,
             /originalPrompt/i,
-            /site_errors/i,
-            /supabase\.co/i
-        ]
+            /site_errors/i
+        ],
+        // Known noise: third-party tracking requests that fail routinely.
+        NOISE_URL_PATTERNS: [
+            /facebook\.com/i,
+            /connect\.facebook\.net/i,
+            /fbpixel/i,
+            /fbevents/i
+        ],
+        // Same-origin static-asset extensions whose failed loads are noise.
+        STATIC_ASSET_EXTENSIONS: /\.(png|svg|css|js|woff2)$/i
     };
+
+    // True when an error is known noise that must not reach site_errors.
+    // `fileName` is the request/resource URL when known (fetch/XHR and
+    // resource-load errors); `message` covers console.error text.
+    // The static-asset rule applies ONLY to resource-load / network
+    // failures — a genuine JS runtime error thrown from a same-origin
+    // .js file must still be reported, so it is gated on the error type
+    // (or a 'Failed to load resource' message).
+    function isNoiseError(errorData) {
+        const message = errorData.message || '';
+        const fileName = errorData.file_name || '';
+        const haystack = `${message} ${fileName}`;
+        // WhatsApp Graph API failures are real service failures, not
+        // Pixel noise — carve them out before the facebook.com rule
+        // (mirrors the migration 171 noise predicate).
+        if (/graph(-video)?\.facebook\.com/i.test(haystack)) return false;
+        if (CONFIG.NOISE_URL_PATTERNS.some(pattern => pattern.test(haystack))) return true;
+        const isResourceFailure = errorData.type === 'network' ||
+            message.includes('Failed to load resource');
+        if (isResourceFailure && fileName) {
+            try {
+                const url = new URL(fileName, window.location.href);
+                if (url.origin === window.location.origin &&
+                    CONFIG.STATIC_ASSET_EXTENSIONS.test(url.pathname)) {
+                    return true;
+                }
+            } catch (e) {}
+        }
+        return false;
+    }
 
     let errorCount = 0;
     let lastErrorTime = 0;
@@ -37,6 +95,7 @@
 
         const searchString = `${errorData.message} ${errorData.file_name || ''} ${errorData.stack_trace || ''}`;
         if (CONFIG.IGNORE_PATTERNS.some(pattern => pattern.test(searchString))) return;
+        if (isNoiseError(errorData)) return;
 
         errorCount++;
         lastErrorTime = now;
@@ -131,7 +190,7 @@
             return String(arg);
         }).join(' ');
 
-        if (message.includes('site_errors') || message.includes('supabase.co')) return;
+        if (message.includes('site_errors')) return;
 
         const stack = args.find(arg => arg instanceof Error)?.stack || new Error().stack;
 
@@ -149,7 +208,7 @@
             const response = await originalFetch.apply(this, args);
             const url = typeof args[0] === 'string' ? args[0] : args[0].url;
             
-            if (!response.ok && !url.includes('site_errors') && !url.includes('supabase.co')) {
+            if (!response.ok && !url.includes('site_errors')) {
                 reportError({
                     type: 'network',
                     message: `HTTP ${response.status}: ${response.statusText}`,
