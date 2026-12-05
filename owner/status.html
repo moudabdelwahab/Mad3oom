@@ -99,6 +99,7 @@
             margin-top: 1rem;
             font-weight: 600;
         }
+        .service-status-card--error { border-color: var(--color-danger); }
         .incident-log { display: flex; flex-direction: column; gap: 1.25rem; }
         .incident-entry {
             background: var(--color-surface);
@@ -180,6 +181,15 @@
                     <p class="panel-subtitle">يقيس اتساع أثر العطل، مش مجرد وجوده.</p>
                 </div></div>
                 <div class="incident-log" id="customerReportsContainer" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            </section>
+
+            <section class="panel" aria-labelledby="consoleErrorsHeading">
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="consoleErrorsHeading">أخطاء الكونسول الأخيرة</h2>
+                    <p class="panel-subtitle">أخطاء حقيقية رصدها متتبّع الأخطاء خلال آخر 24 ساعة — ليست حالة يدوية.</p>
+                </div>
+                <a class="btn btn-outline btn-sm" href="/admin/errors.html">عرض كل الأخطاء</a></div>
+                <div class="incident-log" id="consoleErrorsContainer" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
             </section>
 
             <section class="panel" aria-labelledby="incidentsHeading">

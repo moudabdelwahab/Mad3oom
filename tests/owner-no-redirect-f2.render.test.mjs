@@ -190,11 +190,15 @@ test('F2 ثابت: كود المالك المعدَّل لا يربط إلى /ad
     // العادية في المتاجر (JS + HTML)، ورابط إعدادات التشغيل اليومي في الإعدادات،
     // وعنصر «المستخدمون» في القائمة (data-tab يفتح القسم داخل اللوحة، والرابط
     // احتياط — نفس استثناء اختبار القائمة في owner-pages.render.test.mjs).
+    // و«عرض كل الأخطاء» في صفحة الحالة (171): رابط مقصود إلى صفحة إدارة
+    // الأخطاء /admin/errors.html — لا صفحة مالك مكافئة لها بعد، والرابط
+    // قراءة فقط لقائمة الأخطاء الكاملة.
     const allowed = [
         'href="/admin/tickets.html?ticket_id=${esc(t.id)}"',
         'href="/admin/company-requests.html"',
         'href="/admin/settings.html"',
-        'href="/admin/users.html"'
+        'href="/admin/users.html"',
+        'href="/admin/errors.html"'
     ];
     for (const f of files) {
         const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
