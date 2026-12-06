@@ -111,12 +111,18 @@ BEGIN
                      OR excerpt IS NULL OR btrim(excerpt) = '')) THEN
     RAISE EXCEPTION 'SEED-172-1: مقال بذرة ليس منشورًا/غير داخلي/بعدّاد 0/بلا published_at/بلا محتوى';
   END IF;
-  -- محتوى الأسعار: السعران المعتمدان حاضران حرفيًا في مقال الباقات.
+  -- محتوى الأسعار: السعران المعتمدان حاضران حرفيًا في مقال الباقات،
+  -- والمتجر مدمج في الفائقة بلا سعر مستقل (لا 500/5000).
   IF NOT EXISTS (SELECT 1 FROM public.knowledge_base
                   WHERE id = 'a1720004-0004-4004-8004-000000000004'
-                    AND content LIKE '%500 ج.م شهريًا / 5,000 ج.م سنويًا%'
+                    AND content LIKE '%مدمجة في الخطة الفائقة (1,999 ج.م شهريًا / 19,999 ج.م سنويًا)%'
                     AND content LIKE '%999 ج.م شهريًا%') THEN
-    RAISE EXCEPTION 'SEED-172-1: مقال الباقات يفتقد سعرًا معتمدًا (500/5000 أو 999)';
+    RAISE EXCEPTION 'SEED-172-1: مقال الباقات يفتقد سعرًا معتمدًا (999) أو دمج المتجر في الفائقة';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.knowledge_base
+              WHERE id = 'a1720004-0004-4004-8004-000000000004'
+                AND content LIKE '%500 ج.م شهريًا / 5,000 ج.م سنويًا%') THEN
+    RAISE EXCEPTION 'SEED-172-1: مقال الباقات ما زال يعرض سعر المتجر المنفصل 500/5000';
   END IF;
   -- محتوى الدفع: إثبات التحويل ومهلة الساعة حاضران.
   IF NOT EXISTS (SELECT 1 FROM public.knowledge_base
