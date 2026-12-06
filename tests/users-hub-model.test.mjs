@@ -7,7 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visibleHubTabs, resolveHubTab, filterUsers, userActions, roleLabel, isBanned } from '../assets/js/admin/users-hub-model.js';
+import { visibleHubTabs, resolveHubTab, filterUsers, userActions, pointsEditCall, roleLabel, isBanned } from '../assets/js/admin/users-hub-model.js';
 
 const ids = (access) => visibleHubTabs(access).map(t => t.id);
 
@@ -123,4 +123,28 @@ test('المحظور = شرط is_banned(): الحظر المؤقت المنته�
     assert.equal(isBanned({ ban_status: 'active' }), false);
     assert.equal(isBanned({ ban_status: 'none' }), false);
     assert.equal(isBanned({ status: 'banned' }), false, 'لا عمود status في profiles');
+});
+
+/**
+ * تعديل النقاط عبر manage_user_points (إصلاح التدقيق 4): النداء بالأسماء
+ * الحيّة حرفيًا — target_user_email, amount_change, action_type — والفرق
+ * لا القيمة المطلقة، لأن الدالة (134/147) تقبل 'add'/'deduct' فقط.
+ */
+test('تعديل النقاط: زيادة تُرسل add بالفرق، ونقص تُرسل deduct بالفرق الموجب', () => {
+    assert.deepEqual(
+        pointsEditCall({ email: 'c1@example.test', currentPoints: 40, newPoints: 100 }),
+        { rpc: 'manage_user_points', args: { target_user_email: 'c1@example.test', amount_change: 60, action_type: 'add' } });
+    assert.deepEqual(
+        pointsEditCall({ email: 'c1@example.test', currentPoints: 100, newPoints: 40 }),
+        { rpc: 'manage_user_points', args: { target_user_email: 'c1@example.test', amount_change: 60, action_type: 'deduct' } });
+    // بلا أي تحديث مباشر لـ profiles: لا حقل points في الوسائط
+    const call = pointsEditCall({ email: 'c1@example.test', currentPoints: 0, newPoints: 5 });
+    assert.ok(!('points' in call.args) && call.args.amount_change === 5);
+});
+
+test('تعديل النقاط: لا نداء حين لا تغيير، وبلا بريد، ولقيمة غير صالحة', () => {
+    assert.equal(pointsEditCall({ email: 'c1@example.test', currentPoints: 50, newPoints: 50 }), null);
+    assert.equal(pointsEditCall({ email: '', currentPoints: 50, newPoints: 60 }), null);
+    assert.equal(pointsEditCall({ email: 'c1@example.test', currentPoints: 50, newPoints: -1 }), null);
+    assert.equal(pointsEditCall({ email: 'c1@example.test', currentPoints: 50, newPoints: 'x' }), null);
 });

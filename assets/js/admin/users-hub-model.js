@@ -126,6 +126,32 @@ export function filterUsers(users, filters = {}, frozen = null) {
 }
 
 /**
+ * تحويل «تعيين نقاط مطلقة» إلى نداء manage_user_points (134/147) —
+ * الدالة تقبل فرقًا فقط (amount_change) مع 'add'/'deduct'، لا قيمة مطلقة،
+ * وتكتب user_wallets وحده (لا profiles.points). الوسائط بأسمائها الحيّة
+ * حرفيًا: target_user_email, amount_change, action_type.
+ * ترجع null حين لا تغيير (نفس القيمة) أو بلا بريد (الـRPC يردّ
+ * USER_NOT_FOUND)؛ والرفض لغير المخوَّل يأتي من الـRPC نفسه
+ * { success:false, error_code:'UNAUTHORIZED' } لا 42501 خام.
+ */
+export function pointsEditCall({ email, currentPoints, newPoints }) {
+    if (!email) return null;
+    const current = Number(currentPoints) || 0;
+    const next = Number(newPoints);
+    if (!Number.isFinite(next) || next < 0) return null;
+    const delta = next - current;
+    if (delta === 0) return null;
+    return {
+        rpc: 'manage_user_points',
+        args: {
+            target_user_email: email,
+            amount_change: Math.abs(delta),
+            action_type: delta > 0 ? 'add' : 'deduct'
+        }
+    };
+}
+
+/**
  * إجراءات قائمة «خيارات» لصف مستخدم — نفس الإجراءات القائمة قبلًا، بنفس شروطها:
  *   view        «عرض» (الدخول كمستخدم) — كان زرًّا في كل صف.
  *   points      «النقاط» — كان زرًّا في كل صف.

@@ -20,6 +20,16 @@ async function renderSubUsers() {
     const body = document.getElementById('subUsersBody');
     if (!body) return;
 
+    // السلطة من القاعدة (platform-authority.js)، لا من profiles.role:
+    // isAdmin يحدد نطاق القائمة كما كان، وisElevated (has_elevated_authority)
+    // هو نفس شرط سياسة حذف profiles — فزر الحذف يُعطَّل لمن ليس مرتفعًا
+    // بدل أن يظهر ويفشل 42501. الرفض الحقيقي في RLS؛ الإخفاء تهذيب فقط.
+    // (نمط super-users.js:18-24، بلا إعادة توجيه: الصفحة نفسها مشروعة
+    // للأدمن غير المرتفع، والمقيَّد هو الحذف وحده.)
+    const { isAdmin, isElevated } = await platformAuthority();
+    const deleteNote = document.getElementById('deleteAuthorityNote');
+    if (deleteNote) deleteNote.hidden = isElevated;
+
     // التحقق من وجود admin_id في الرابط (للفلترة عند القدوم من صفحة إدارة المسؤولين)
     const urlParams = new URLSearchParams(window.location.search);
     const filterAdminId = urlParams.get('admin_id');
@@ -37,7 +47,7 @@ async function renderSubUsers() {
             const headerP = document.querySelector('.page-header p');
             if (headerP) headerP.textContent = `عرض المستخدمين التابعين للمسؤول: ${adminProfile.full_name}`;
         }
-    } else if (!(await platformAuthority()).isAdmin) {
+    } else if (!isAdmin) {
         // is_admin() من القاعدة: الأدمن، أو مالك المنصة في سياقه، يرى الكل (نفس شرط RLS على profiles للإدارة)
         // إذا لم يكن هناك فلتر وكان المستخدم الحالي ليس أدمن رئيسي، يرى مستخدميه فقط
         query = query.eq('super_user_id', currentUser.id);
@@ -58,7 +68,9 @@ async function renderSubUsers() {
             <td>
                 <div style="display: flex; gap: 5px;">
                     <button class="btn btn-primary btn-sm view-btn" data-id="${u.id}">عرض</button>
-                    <button class="btn btn-danger btn-sm delete-btn" data-id="${u.id}">حذف</button>
+                    ${isElevated
+                        ? `<button class="btn btn-danger btn-sm delete-btn" data-id="${u.id}">حذف</button>`
+                        : `<button class="btn btn-danger btn-sm delete-btn" data-id="${u.id}" disabled title="الحذف متاح للأدمن المرتفع فقط">حذف</button>`}
                 </div>
             </td>
         </tr>
