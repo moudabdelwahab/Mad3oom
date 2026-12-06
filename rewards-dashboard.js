@@ -1,6 +1,7 @@
 // rewards-dashboard.js - إدارة تبويب المكافآت في لوحة العميل
 import { 
     getUserWallet, 
+    getWalletLedger,
     submitReport, 
     getUserReports, 
     calculateMembershipLevel, 
@@ -14,6 +15,9 @@ export async function initRewardsDashboard(user) {
 
     // تحميل بيانات المحفظة
     await loadWalletData(user.id);
+
+    // تحميل سجل النقاط (الترحيل 176 — جدول rewards_ledger)
+    await loadWalletLedger(user.id);
 
     // تحميل البلاغات
     await loadUserReports(user.id);
@@ -87,6 +91,50 @@ function updateProProgressBar(totalPoints) {
     }
     if (document.getElementById('proProgressBar')) {
         document.getElementById('proProgressBar').style.width = proInfo.progressPercentage + '%';
+    }
+}
+
+// ==================== تحميل سجل النقاط (الترحيل 176) ====================
+// قبل تطبيق 176 لا يوجد جدول rewards_ledger أصلًا: الخطأ PGRST205/42P01
+// يُترجم إلى ملاحظة محايدة «غير متاح بعد» — لا تاريخ مزيّف ولا خطأ مخيف.
+// أي خطأ آخر (شبكة/صلاحية) يُعرض كرسالة خطأ عادية.
+export function isLedgerUnavailable(error) {
+    if (!error) return false;
+    if (error.code === 'PGRST205' || error.code === '42P01') return true;
+    return /does not exist|not found|PGRST205|42P01/i.test(error.message || '');
+}
+
+async function loadWalletLedger(userId) {
+    const container = document.getElementById('walletLedgerContainer');
+    if (!container) return;
+    try {
+        const entries = await getWalletLedger(userId);
+        if (!entries.length) {
+            container.innerHTML = '<p class="empty-state">لا توجد حركات نقاط بعد — أول منح أو خصم سيظهر هنا.</p>';
+            return;
+        }
+        container.innerHTML = entries.map(entry => {
+            const amount = Number(entry.amount) || 0;
+            const sign = amount > 0 ? '+' : '';
+            const color = amount > 0 ? 'var(--color-success)' : 'var(--color-danger)';
+            const createdDate = new Date(entry.created_at).toLocaleDateString('ar-EG');
+            return `
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; background: var(--color-muted); padding: 0.85rem 1rem; border-radius: 0.5rem; margin-bottom: 0.75rem;">
+                    <div>
+                        <div style="font-weight: 600; color: var(--color-text);">${entry.reason || ''}</div>
+                        <div style="font-size: 0.8rem; color: var(--color-text-secondary); margin-top: 0.2rem;">${createdDate} · الرصيد بعده: ${entry.balance_after} نقطة</div>
+                    </div>
+                    <span style="font-weight: 800; color: ${color}; white-space: nowrap;">${sign}${amount} نقطة</span>
+                </div>
+            `;
+        }).join('');
+    } catch (error) {
+        if (isLedgerUnavailable(error)) {
+            container.innerHTML = '<p class="empty-state">سجل النقاط غير متاح بعد — سيظهر هنا فور تفعيله.</p>';
+            return;
+        }
+        console.error('خطأ في تحميل سجل النقاط:', error);
+        container.innerHTML = '<p class="empty-state">تعذّر تحميل سجل النقاط — حاول لاحقًا.</p>';
     }
 }
 
@@ -238,6 +286,7 @@ function showNotification(message, type = 'info') {
 export default {
     initRewardsDashboard,
     loadWalletData,
+    loadWalletLedger,
     loadUserReports,
     updateProBadgeInfo,
     updateProProgressBar

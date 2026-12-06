@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <script src="/error-tracker.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>إدارة المكافآت - لوحة المالك - منصة مدعوم</title>
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
+    <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-workspace.css">
+    <link rel="stylesheet" href="/assets/css/portal-notifications.css">
+    <link rel="stylesheet" href="/assets/css/owner-pages.css">
+    <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <script>
+        /* نفس سكربت ما قبل الرسم في لوحة المالك — الثيم وحالة الطي قبل أول رسم. */
+        (function () {
+            var root = document.documentElement;
+            try {
+                var theme = localStorage.getItem('theme-preference')
+                    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                root.setAttribute('data-theme', theme);
+                if (localStorage.getItem('mad3oom-sidebar-collapsed') === '1') {
+                    root.setAttribute('data-sidebar', 'collapsed');
+                }
+            } catch (e) {
+                root.setAttribute('data-theme', 'dark');
+            }
+            root.classList.add('no-transition');
+            window.addEventListener('DOMContentLoaded', function () {
+                requestAnimationFrame(function () { root.classList.remove('no-transition'); });
+            });
+        })();
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="/theme-manager.js" defer></script>
+    <script src="/language-manager.js"></script>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+    <style>
+        .grant-amount--plus { color: var(--color-success); font-weight: 800; }
+        .grant-amount--minus { color: var(--color-danger); font-weight: 800; }
+        .form-error { color: var(--color-danger); font-size: .85rem; font-weight: 700; margin: .5rem 0 0; }
+        .form-error[hidden] { display: none; }
+        @media (max-width: 768px) {
+            .rewards-toolbar { flex-direction: column; align-items: stretch; }
+            .rewards-toolbar input, .rewards-toolbar select { width: 100%; }
+        }
+    </style>
+    <link rel="stylesheet" href="/chat-widget.css">
+    <link rel="stylesheet" href="/assets/css/muse-bubble.css">
+</head>
+<body class="customer-shell owner-shell dash-layout" data-owner-page="rewards">
+    <div id="sidebar-container"></div>
+
+    <main class="admin-main" id="ownerMain">
+        <!-- بوابة العرض: سبب المنع بدل صفحة فارغة. القرار الحقيقي في القاعدة؛ هذه رسالة. -->
+        <section class="panel" id="ownerGate" hidden>
+            <div class="state-block" id="ownerGateBody"></div>
+        </section>
+
+        <div id="ownerContent" hidden>
+            <header class="owner-banner owner-page-banner">
+                <div class="owner-banner-main">
+                    <span class="owner-level-tag">لوحة المالك · المكافآت</span>
+                    <h1 class="owner-title">إدارة المكافآت</h1>
+                    <p class="owner-meta">كل محافظ النقاط والمنح والخصم وسجلها — من owner_rewards_overview() وowner_grant_reward() وowner_rewards_ledger(). كل منح أو خصم يكتب صفًا في السجل بسبب إلزامي، فلا تعديل رصيد صامت.</p>
+                </div>
+                <div class="owner-banner-side">
+                    <a class="btn btn-outline btn-sm owner-crumb" href="/owner-dashboard.html#overview">لوحة المالك</a>
+                    <button type="button" class="btn btn-outline btn-sm" id="rewardsRefresh">تحديث</button>
+                </div>
+            </header>
+            <div class="kpi-grid" id="rewardsKpis" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+
+            <section class="panel" aria-labelledby="walletsHeading">
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="walletsHeading">محافظ النقاط</h2>
+                    <p class="panel-subtitle">مرتبة بالنقاط تنازليًا. المنح والخصم من زر «منح نقاط» لكل مستخدم، والسبب إلزامي ويُحفظ في السجل.</p>
+                </div></div>
+                <div class="filter-group rewards-toolbar" style="display: flex; gap: 0.5rem; background: var(--color-surface); padding: 0.4rem; border-radius: 0.75rem; border: 1px solid var(--color-border); margin-bottom: 1rem;">
+                    <input type="search" id="walletSearch" class="form-control" placeholder="ابحث بالاسم أو البريد…" aria-label="بحث في المحافظ" style="flex: 1;">
+                </div>
+                <div id="walletsContainer" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            </section>
+
+            <section class="panel" aria-labelledby="ledgerHeading">
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="ledgerHeading">سجل النقاط</h2>
+                    <p class="panel-subtitle">كل منح وخصم: المبلغ بإشارته، والرصيد بعده، والسبب، والمالك المنفّذ.</p>
+                </div>
+                <select id="ledgerUserFilter" class="form-control" aria-label="فلترة السجل بمستخدم" style="max-width: 320px;">
+                    <option value="">كل المستخدمين</option>
+                </select></div>
+                <div id="ledgerContainer" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            </section>
+
+            <p class="owner-sie-status ows-toast" id="pageStatus" role="status" aria-live="polite" title="إخفاء" hidden></p>
+        </div>
+    </main>
+
+    <script type="module" src="/assets/js/owner/pages/rewards.js"></script>
+    <script type="module" src="/chat-widget.js"></script>
+    <script type="module" src="/assets/js/muse-bubble.js"></script>
+</body>
+</html>

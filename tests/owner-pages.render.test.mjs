@@ -76,6 +76,14 @@ function fixtures({ context = 'owner', owner = true } = {}) {
             admin_customer_filter_options: { companies: [{ id: 'c1', name: 'شركة أ' }, { id: 'c2', name: 'شركة ب' }] },
             get_public_registration_settings: { mode: 'waitlist', expected_launch_date: '2026-12-01' },
             owner_feature_switches: [{ key: 'company_isolation_enforced', enabled: false }, { key: 'company_documents_enabled', enabled: true }],
+            // 176: إدارة المكافآت — بلا هذين الردين يرجع الـdouble ‏data: null‏
+            // فتعرض الصفحة محافظها وسجلها فارغين.
+            owner_rewards_overview: { wallets: [
+                { user_id: CUSTOMER, user_email: 'a@x.test', user_name: 'عميل أ', total_points: 120, available_points: 100, pending_points: 20, membership_level: 'عضو نشط', is_pro: false, is_frozen: false, updated_at: '2026-10-27T00:00:00Z' },
+                { user_id: ADMIN, user_email: 'admin@example.com', user_name: 'إداري', total_points: 30, available_points: 30, pending_points: 0, membership_level: 'عضو جديد', is_pro: false, is_frozen: false, updated_at: '2026-10-26T00:00:00Z' }],
+                totals: { wallets: 2, total_points: 150, pro_wallets: 0, ledger_entries: 1 } },
+            owner_rewards_ledger: [
+                { id: 'l1', user_id: CUSTOMER, user_name: 'عميل أ', user_email: 'a@x.test', amount: 50, balance_after: 120, reason: 'تعويض عن تأخر', actor_id: OWNER, actor_name: 'مالك المنصة', created_at: '2026-10-27T00:00:00Z' }],
             // 118/119: المتاجر وShopify — بيانات وصفية فقط (لا رموز ولا بيانات عملاء)
             owner_accounts_overview: { total: 2, counts: { individual: 1, company: 1, ecommerce_store: 1 }, items: [
                 { user_id: CUSTOMER, name: XSS, email: 'shop@x.test', created_at: '2026-10-01T00:00:00Z', account_type: 'ecommerce_store',
@@ -296,6 +304,7 @@ const noHorizontalScroll = (page) => page.evaluate(() => document.documentElemen
 const PAGES = {
     stats: '#statsKpis .kpi',
     status: '#statusKpis .kpi',
+    rewards: '#rewardsKpis .kpi',
     'muse-chat': '#museChatForm',
     'muse-activity-log': '#museLogTable table',
     agents: '#agentsGrid .agent-card',
