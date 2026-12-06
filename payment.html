@@ -136,38 +136,6 @@
             color: var(--color-success);
             font-weight: 600;
         }
-        
-        /* Loading Overlay */
-        .loading-overlay {
-            display: none;
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(255, 255, 255, 0.8);
-            border-radius: 24px;
-            z-index: 10;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-        }
-        [data-theme='dark'] .loading-overlay {
-            background: rgba(30, 30, 30, 0.8);
-        }
-        .spinner {
-            width: 40px;
-            height: 40px;
-            border: 4px solid var(--color-border);
-            border-top: 4px solid var(--color-accent);
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-            margin-bottom: 1rem;
-        }
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
 
         [data-theme='dark'] .method-icon {
             background: #2a2a2a;
@@ -190,14 +158,9 @@
 
     <div class="container">
         <div class="payment-container">
-            <div id="loadingOverlay" class="loading-overlay">
-                <div class="spinner"></div>
-                <p>جاري تحويلك لبوابة الدفع الآمنة...</p>
-            </div>
-
             <div class="payment-header">
                 <h2>إتمام عملية الدفع</h2>
-                <p>اختر وسيلة الدفع المناسبة لك لتفعيل اشتراكك</p>
+                <p>الدفع في مدعوم يدوي: حوّل المبلغ بإحدى الوسائل أدناه، وأرفق إثبات التحويل عند إرسال طلب الاشتراك من صفحة الاشتراكات، فيراجعه فريق الدعم ويُفعّل اشتراكك.</p>
             </div>
 
             <div class="order-summary">
@@ -211,48 +174,37 @@
                 </div>
                 <div class="summary-total">
                     <span>الإجمالي:</span>
-                    <span id="totalAmount">$15</span>
+                    <span id="totalAmount">…</span>
                 </div>
             </div>
 
             <div class="payment-methods">
-                <!-- Stripe (Credit Card) -->
-                <div class="method-card active" onclick="selectMethod(this)" data-method="stripe">
+                <!-- تحويل يدوي: تحويل بنكي / محفظة كاش / إنستاباي — المسار الحي الوحيد.
+                     لا بوابة دفع إلكترونية في هذه الصفحة؛ الطلب نفسه يُرسَل من
+                     صفحة الاشتراكات مع إثبات التحويل. -->
+                <div class="method-card active" onclick="selectMethod(this)" data-method="bank_transfer">
                     <div class="method-icon">
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M13.911 9.714c0-.763-.64-1.144-1.714-1.144-1.577 0-2.994.549-4.137 1.211l-.617-2.331c1.257-.617 3.017-1.074 4.937-1.074 3.291 0 5.44 1.623 5.44 4.411 0 4.343-5.966 4.891-5.966 6.514 0 .549.503.891 1.509.891 1.783 0 3.451-.709 4.617-1.44l.64 2.331c-1.349.869-3.497 1.371-5.417 1.371-3.451 0-5.349-1.783-5.349-4.411 0-4.411 6.057-4.983 6.057-6.331z" fill="#635BFF"/>
+                            <rect x="2" y="5" width="20" height="14" rx="2" stroke="#0077CC" stroke-width="2"/>
+                            <path d="M2 10h20" stroke="#0077CC" stroke-width="2"/>
+                            <path d="M6 15h4" stroke="#0077CC" stroke-width="2" stroke-linecap="round"/>
                         </svg>
                     </div>
                     <div class="method-info">
-                        <h4>Stripe (بطاقة بنكية)</h4>
-                        <p>دفع آمن ومشفر عبر فيزا أو ماستر كارد</p>
-                    </div>
-                </div>
-
-                <!-- Vodafone Cash -->
-                <div class="method-card" onclick="selectMethod(this)" data-method="vodafone">
-                    <div class="method-icon">
-                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <circle cx="12" cy="12" r="12" fill="#E60000"/>
-                            <path d="M12 17C14.7614 17 17 14.7614 17 12C17 9.23858 14.7614 7 12 7C9.23858 7 7 9.23858 7 12C7 14.7614 9.23858 17 12 17Z" fill="white"/>
-                            <path d="M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z" fill="#E60000"/>
-                        </svg>
-                    </div>
-                    <div class="method-info">
-                        <h4>فودافون كاش</h4>
-                        <p>الدفع عبر رقم المحفظة</p>
+                        <h4>تحويل بنكي / محفظة كاش / إنستاباي</h4>
+                        <p>تحويل خارجي — أرفق صورة أو PDF كإثبات تحويل، وتتم المراجعة خلال ساعة كحد أقصى</p>
                     </div>
                 </div>
             </div>
 
             <div class="payment-footer">
-                <button id="payButton" class="btn btn-primary btn-full btn-large" onclick="processPayment()">تأكيد الدفع</button>
+                <button id="payButton" class="btn btn-primary btn-full btn-large" onclick="goToSubscriptions()">إتمام الطلب من صفحة الاشتراكات</button>
                 <div class="secure-badge">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                     </svg>
-                    دفع آمن ومشفر بمعايير عالمية
+                    لا نطلب بيانات بطاقتك أبدًا — بيانات التحويل وحدها تكفي
                 </div>
             </div>
         </div>
@@ -261,75 +213,58 @@
     <script type="module">
         import { SUPABASE_CONFIG } from './supabase-config.js';
 
+        // لا بوابة دفع إلكترونية هنا: الدفع اليدوي (تحويل بنكي / محفظة كاش /
+        // إنستاباي) هو المسار الحي، وطلبه يُرسَل من صفحة الاشتراكات مع إثبات
+        // التحويل. هذه الصفحة تعرض الملخص فقط، بلا أي نداء دفع.
         window.selectMethod = function(element) {
             document.querySelectorAll('.method-card').forEach(card => card.classList.remove('active'));
             element.classList.add('active');
         }
 
-        window.processPayment = async function() {
-            const activeMethod = document.querySelector('.method-card.active');
-            if (!activeMethod) {
-                alert('يرجى اختيار وسيلة دفع أولاً');
-                return;
-            }
-            
-            const method = activeMethod.getAttribute('data-method');
-            const urlParams = new URLSearchParams(window.location.search);
-            const priceId = urlParams.get('priceId');
-
-            if (method === 'stripe') {
-                if (!priceId) {
-                    alert('خطأ في تحديد الخطة، يرجى العودة لصفحة الاشتراكات');
-                    return;
-                }
-
-                // Show loading overlay
-                document.getElementById('loadingOverlay').style.display = 'flex';
-                document.getElementById('payButton').disabled = true;
-
-                try {
-                    const response = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/stripe-checkout`, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`
-                        },
-                        body: JSON.stringify({
-                            priceId: priceId,
-                            successUrl: window.location.origin + '/customer-dashboard.html',
-                            cancelUrl: window.location.href
-                        })
-                    });
-
-                    const data = await response.json();
-                    if (data.url) {
-                        window.location.href = data.url;
-                    } else {
-                        throw new Error(data.error || 'فشل في إنشاء جلسة الدفع');
-                    }
-                } catch (error) {
-                    console.error('Payment Error:', error);
-                    alert('حدث خطأ أثناء معالجة الدفع: ' + error.message);
-                    document.getElementById('loadingOverlay').style.display = 'none';
-                    document.getElementById('payButton').disabled = false;
-                }
-            } else {
-                alert('هذه الوسيلة ستكون متاحة قريباً. يرجى استخدام Stripe حالياً.');
-            }
+        window.goToSubscriptions = function() {
+            window.location.href = 'subscriptions.html';
         }
 
-        window.onload = () => {
+        function formatEgp(value) {
+            const n = Number(value);
+            if (!Number.isFinite(n)) return null;
+            return n.toLocaleString('en-US') + ' ج.م';
+        }
+
+        window.onload = async () => {
             const urlParams = new URLSearchParams(window.location.search);
             const plan = urlParams.get('plan');
             const period = urlParams.get('period');
+            const totalEl = document.getElementById('totalAmount');
 
-            if (plan) document.getElementById('selectedPlan').textContent = plan === 'premium' ? 'الخطة المدفوعة' : plan;
             if (period) document.getElementById('selectedPeriod').textContent = period === 'yearly' ? 'سنوي' : 'شهري';
-            
-            if (period === 'yearly') {
-                document.getElementById('totalAmount').textContent = '$150';
-            } else {
-                document.getElementById('totalAmount').textContent = '$15';
+
+            // السعر من جدول subscription_plans الحي (نفس مصدر صفحة الاشتراكات)
+            // — بلا أي سعر مكتوب في الصفحة. القراءة مجهولة مسموحة حيًا
+            // (board_anon_read_subscription_plans).
+            if (plan) {
+                try {
+                    const res = await fetch(
+                        `${SUPABASE_CONFIG.url}/rest/v1/subscription_plans?select=key,name_ar,price_monthly,price_yearly&key=eq.${encodeURIComponent(plan)}&is_active=eq.true`,
+                        { headers: { apikey: SUPABASE_CONFIG.anonKey, Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}` } }
+                    );
+                    const rows = await res.json();
+                    const row = Array.isArray(rows) ? rows[0] : null;
+                    if (row) {
+                        document.getElementById('selectedPlan').textContent = row.name_ar || row.key;
+                        const price = period === 'yearly' ? row.price_yearly : row.price_monthly;
+                        const formatted = formatEgp(price);
+                        if (formatted) totalEl.textContent = formatted;
+                    }
+                } catch (e) {
+                    console.error('Price lookup failed:', e);
+                }
+            }
+
+            // بلا خطة معروفة أو بلا سعر حي: لا رقم مخترَع — السعر الحالي في
+            // صفحة الاشتراكات.
+            if (totalEl.textContent === '…') {
+                totalEl.textContent = 'يُعرض السعر الحالي في صفحة الاشتراكات';
             }
         };
     </script>
