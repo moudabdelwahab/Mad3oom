@@ -20,20 +20,17 @@ export const MEMBERSHIP_LEVELS = [
 ];
 
 // ==================== الحصول على محفظة المستخدم ====================
+// ذرّي بلا سباق (175): نداء واحد get_or_create_user_wallet ينشئ المحفظة
+// الصفرية عند الغياب (INSERT ... ON CONFLICT DO NOTHING) ويعيد الصف الوحيد.
+// كان .single() ثم insert يتصادمان بين نافذتين: 23505 + 406 (آخر خطأ حي
+// 2026-12-05 22:43). الدالة ترفض محفظة غير المنادي والحساب غير النشط بـ 42501.
 export async function getUserWallet(userId) {
     try {
-        const { data, error } = await supabase
-            .from('user_wallets')
-            .select('*')
-            .eq('user_id', userId)
-            .single();
+        const { data, error } = await supabase.rpc('get_or_create_user_wallet', {
+            p_user_id: userId
+        });
 
-        if (error && error.code !== 'PGRST116') throw error;
-
-        if (!data) {
-            // إنشاء محفظة جديدة
-            return await createUserWallet(userId);
-        }
+        if (error) throw error;
 
         return data;
     } catch (error) {
@@ -43,22 +40,13 @@ export async function getUserWallet(userId) {
 }
 
 // ==================== إنشاء محفظة جديدة ====================
+// مسار قديم محفوظ للتوافق: كان يُدرج مباشرةً فتصادم مع نفسه (23505).
+// الآن يفوض للدالة الذرّية نفسها (175) — لا إدراج مباشر من العميل.
 export async function createUserWallet(userId) {
     try {
-        const { data, error } = await supabase
-            .from('user_wallets')
-            .insert([{
-                user_id: userId,
-                total_points: 0,
-                available_points: 0,
-                pending_points: 0,
-                membership_level: 'عضو جديد',
-                is_pro: false,
-                pro_badge_earned_at: null,
-                created_at: new Date().toISOString()
-            }])
-            .select()
-            .single();
+        const { data, error } = await supabase.rpc('get_or_create_user_wallet', {
+            p_user_id: userId
+        });
 
         if (error) throw error;
         return data;
