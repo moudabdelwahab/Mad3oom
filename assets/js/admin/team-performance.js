@@ -2,7 +2,9 @@
  * team-performance.js — شاشة «أداء الفريق» (admin/team-performance.html).
  *
  * القراءة فقط: الأرقام كلها من team-performance-model.js على صفوف يراها
- * الطاقم عبر RLS. والتحديث لحظي: أي تغيير في التذاكر أو ردودها أو تقييماتها
+ * الطاقم عبر RLS — عدا ردود الدعم في المحادثات، فتأتي عبر RPC
+ * ‏admin_team_chat_replies()‎ (ترحيل 174) لأن RLS تقصّ chat_messages على
+ * الأدمن العادي. والتحديث لحظي: أي تغيير في التذاكر أو ردودها أو تقييماتها
  * أو ردود المحادثات يعيد الحساب.
  */
 import { supabase } from '/api-config.js';
@@ -72,7 +74,16 @@ async function loadData() {
         safeLoad('tickets', () => fetchAll(() => supabase.from('tickets').select(TICKET_COLS).order('created_at', { ascending: false }))),
         safeLoad('replies', () => fetchAll(() => supabase.from('ticket_replies').select('user_id, is_internal, created_at').gte('created_at', since).order('created_at', { ascending: false }))),
         safeLoad('ratings', () => fetchAll(() => supabase.from('ticket_ratings').select('ticket_id, rating, created_at').gte('created_at', since).order('created_at', { ascending: false }))),
-        safeLoad('chats', () => fetchAll(() => supabase.from('chat_messages').select('sender_id, created_at').eq('is_admin_reply', true).gte('created_at', since).order('created_at', { ascending: false })))
+        safeLoad('chats', async () => {
+            // ردود الدعم في المحادثات عبر RPC ‏admin_team_chat_replies()‎ (ترحيل 174):
+            // القراءة المباشرة من chat_messages مقصوصة بـ RLS على الأدمن العادي
+            // (elevated/own فقط) فكانت تُنقص عدّاد كل موظف. الدالة تعيد صفوف
+            // (sender_id, created_at) — نفس شكل القراءة السابقة — فيبقى الموديل
+            // buildTeamPerformance بلا تغيير، وبلا ترقيم PostgREST (الرد الكامل دفعة واحدة).
+            const { data, error } = await supabase.rpc('admin_team_chat_replies', { p_since: since });
+            if (error) throw error;
+            return data || [];
+        })
     ]);
     Object.assign(state, { agents, tickets, replies, ratings, chatReplies });
     state.loading = false;

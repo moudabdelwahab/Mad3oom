@@ -90,7 +90,13 @@ function fixtures({ role = 'admin', extraReplies = 0 } = {}) {
             ],
             notifications: []
         },
-        rpc: { has_elevated_authority: true, is_platform_owner: false, active_context: null, my_account_gate: { status: 'active' } }
+        // ردود الدعم كما يعيدها RPC ‏admin_team_chat_replies()‎ (ترحيل 174) —
+        // نفس صفوف chat_messages الإدارية أعلاه؛ القراءة المباشرة ما عادت
+        // تُستعمل للعدّ، فالبديل يرجع قيمة RPC حرفيًا والموديل يصفّي بالفترة.
+        rpc: {
+            admin_team_chat_replies: [{ sender_id: 'agent-omar', created_at: h(1) }],
+            has_elevated_authority: true, is_platform_owner: false, active_context: null, my_account_gate: { status: 'active' }
+        }
     };
 }
 
@@ -152,6 +158,16 @@ test('أرقام الفريق وصف كل موظف', { skip: !chromiumPath }, as
     const omar = await rowText(page, 'عمر خالد');
     assert.match(omar, /100%/);
     assert.doesNotMatch(omar, /متأخرة/);
+
+    // ردود المحادثات تأتي من RPC ‏admin_team_chat_replies()‎ (174) لا من القراءة المباشرة
+    const rpcCalls = await page.evaluate(() => window.__RPC_CALLS__ || []);
+    assert.ok(rpcCalls.includes('admin_team_chat_replies'), rpcCalls.join(','));
+    await page.locator('#perfBody tr', { hasText: 'عمر خالد' }).click();
+    await page.waitForSelector('#agentDrawer.open');
+    const omarChats = await page.evaluate(() =>
+        [...document.querySelectorAll('#agentDrawer .mini')]
+            .find(m => m.textContent.includes('رد في المحادثات'))?.querySelector('.v')?.textContent);
+    assert.equal(omarChats, '1', 'رد محادثة واحد لعمر من RPC');
 
     assert.match(await page.locator('#liveText').innerText(), /تحديث لحظي/);
     assert.deepEqual(errors, []);

@@ -6,18 +6,21 @@
  *   EMAIL_SENDER_DOMAIN  نطاق الإرسال الموثَّق في Resend (مثل mad3oom.com). اختياري.
  *   EMAIL_FROM           المرسل الافتراضي (مثل «info@mad3oom.com»). اختياري.
  *
- * نطاق الإرسال = EMAIL_SENDER_DOMAIN، وإلا نطاق EMAIL_FROM، وإلا mad3oom.online: النطاق الذي أثبت
- * سجل mailbox_emails أنه يُسلَّم (98 رسالة حتى 2026-10-09). لا يُفترض أن mad3oom.com موثَّق في Resend:
- * يُضبط EMAIL_SENDER_DOMAIN بعد توثيقه فقط.
+ * نطاق الإرسال = EMAIL_SENDER_DOMAIN، وإلا نطاق EMAIL_FROM، وإلا mad3oom.com: النطاق الوحيد
+ * الموثَّق في Resend (موثَّق 2026-10-21). لا يُفترض أن mad3oom.online موثَّق: الإرسال منه
+ * يرفضه Resend بـ 403 «The mad3oom.online domain is not verified» (صفّا mailbox_emails
+ * الفاشلان 2026-10-25 و2026-10-27)، رغم أن النطاق نفسه ما زال مسجَّلًا ويردّ 200.
  *
  * صناديق المرسل المعروفة (support، no-reply، info، tickets) على أيٍّ من النطاقين تُرسَل من النطاق
- * المضبوط؛ فقيم from المحفوظة في سير العمل وفي الواجهات القديمة (@mad3oom.online) تبقى صالحة.
+ * المضبوط؛ فقيم from المحفوظة في سير العمل وفي الواجهات القديمة (@mad3oom.online) تبقى صالحة
+ * (تُعاد كتابتها إلى النطاق المضبوط).
  *
  * sendEmail لا يرمي ولا يعيد المفتاح ولا نص رد المزوّد كاملًا: { ok, id } أو { ok:false, code, status, detail }.
  * detail مختصر للسجلات الداخلية وحدها؛ لا يُعاد للمتصفح.
  */
 export const RESEND_API_URL = 'https://api.resend.com/emails';
 export const LEGACY_SENDER_DOMAIN = 'mad3oom.online';
+export const DEFAULT_SENDER_DOMAIN = 'mad3oom.com';
 export const KNOWN_SENDER_DOMAINS = Object.freeze(['mad3oom.online', 'mad3oom.com']);
 export const SENDER_MAILBOXES = Object.freeze(['support', 'no-reply', 'info', 'tickets']);
 export const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -48,7 +51,7 @@ const domainOf = (value) => parseAddress(value)?.address.split('@')[1] || null;
 export function emailConfig(get) {
     const read = (k) => String((typeof get === 'function' ? get(k) : undefined) ?? '').trim();
     const explicit = read('EMAIL_SENDER_DOMAIN').toLowerCase();
-    const domain = DOMAIN_RE.test(explicit) ? explicit : (domainOf(read('EMAIL_FROM')) || LEGACY_SENDER_DOMAIN);
+    const domain = DOMAIN_RE.test(explicit) ? explicit : (domainOf(read('EMAIL_FROM')) || DEFAULT_SENDER_DOMAIN);
     const fromEnv = parseAddress(read('EMAIL_FROM'));
     return Object.freeze({
         apiKey: read('RESEND_API_KEY'),

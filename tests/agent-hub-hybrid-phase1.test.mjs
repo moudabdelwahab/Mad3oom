@@ -38,9 +38,13 @@ test('Phase 1: migration + rollback files exist (repo naming NNN_name.sql)', () 
   for (const f of [M168, M169, R168, R169]) assert.ok(exists(f), `missing ${f}`);
   // النطاق المجمّد لـ Phase 1 كان «بلا 170+»؛ 170 صارت ترحيل حذف مفاتيح API
   // المعتمد (خارج Hybrid)، و171 صارت ترحيل لوحة حالة المالك الحيّة
-  // المعتمد (خارج Hybrid أيضًا) — فالحدّ الآن 172+.
+  // المعتمد (خارج Hybrid أيضًا) — فالحدّ الآن 172+. و174 ترحيل إحصاءات
+  // الإدارة المعتمد (fix-dashboards-audit-1، المسار C — خارج Hybrid
+  // أيضًا)، فالحدّ الآن 175+. و175 ترحيل محفظة المكافآت و176 ترحيل
+  // إدارة مكافآت المالك المعتمدان (fix-dashboards-audit-1، المساران D وE
+  // — خارج Hybrid أيضًا)، فالحدّ الآن 177+.
   const migs = fs.readdirSync(path.join(ROOT, 'migrations'));
-  assert.ok(!migs.some((m) => /^17[2-9]_/.test(m) || /^18[0-9]_/.test(m)), '172+ migration present');
+  assert.ok(!migs.some((m) => /^17[7-9]_/.test(m) || /^18[0-9]_/.test(m)), '177+ migration present');
 });
 
 test('168: relationships table is the single source of truth (§2.2, decision 5)', () => {

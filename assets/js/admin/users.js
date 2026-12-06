@@ -16,7 +16,7 @@ import { checkAdminAuth, updateAdminUI } from './auth.js';
 import { initSidebar, getAdminAccess } from './sidebar.js';
 import { impersonateUser } from './admin-utils.js';
 import { isCurrentUserSieAdmin, getSieAccessStatus, adminSetAccess, adminResetUsage } from '/assets/js/sie-client.js';
-import { visibleHubTabs, resolveHubTab, filterUsers, userActions, roleLabel, isBanned } from './users-hub-model.js';
+import { visibleHubTabs, resolveHubTab, filterUsers, userActions, pointsEditCall, roleLabel, isBanned } from './users-hub-model.js';
 import { createOptionsMenu, optionsTrigger } from '/assets/js/options-menu.js';
 import { platformAuthority } from '/assets/js/platform-authority.js';
 
@@ -32,6 +32,7 @@ let tabs = [];
 let activeTab = null;
 let allUsers = [];
 let walletMap = new Map(); // user_id → is_frozen
+let walletBalance = new Map(); // user_id → available_points (الرصيد الذي يقرأه manage_user_points ويكتبه)
 const filters = { q: '', role: '', status: '', from: '', to: '', sort: 'newest' };
 
 async function init() {
@@ -171,9 +172,11 @@ async function loadUsers() {
     }
     allUsers = users || [];
 
-    // حالة تجميد المحفظة (كما كانت تُقرأ لزر التجميد)
-    const { data: wallets } = await supabase.from('user_wallets').select('user_id, is_frozen');
+    // حالة تجميد المحفظة (كما كانت تُقرأ لزر التجميد) + الرصيد المتاح
+    // (مصدر «النقاط» الذي يكتبه manage_user_points — انظر إجراء 'points').
+    const { data: wallets } = await supabase.from('user_wallets').select('user_id, is_frozen, available_points');
     walletMap = new Map(wallets?.map(w => [w.user_id, w.is_frozen]) || []);
+    walletBalance = new Map(wallets?.map(w => [w.user_id, Number(w.available_points) || 0]) || []);
     renderUsers();
 }
 
@@ -223,7 +226,10 @@ function renderUsers() {
         if (walletMap.get(u.id)) statusWrap.append(badge('رصيد مجمّد', 'status-pending'));
         statusTd.append(statusWrap);
 
-        const points = cell((Number(u.points) || 0).toLocaleString('ar-EG'));
+        // النقاط المعروضة: رصيد المحفظة المتاح — وهو ما يقرأه manage_user_points
+        // ويكتبه (134/147)؛ فإن لم يكن للمستخدم صف محفظة، profiles.points كما كان.
+        const shownPoints = walletBalance.has(u.id) ? walletBalance.get(u.id) : (Number(u.points) || 0);
+        const points = cell(shownPoints.toLocaleString('ar-EG'));
         const joined = cell(u.created_at ? new Date(u.created_at).toLocaleDateString('ar-EG') : '—');
 
         const optsTd = document.createElement('td');
@@ -273,15 +279,29 @@ async function runAction(id, target) {
         const newPoints = prompt(`إدخال النقاط الجديدة للمستخدم: ${target.full_name || target.email}`);
         if (newPoints === null) return;
         const points = parseInt(newPoints);
-        if (isNaN(points)) {
-            alert('يرجى إدخال رقم صحيح');
+        if (isNaN(points) || points < 0) {
+            alert('يرجى إدخال رقم صحيح غير سالب');
             return;
         }
-        const { error } = await supabase.from('profiles').update({ points: points }).eq('id', userId);
+        if (!target.email) {
+            alert('لا يمكن تعديل النقاط: بريد المستخدم غير معروف');
+            return;
+        }
+        // عبر manage_user_points (134/147) بدل profiles.update المباشر:
+        // التحديث المباشر يفشل 42501 لغير المرتفع (سياسة profiles_update_policy)،
+        // أما الـRPC فيمرّر المخوَّل (can_manage_central_wallet) ويردّ على غير
+        // المخوَّل برفض نظيف { success:false, error_code:'UNAUTHORIZED' }.
+        // الرصيد الحالي من المحفظة — ما يقرأه الـRPC ويكتبه — لا من profiles.points.
+        const current = walletBalance.has(userId) ? walletBalance.get(userId) : (Number(target.points) || 0);
+        const call = pointsEditCall({ email: target.email, currentPoints: current, newPoints: points });
+        if (!call) {
+            alert('النقاط كما هي — لا تغيير');
+            return;
+        }
+        const { data, error } = await supabase.rpc(call.rpc, call.args);
         if (error) alert('خطأ في تحديث النقاط: ' + error.message);
+        else if (data && data.success === false) alert('تعذّر تحديث النقاط: ' + (data.message || 'غير مصرح'));
         else {
-            // تحديث المحفظة أيضاً لضمان التزامن
-            await supabase.from('user_wallets').update({ total_points: points, available_points: points }).eq('user_id', userId);
             alert('تم تحديث النقاط بنجاح');
             loadUsers();
         }

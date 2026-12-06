@@ -20,20 +20,17 @@ export const MEMBERSHIP_LEVELS = [
 ];
 
 // ==================== الحصول على محفظة المستخدم ====================
+// ذرّي بلا سباق (175): نداء واحد get_or_create_user_wallet ينشئ المحفظة
+// الصفرية عند الغياب (INSERT ... ON CONFLICT DO NOTHING) ويعيد الصف الوحيد.
+// كان .single() ثم insert يتصادمان بين نافذتين: 23505 + 406 (آخر خطأ حي
+// 2026-12-05 22:43). الدالة ترفض محفظة غير المنادي والحساب غير النشط بـ 42501.
 export async function getUserWallet(userId) {
     try {
-        const { data, error } = await supabase
-            .from('user_wallets')
-            .select('*')
-            .eq('user_id', userId)
-            .single();
+        const { data, error } = await supabase.rpc('get_or_create_user_wallet', {
+            p_user_id: userId
+        });
 
-        if (error && error.code !== 'PGRST116') throw error;
-
-        if (!data) {
-            // إنشاء محفظة جديدة
-            return await createUserWallet(userId);
-        }
+        if (error) throw error;
 
         return data;
     } catch (error) {
@@ -43,22 +40,13 @@ export async function getUserWallet(userId) {
 }
 
 // ==================== إنشاء محفظة جديدة ====================
+// مسار قديم محفوظ للتوافق: كان يُدرج مباشرةً فتصادم مع نفسه (23505).
+// الآن يفوض للدالة الذرّية نفسها (175) — لا إدراج مباشر من العميل.
 export async function createUserWallet(userId) {
     try {
-        const { data, error } = await supabase
-            .from('user_wallets')
-            .insert([{
-                user_id: userId,
-                total_points: 0,
-                available_points: 0,
-                pending_points: 0,
-                membership_level: 'عضو جديد',
-                is_pro: false,
-                pro_badge_earned_at: null,
-                created_at: new Date().toISOString()
-            }])
-            .select()
-            .single();
+        const { data, error } = await supabase.rpc('get_or_create_user_wallet', {
+            p_user_id: userId
+        });
 
         if (error) throw error;
         return data;
@@ -119,6 +107,24 @@ export async function submitReport(userId, reportData) {
         console.error('خطأ في إرسال البلاغ:', error);
         throw error;
     }
+}
+
+// ==================== الحصول على سجل النقاط (الترحيل 176) ====================
+// يقرأ من جدول rewards_ledger مباشرة: سياسة RLS فيه تسمح لكل عميل بقراءة
+// صفوفه هو فقط. قبل تطبيق 176 لا يوجد الجدول أصلًا (PGRST205/42P01) —
+// يرمي الخطأ كما هو، ولوحة العميل تعرض ملاحظة محايدة بدل تاريخ مزيّف.
+export async function getWalletLedger(userId, limit = 20) {
+    // الترتيب بـ seq لا created_at: منحتان في معاملة واحدة تحملان نفس
+    // now() فيرتبان عشوائيًا (انظر ترحيل 176).
+    const { data, error } = await supabase
+        .from('rewards_ledger')
+        .select('id, amount, balance_after, reason, created_at')
+        .eq('user_id', userId)
+        .order('seq', { ascending: false })
+        .limit(limit);
+
+    if (error) throw error;
+    return data || [];
 }
 
 // ==================== الحصول على بلاغات المستخدم ====================
@@ -339,6 +345,7 @@ export async function searchReports(query, status = null) {
 // ==================== تصدير الدوال ====================
 export default {
     getUserWallet,
+    getWalletLedger,
     createUserWallet,
     submitReport,
     getUserReports,
