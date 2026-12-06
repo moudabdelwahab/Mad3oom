@@ -32,7 +32,9 @@ export async function initRewardsDashboard(user) {
 // ==================== تحميل بيانات المحفظة ====================
 async function loadWalletData(userId) {
     try {
-        const wallet = await getUserWallet(userId);
+        // محفظة null (دالة 175 تعيد null إن لم تُنشأ بعد، أو فشل الـdouble
+        // في بيئة الاختبار) لا تُسقط البوابة: أصفار بدل خطأ صفحة.
+        const wallet = (await getUserWallet(userId)) || { total_points: 0, available_points: 0, pending_points: 0 };
         
         // حساب مستوى العضوية الحالي بناءً على النقاط الكلية لضمان التزامن
         const currentLevel = calculateMembershipLevel(wallet.total_points || 0);

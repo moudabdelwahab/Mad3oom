@@ -80,7 +80,9 @@ function fixtures(overrides = {}) {
         },
         rpc: {
             get_customer_platform_settings: settings,
-            evaluate_customer_badges: null
+            evaluate_customer_badges: null,
+            // دالة 175 تعيد صف المحفظة كـ jsonb (نفس صف user_wallets أدناه).
+            get_or_create_user_wallet: { user_id: USER_ID, total_points: 120, available_points: 100, pending_points: 20, membership_level: 'عضو نشط', is_pro: false }
         },
         tables: {
             profiles: [{
