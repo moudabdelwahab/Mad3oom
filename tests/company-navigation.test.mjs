@@ -1163,7 +1163,19 @@ test('لا ترحيل جديد بلا قرار صريح', () => {
     //         في list_whatsapp_project_members لأن auth.users.email
     //         varchar(255) لا يطابق text المعلَن. مُتحقَّق على Postgres 16
     //         مؤقت (6 فحوصات). مُطبَّق حيًا 2026-11-29.
-    assert.equal(migrations[migrations.length - 1], '20261129110000_whatsapp_project_members_email_text.sql',
+    //   20261206150000 — صناديق بريد الموظفين (2026-12-06، بأمر صريح من
+    //         صاحب المنتج: «ابنِ صفحة بريد الموظفين» + معمارية الدعوة
+    //         والباسوورد المنفصل): 5 جداول (employee_mailboxes و
+    //         credentials وinvites وsessions وlogin_attempts) بلا أي سياسة
+    //         RLS مباشرة + 6 دوال SECURITY DEFINER مغلقة على service_role؛
+    //         كلمات المرور bcrypt عبر pgcrypto، ورموز الدعوة والجلسات
+    //         عشوائية 32 بايتًا تُخزَّن SHA-256، وقفل بعد 5 فشل في 15
+    //         دقيقة، وقبول الدعوة يُبطل الجلسات السابقة. لا يمكن أن يكون
+    //         تغيير واجهة: التجزئة والتحقق والقفل والعزل كلها في القاعدة —
+    //         أي فحص في المتصفح يتجاوزه نداء PostgREST مباشر. مقيسٌ في
+    //         tests/employee-mailbox.test.mjs و
+    //         tests/sql/employee-mailbox.test.sql. بلا تطبيق حي (ملفات فقط).
+    assert.equal(migrations[migrations.length - 1], '20261206150000_employee_mailbox.sql',
         'ظهر ترحيل جديد غير مخطَّط له — راجع السبب');
 });
 

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <script src="/error-tracker.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>بريد الموظفين - لوحة الإدارة</title>
+    <link rel="icon" type="image/png" href="/assets/images/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
+    <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --mb-radius: 0.65rem;
+            --mb-radius-sm: 0.4rem;
+        }
+        .create-form {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 1rem;
+            align-items: end;
+        }
+        @media (max-width: 700px) { .create-form { grid-template-columns: 1fr; } }
+        .invite-result {
+            margin-top: 1.25rem;
+            border: 2px solid var(--color-success, #2E8A3A);
+            background: rgba(40,167,69,0.08);
+            border-radius: var(--mb-radius-sm);
+            padding: 1rem 1.25rem;
+        }
+        .invite-result p { margin: 0 0 0.6rem 0; font-weight: 700; }
+        .invite-result .invite-link-row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+        .invite-result a {
+            word-break: break-all;
+            direction: ltr;
+            text-align: left;
+            font-size: 0.9em;
+        }
+        .invite-result .invite-expiry { margin: 0.6rem 0 0 0; font-size: 0.85em; color: var(--color-text-secondary, #888); }
+        .mailboxes-table-wrap { overflow-x: auto; }
+        .mailboxes-table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+        .mailboxes-table th, .mailboxes-table td {
+            padding: 0.75rem 0.85rem;
+            border-bottom: 1px solid var(--color-border);
+            text-align: start;
+            vertical-align: middle;
+        }
+        .mailboxes-table th { color: var(--color-text-secondary, #888); font-size: 0.85em; }
+        .row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.78em;
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .status-active { background: rgba(40,167,69,0.14); color: #28a745; }
+        .status-pending { background: rgba(0,123,255,0.14); color: #007bff; }
+        .status-disabled { background: rgba(220,53,69,0.14); color: #dc3545; }
+        .list-count { color: var(--color-text-secondary, #888); font-size: 0.88em; margin-bottom: 0.75rem; }
+        .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
+        .btn-icon svg { width: 16px; height: 16px; }
+    </style>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+    <link rel="stylesheet" href="/chat-widget.css">
+    <link rel="stylesheet" href="/assets/css/muse-bubble.css">
+</head>
+<body class="dash-layout">
+    <div id="sidebar-container"></div>
+
+    <main class="admin-main">
+        <header class="page-header">
+            <h1>بريد الموظفين</h1>
+            <p>إنشاء بريد موظفين وإدارة دعوات التفعيل وحالاتها</p>
+        </header>
+
+        <div class="section-card">
+            <h2 style="margin-top:0;">إنشاء بريد موظف جديد</h2>
+            <form id="createForm" class="create-form">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="createEmail">بريد الموظف</label>
+                    <input type="email" id="createEmail" class="form-control" placeholder="name@mad3oom.com" required dir="ltr" style="text-align:left;">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="createDisplayName">الاسم المعروض</label>
+                    <input type="text" id="createDisplayName" class="form-control" placeholder="اسم الموظف" required>
+                </div>
+                <button type="submit" class="btn btn-primary" id="createSubmit">إنشاء وإصدار دعوة</button>
+            </form>
+            <div class="invite-result" id="inviteResult" hidden>
+                <p>تم إنشاء البريد — رابط الدعوة (يظهر مرة واحدة فقط، انسخه الآن):</p>
+                <div class="invite-link-row">
+                    <a id="inviteLinkText" href="#" target="_blank" rel="noopener"></a>
+                    <button class="btn btn-primary btn-sm btn-icon" id="copyInviteLinkBtn" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        نسخ الرابط
+                    </button>
+                </div>
+                <p class="invite-expiry" id="inviteExpiryText"></p>
+            </div>
+        </div>
+
+        <div class="section-card">
+            <h2 style="margin-top:0;">بريد الموظفين</h2>
+            <p class="list-count" id="mailboxesCount">—</p>
+            <div class="mailboxes-table-wrap">
+                <table class="mailboxes-table">
+                    <thead>
+                        <tr>
+                            <th>البريد</th>
+                            <th>الاسم</th>
+                            <th>الحالة</th>
+                            <th>آخر دخول</th>
+                            <th>الدعوة</th>
+                            <th>إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mailboxesList"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <div id="toast" style="display: none; position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); background: var(--color-success); color: white; padding: 1rem 2rem; border-radius: 0.5rem; box-shadow: var(--shadow-lg); z-index: 9999; font-weight: 600; animation: slideUp 0.3s ease; display: flex; align-items: center; gap: 0.5rem;"></div>
+
+    <style>
+        @keyframes slideUp {
+            from { transform: translate(-50%, 20px); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+    </style>
+
+    <script type="module" src="/assets/js/admin/employee-mailboxes.js"></script>
+    <script type="module" src="/chat-widget.js"></script>
+    <script type="module" src="/assets/js/muse-bubble.js"></script>
+</body>
+</html>

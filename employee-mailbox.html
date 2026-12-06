@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>بريد الموظف - Mad3oom</title>
+    <link rel="icon" type="image/png" href="/assets/images/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --mb-radius: 0.65rem;
+            --mb-radius-sm: 0.4rem;
+        }
+        body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; }
+        [hidden] { display: none !important; }
+
+        .emp-wrap {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 1.5rem 1rem 3rem;
+        }
+        .emp-header { margin-bottom: 1.25rem; }
+        .emp-header h1 { margin: 0 0 0.25rem 0; font-size: 1.5em; color: var(--color-heading); }
+        .emp-header p { margin: 0; color: var(--color-text-secondary, #888); font-size: 0.92em; }
+
+        .section-card {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            box-shadow: var(--shadow-sm);
+        }
+        .section-card h2 { margin: 0 0 1rem 0; font-size: 1.1em; color: var(--color-heading); }
+
+        .emp-login-card { max-width: 440px; margin: 2rem auto; }
+        .emp-login-card h2 { text-align: center; }
+        .login-note {
+            margin: 1rem 0 0 0;
+            text-align: center;
+            font-size: 0.88em;
+            color: var(--color-text-secondary, #888);
+        }
+        .error-line {
+            background: rgba(220,53,69,0.08);
+            color: #dc3545;
+            padding: 0.75rem 1rem;
+            border-radius: var(--mb-radius-sm);
+            margin-bottom: 1rem;
+            font-size: 0.9em;
+            font-weight: 600;
+        }
+        .field-hint {
+            margin: 0.35rem 0 0 0;
+            font-size: 0.82em;
+            color: var(--color-text-secondary, #888);
+        }
+        .btn-block { width: 100%; }
+
+        .emp-account-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .emp-account-bar .emp-identity { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+        .emp-account-bar .emp-identity strong { display: block; }
+        .emp-account-bar .emp-identity span { color: var(--color-text-secondary, #888); font-size: 0.9em; word-break: break-all; }
+
+        .stat-strip {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        @media (max-width: 600px) { .stat-strip { grid-template-columns: 1fr; } }
+        .stat-card {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+            padding: 1rem 1.25rem;
+            text-align: center;
+        }
+        .stat-card .stat-num { display: block; font-size: 1.7em; font-weight: 800; color: var(--color-heading); line-height: 1.2; }
+        .stat-card .stat-label { font-size: 0.88em; color: var(--color-text-secondary, #888); }
+
+        .recent-list { display: flex; flex-direction: column; }
+        .recent-item {
+            display: flex;
+            gap: 0.75rem;
+            align-items: center;
+            padding: 0.7rem 0.5rem;
+            border-bottom: 1px solid var(--color-border);
+            cursor: pointer;
+        }
+        .recent-item:last-child { border-bottom: none; }
+        .recent-item:hover { background: rgba(0,123,255,0.05); }
+        .recent-item.unread .mi-from { font-weight: 800; }
+
+        .mailbox-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            margin-bottom: 1.25rem;
+            flex-wrap: wrap;
+        }
+        .mailbox-tabs {
+            display: inline-flex;
+            gap: 0.25rem;
+            padding: 0.25rem;
+            background: var(--input-bg);
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+        }
+        .mailbox-tab {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.55rem 1.1rem;
+            border: none;
+            border-radius: var(--mb-radius-sm);
+            background: transparent;
+            color: var(--color-text-secondary, #888);
+            cursor: pointer;
+            font-weight: 700;
+            font-family: inherit;
+            font-size: 0.92em;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .mailbox-tab svg { width: 17px; height: 17px; flex-shrink: 0; }
+        .mailbox-tab.active { background: var(--color-primary, #007bff); color: #fff; }
+        .mailbox-tab .badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 0.4rem;
+            border-radius: 999px;
+            font-size: 0.75em;
+            background: var(--color-danger, #dc3545);
+            color: #fff;
+            font-weight: 700;
+        }
+        .mailbox-tab.active .badge { background: rgba(255,255,255,0.3); }
+
+        .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
+        .btn-icon svg { width: 16px; height: 16px; }
+
+        .mailbox-layout {
+            display: grid;
+            grid-template-columns: 360px 1fr;
+            gap: 1rem;
+            align-items: start;
+        }
+        @media (max-width: 900px) { .mailbox-layout { grid-template-columns: 1fr; } }
+
+        .mail-list-wrap {
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+            background: var(--input-bg);
+            overflow: hidden;
+        }
+        .mail-list-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--color-border);
+            font-size: 0.85em;
+            color: var(--color-text-secondary, #888);
+        }
+        .mail-list-refresh {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 1px solid var(--color-border);
+            background: transparent;
+            color: var(--color-text-secondary, #888);
+            cursor: pointer;
+        }
+        .mail-list-refresh:hover { color: var(--color-heading, #007bff); border-color: var(--color-primary, #007bff); }
+        .mail-list-refresh svg { width: 14px; height: 14px; }
+        .mail-list-refresh.spinning svg { animation: mb-spin 0.7s linear infinite; }
+        @keyframes mb-spin { to { transform: rotate(360deg); } }
+
+        .mail-list { max-height: 72vh; overflow-y: auto; }
+        .mail-item {
+            display: flex;
+            gap: 0.75rem;
+            padding: 0.9rem 1rem;
+            border-bottom: 1px solid var(--color-border);
+            cursor: pointer;
+            position: relative;
+            transition: background 0.12s ease;
+        }
+        .mail-item:last-child { border-bottom: none; }
+        .mail-item:hover { background: rgba(0,123,255,0.05); }
+        .mail-item.selected { background: rgba(0,123,255,0.1); }
+        .mail-item.selected::before {
+            content: '';
+            position: absolute;
+            right: 0; top: 0; bottom: 0;
+            width: 3px;
+            background: var(--color-primary, #007bff);
+        }
+        .mail-avatar {
+            flex-shrink: 0;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.85em;
+            color: #fff;
+            background: linear-gradient(135deg, var(--color-primary, #007bff), #5aa9ff);
+        }
+        .mail-item-body { flex: 1; min-width: 0; }
+        .mi-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 0.5rem;
+            margin-bottom: 0.15rem;
+        }
+        .mi-from {
+            color: var(--color-text);
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 0.92em;
+        }
+        .mail-item.unread .mi-from { font-weight: 800; }
+        .mi-time { flex-shrink: 0; font-size: 0.75em; color: var(--color-text-secondary, #888); }
+        .mi-subject {
+            font-size: 0.88em;
+            color: var(--color-text-secondary, #888);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 0.35rem;
+        }
+        .mail-item.unread .mi-subject { color: var(--color-text); }
+        .mi-bottom { display: flex; align-items: center; gap: 0.4rem; }
+        .unread-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--color-primary, #007bff);
+            flex-shrink: 0;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            font-size: 0.72em;
+            padding: 0.15rem 0.55rem;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+        .status-pill svg { width: 10px; height: 10px; }
+        .status-sent, .status-delivered { background: rgba(40,167,69,0.14); color: #28a745; }
+        .status-received { background: rgba(0,123,255,0.14); color: #007bff; }
+        .status-failed, .status-bounced, .status-complained { background: rgba(220,53,69,0.14); color: #dc3545; }
+        .status-delayed { background: rgba(184,134,11,0.14); color: #b8860b; }
+
+        .mail-detail {
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+            background: var(--input-bg);
+            min-height: 72vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .mail-detail-empty {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            height: 72vh;
+            color: var(--color-text-secondary, #888);
+            text-align: center;
+        }
+        .mail-detail-empty svg { width: 52px; height: 52px; opacity: 0.35; }
+        .mail-detail-empty p { margin: 0; font-size: 0.95em; }
+        .mail-detail-header { padding: 1.5rem 1.5rem 1.1rem; border-bottom: 1px solid var(--color-border); }
+        .mail-detail-header h2 { margin: 0 0 0.9rem 0; font-size: 1.25em; line-height: 1.4; }
+        .mail-parties { display: flex; align-items: center; gap: 0.85rem; }
+        .mail-detail-avatar {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            color: #fff;
+            background: linear-gradient(135deg, var(--color-primary, #007bff), #5aa9ff);
+            flex-shrink: 0;
+        }
+        .mail-party-info { flex: 1; min-width: 0; }
+        .mail-party-info .mp-row {
+            font-size: 0.85em;
+            color: var(--color-text-secondary, #888);
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-top: 0.15rem;
+        }
+        .mail-party-info .mp-row svg { width: 13px; height: 13px; flex-shrink: 0; }
+        .mail-party-info strong { color: var(--color-text); font-weight: 700; }
+        .mail-detail-meta-right { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+
+        .mail-body-wrap { padding: 1.25rem 1.5rem; flex: 1; }
+        .mail-body-frame {
+            width: 100%;
+            min-height: 280px;
+            border: 1px solid var(--color-border);
+            background: #fff;
+            border-radius: var(--mb-radius-sm);
+        }
+        .mail-attachments { margin-top: 1.1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .attachment-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 0.85rem;
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius-sm);
+            font-size: 0.85em;
+            cursor: pointer;
+            background: var(--color-bg, transparent);
+            transition: border-color 0.15s ease, color 0.15s ease;
+        }
+        .attachment-chip:hover { border-color: var(--color-primary, #007bff); color: var(--color-heading, #007bff); }
+        .attachment-chip svg { width: 15px; height: 15px; flex-shrink: 0; }
+        .attachment-chip .att-download { width: 13px; height: 13px; margin-right: auto; opacity: 0.6; }
+
+        .mail-error-box {
+            display: flex;
+            gap: 0.6rem;
+            align-items: flex-start;
+            background: rgba(220,53,69,0.08);
+            color: #dc3545;
+            padding: 0.85rem 1rem;
+            border-radius: var(--mb-radius-sm);
+            margin-top: 1.1rem;
+            font-size: 0.85em;
+            line-height: 1.5;
+        }
+        .mail-error-box svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 0.1rem; }
+
+        .reply-box { border-top: 1px solid var(--color-border); padding: 1.25rem 1.5rem 1.5rem; }
+        .reply-box-label {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-bottom: 0.6rem;
+            font-weight: 700;
+            font-size: 0.92em;
+        }
+        .reply-box-label svg { width: 15px; height: 15px; }
+        .reply-box textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius-sm);
+            font-family: inherit;
+            background: var(--input-bg);
+            color: var(--color-text);
+            resize: vertical;
+        }
+        .reply-box-actions { display: flex; align-items: center; gap: 0.85rem; margin-top: 0.85rem; flex-wrap: wrap; }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.6rem;
+            padding: 3rem 1.5rem;
+            color: var(--color-text-secondary, #888);
+            text-align: center;
+        }
+        .empty-state svg { width: 40px; height: 40px; opacity: 0.3; }
+        .empty-state p { margin: 0; font-size: 0.9em; }
+
+        .skeleton-item {
+            padding: 0.9rem 1rem;
+            border-bottom: 1px solid var(--color-border);
+            display: flex;
+            gap: 0.75rem;
+        }
+        .skeleton-item:last-child { border-bottom: none; }
+        .sk-circle, .sk-line {
+            background: linear-gradient(90deg, rgba(128,128,128,0.12) 25%, rgba(128,128,128,0.22) 37%, rgba(128,128,128,0.12) 63%);
+            background-size: 400% 100%;
+            animation: sk-shimmer 1.4s ease infinite;
+            border-radius: 4px;
+        }
+        .sk-circle { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; }
+        .sk-line { height: 10px; margin-bottom: 0.5rem; }
+        @keyframes sk-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+    </style>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+</head>
+<body>
+    <div class="emp-wrap">
+        <header class="emp-header">
+            <h1>بريد الموظف</h1>
+            <p>صندوق بريد Mad3oom للموظفين — دخول مستقل ببريد الموظف وكلمة مرور صندوق البريد</p>
+        </header>
+
+        <section id="loginView" class="section-card emp-login-card">
+            <h2>تسجيل الدخول إلى بريدك</h2>
+            <div class="error-line" id="loginError" hidden></div>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="loginEmail">بريد الموظف</label>
+                    <input type="email" id="loginEmail" class="form-control" placeholder="name@mad3oom.com" required autocomplete="username" dir="ltr" style="text-align:left;">
+                </div>
+                <div class="form-group">
+                    <label for="loginPassword">كلمة المرور</label>
+                    <input type="password" id="loginPassword" class="form-control" placeholder="كلمة مرور صندوق البريد" required autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn btn-primary btn-block" id="loginSubmit">دخول</button>
+            </form>
+            <p class="login-note">نسيت كلمة المرور؟ اطلب رابطًا جديدًا من الأدمن</p>
+        </section>
+
+        <section id="mailboxView" hidden>
+            <div class="section-card emp-account-bar">
+                <div class="emp-identity">
+                    <div class="mail-avatar" id="employeeAvatar">?</div>
+                    <div>
+                        <strong id="employeeDisplayName"></strong>
+                        <span id="employeeEmail"></span>
+                    </div>
+                </div>
+                <button class="btn btn-secondary btn-sm" id="logoutBtn">تسجيل الخروج</button>
+            </div>
+
+            <div class="stat-strip">
+                <div class="stat-card"><span class="stat-num" id="statUnread">—</span><span class="stat-label">غير المقروء</span></div>
+                <div class="stat-card"><span class="stat-num" id="statInbox">—</span><span class="stat-label">الوارد</span></div>
+                <div class="stat-card"><span class="stat-num" id="statSent">—</span><span class="stat-label">الصادر</span></div>
+            </div>
+
+            <div class="section-card">
+                <h2>الأحدث</h2>
+                <div id="recentList" class="recent-list"></div>
+            </div>
+
+            <div class="section-card">
+                <div class="mailbox-toolbar">
+                    <div class="mailbox-tabs">
+                        <button class="mailbox-tab active" id="tabInbound" data-direction="inbound">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+                            <span>الوارد</span>
+                            <span class="badge" id="inboundBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="mailbox-tab" id="tabOutbound" data-direction="outbound">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                            <span>الصادر</span>
+                        </button>
+                    </div>
+                    <button class="btn btn-primary btn-icon" id="composeBtn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        رسالة جديدة
+                    </button>
+                </div>
+
+                <div class="mailbox-layout">
+                    <div class="mail-list-wrap">
+                        <div class="mail-list-header">
+                            <span id="mailListCount">—</span>
+                            <button class="mail-list-refresh" id="refreshBtn" title="تحديث">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                            </button>
+                        </div>
+                        <div class="mail-list" id="mailList"></div>
+                    </div>
+                    <div class="mail-detail" id="mailDetail">
+                        <div class="mail-detail-empty">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M22 6 12 13 2 6"/><path d="M22 6H2a1 1 0 0 0-1 1v.2a1 1 0 0 0 .45.83l10 6.67a1 1 0 0 0 1.1 0l10-6.67A1 1 0 0 0 23 7.2V7a1 1 0 0 0-1-1Z"/></svg>
+                            <p>اختر رسالة من القائمة لعرض تفاصيلها</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section-card">
+                <h2>تغيير كلمة المرور</h2>
+                <form id="changePasswordForm">
+                    <div class="form-group">
+                        <label for="currentPassword">كلمة المرور الحالية</label>
+                        <input type="password" id="currentPassword" class="form-control" required autocomplete="current-password">
+                    </div>
+                    <div class="form-group">
+                        <label for="newPassword">كلمة المرور الجديدة</label>
+                        <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                        <p class="field-hint">8 أحرف على الأقل</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="confirmPassword">تأكيد كلمة المرور الجديدة</label>
+                        <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                        <p class="field-hint">يجب أن تطابق كلمة المرور الجديدة</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="changePasswordBtn">تغيير كلمة المرور</button>
+                    <span id="changePasswordStatus" style="font-weight:600;font-size:0.9em;margin-inline-start:0.75rem;"></span>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    <div id="toast" style="display: none; position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); background: var(--color-success); color: white; padding: 1rem 2rem; border-radius: 0.5rem; box-shadow: var(--shadow-lg); z-index: 9999; font-weight: 600; animation: slideUp 0.3s ease; align-items: center; gap: 0.5rem;"></div>
+
+    <style>
+        @keyframes slideUp {
+            from { transform: translate(-50%, 20px); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+    </style>
+
+    <script type="module" src="/assets/js/employee-mailbox.js"></script>
+</body>
+</html>

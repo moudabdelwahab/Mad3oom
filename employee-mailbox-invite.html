@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>تفعيل بريد الموظف - Mad3oom</title>
+    <link rel="icon" type="image/png" href="/assets/images/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; }
+        [hidden] { display: none !important; }
+        .invite-wrap { max-width: 480px; margin: 0 auto; padding: 2rem 1rem 3rem; }
+        .invite-wrap h1 { margin: 0 0 0.25rem 0; font-size: 1.4em; color: var(--color-heading); text-align: center; }
+        .invite-wrap .subtitle { margin: 0 0 1.5rem 0; text-align: center; color: var(--color-text-secondary, #888); font-size: 0.92em; }
+        .section-card {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: 0.65rem;
+            padding: 1.5rem;
+            box-shadow: var(--shadow-sm);
+        }
+        .invite-email-box {
+            background: var(--input-bg);
+            border: 1px solid var(--color-border);
+            border-radius: 0.4rem;
+            padding: 0.85rem 1rem;
+            margin-bottom: 1.25rem;
+            text-align: center;
+        }
+        .invite-email-box strong { display: block; word-break: break-all; }
+        .invite-email-box span { color: var(--color-text-secondary, #888); font-size: 0.88em; }
+        .invite-expiry { margin: 0.5rem 0 0 0; font-size: 0.82em; color: var(--color-text-secondary, #888); }
+        .error-line {
+            background: rgba(220,53,69,0.08);
+            color: #dc3545;
+            padding: 0.85rem 1rem;
+            border-radius: 0.4rem;
+            margin-bottom: 1rem;
+            font-size: 0.92em;
+            font-weight: 600;
+            line-height: 1.6;
+        }
+        .field-hint { margin: 0.35rem 0 0 0; font-size: 0.82em; color: var(--color-text-secondary, #888); }
+        .btn-block { width: 100%; }
+        .invite-error-card { text-align: center; }
+        .invite-error-card p { margin: 0.5rem 0; line-height: 1.7; }
+    </style>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+</head>
+<body>
+    <div class="invite-wrap">
+        <h1>تفعيل بريد الموظف</h1>
+        <p class="subtitle">عيّن كلمة مرور صندوق بريدك لبدء استخدامه</p>
+
+        <div class="section-card invite-error-card" id="inviteError" hidden>
+            <p style="font-size:1.1em;font-weight:700;">الرابط غير صالح أو منتهي</p>
+            <p>الرابط غير صالح أو منتهي — اطلب رابطًا جديدًا من الأدمن</p>
+        </div>
+
+        <div class="section-card" id="inviteValid" hidden>
+            <div class="invite-email-box">
+                <strong id="inviteEmail"></strong>
+                <span id="inviteDisplayName"></span>
+                <p class="invite-expiry" id="inviteExpiry" hidden></p>
+            </div>
+            <div class="error-line" id="inviteFormError" hidden></div>
+            <form id="setPasswordForm">
+                <div class="form-group">
+                    <label for="newPassword">كلمة المرور الجديدة</label>
+                    <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                    <p class="field-hint">8 أحرف على الأقل</p>
+                </div>
+                <div class="form-group">
+                    <label for="confirmPassword">تأكيد كلمة المرور</label>
+                    <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                    <p class="field-hint">يجب أن تطابق كلمة المرور الجديدة</p>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block" id="setPasswordSubmit">تعيين كلمة المرور والدخول</button>
+            </form>
+        </div>
+    </div>
+
+    <script type="module" src="/assets/js/employee-mailbox-invite.js"></script>
+</body>
+</html>
