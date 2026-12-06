@@ -1814,7 +1814,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ===== LOAD BOT SETTINGS =====
     async function loadBotSettings() {
-        const { data, error } = await supabase.from('bot_settings').select('*').single();
+        const { data, error } = await supabase.from('bot_settings').select('*').limit(1).maybeSingle();
 
         if (error) {
             console.error('Error loading bot settings:', error);
@@ -1822,7 +1822,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        botSettings = data;
+        botSettings = data || {};
     }
 
     // Start Init

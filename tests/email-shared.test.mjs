@@ -1,15 +1,16 @@
 /**
  * supabase/functions/_shared/email.js — إعداد Resend الموحَّد ومرسله، بعميل HTTP بديل (لا بريد حقيقي).
  *
- * يثبت: نطاق الإرسال لا يُفترض (mad3oom.online ما لم يُضبط EMAIL_SENDER_DOMAIN)، وصناديق المنصة
- * القديمة تُرسل من النطاق المضبوط، والمرسل لا يرمي ولا يعيد المفتاح ولا رد المزوّد كاملًا،
- * وأن الدوال الثلاث القديمة صارت تمر به وحده.
+ * يثبت: نطاق الإرسال لا يُفترض (mad3oom.com ما لم يُضبط EMAIL_SENDER_DOMAIN — النطاق الوحيد
+ * الموثَّق في Resend؛ الإرسال من mad3oom.online يرفضه Resend بـ 403 «domain is not verified»)،
+ * وصناديق المنصة القديمة (@mad3oom.online) تُقبل وتُعاد كتابتها إلى النطاق المضبوط، والمرسل لا يرمي
+ * ولا يعيد المفتاح ولا رد المزوّد كاملًا، وأن الدوال الثلاث القديمة صارت تمر به وحده.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    emailConfig, senderFor, sendEmail, parseAddress, RESEND_API_URL, LEGACY_SENDER_DOMAIN
+    emailConfig, senderFor, sendEmail, parseAddress, RESEND_API_URL, LEGACY_SENDER_DOMAIN, DEFAULT_SENDER_DOMAIN
 } from '../supabase/functions/_shared/email.js';
 
 const KEY = 're_test_' + 'x'.repeat(24);
@@ -26,11 +27,15 @@ function fakeFetch(reply) {
     return { impl, calls };
 }
 
-test('الإعداد: بلا نطاق مضبوط = mad3oom.online (النطاق المثبَت)، ولا يُفترض mad3oom.com', () => {
+test('الإعداد: بلا نطاق مضبوط = mad3oom.com (النطاق الوحيد الموثَّق في Resend)، لا .online', () => {
     const c = emailConfig(env({ RESEND_API_KEY: KEY }));
-    assert.equal(c.domain, LEGACY_SENDER_DOMAIN);
-    assert.equal(c.defaultFrom, 'info@mad3oom.online');
+    assert.equal(c.domain, DEFAULT_SENDER_DOMAIN);
+    assert.equal(c.domain, 'mad3oom.com');
+    assert.equal(c.defaultFrom, 'info@mad3oom.com');
     assert.equal(c.configured, true);
+    // النطاق القديم ما زال معروفًا كقيمة from قديمة تُقبل وتُعاد كتابتها — لكنه ليس الافتراضي أبدًا
+    assert.equal(LEGACY_SENDER_DOMAIN, 'mad3oom.online');
+    assert.notEqual(c.domain, LEGACY_SENDER_DOMAIN);
     const com = emailConfig(env({ RESEND_API_KEY: KEY, EMAIL_SENDER_DOMAIN: 'Mad3oom.com' }));
     assert.equal(com.domain, 'mad3oom.com');
     assert.equal(com.defaultFrom, 'info@mad3oom.com');
@@ -40,14 +45,16 @@ test('الإعداد: بلا نطاق مضبوط = mad3oom.online (النطاق 
     // EMAIL_FROM على نطاق غير المضبوط لا يُستعمل
     assert.equal(emailConfig(env({ EMAIL_SENDER_DOMAIN: 'mad3oom.com', EMAIL_FROM: 'info@mad3oom.online' })).defaultFrom, 'info@mad3oom.com');
     // قيمة نطاق غير صالحة تُهمل
-    assert.equal(emailConfig(env({ EMAIL_SENDER_DOMAIN: 'not a domain' })).domain, LEGACY_SENDER_DOMAIN);
+    assert.equal(emailConfig(env({ EMAIL_SENDER_DOMAIN: 'not a domain' })).domain, DEFAULT_SENDER_DOMAIN);
     assert.equal(emailConfig(env({})).configured, false);
     assert.equal(emailConfig(undefined).configured, false);
 });
 
 test('المرسل: صناديق المنصة على أي نطاق معروف تُرسَل من النطاق المضبوط، وغيرها مرفوض', () => {
-    const online = emailConfig(env({}));
+    const online = emailConfig(env({ EMAIL_SENDER_DOMAIN: 'mad3oom.online' }));
     const com = emailConfig(env({ EMAIL_SENDER_DOMAIN: 'mad3oom.com' }));
+    // الافتراضي بلا ضبط = .com، فقيمة .online قديمة تُعاد كتابتها إليه
+    assert.equal(senderFor('support@mad3oom.online', emailConfig(env({}))), 'support@mad3oom.com');
     assert.equal(senderFor('support@mad3oom.online', com), 'support@mad3oom.com');
     assert.equal(senderFor('support@mad3oom.com', online), 'support@mad3oom.online');
     assert.equal(senderFor('مدعوم <No-Reply@Mad3oom.com>', com), 'مدعوم <no-reply@mad3oom.com>');

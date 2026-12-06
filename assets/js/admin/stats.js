@@ -103,20 +103,39 @@ async function fetchAllStats() {
     fetchActivityChartData();
 }
 
+/**
+ * عدّادات المنصة الحقيقية عبر RPC ‏admin_platform_stats()‎ (ترحيل 174).
+ * القراءة المباشرة من trusted_devices وchat_sessions وchat_messages مقصوصة
+ * بـ RLS على الأدمن العادي (own/elevated فقط) فتعيد أرقامًا ناقصة؛ أمّا
+ * profiles وtickets وticket_replies وbot_api_keys فالأدمن يراها كاملةً
+ * أصلًا عبر سياساتها، فتبقى قراءتها المباشرة كما هي.
+ * الدالة تعيد jsonb ‏{trusted_devices, chat_sessions, chat_messages, bot_replies}‎
+ * (postgrest يفكّ الغلاف — data هي الكائن نفسه لا مصفوفة).
+ */
+async function fetchPlatformStats() {
+    const { data, error } = await supabase.rpc('admin_platform_stats');
+    if (error) throw error;
+    if (!data || typeof data !== 'object') throw new Error('admin_platform_stats returned no data');
+    return data;
+}
+
 async function fetchUserStats() {
     try {
         const { count: total } = await supabase.from('profiles').select('*', { count: 'exact', head: true });
         const { count: banned } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).not('ban_status', 'in', '(none,active)');
         const { count: tfa } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('two_factor_enabled', true);
-        const { count: devices } = await supabase.from('trusted_devices').select('*', { count: 'exact', head: true });
 
         updateValue('totalUsers', total);
         updateValue('bannedUsers', banned);
         updateValue('users2FA', tfa);
-        updateValue('trustedDevices', devices);
 
         charts.users.data.datasets[0].data = [total - banned, banned, tfa];
         charts.users.update();
+    } catch (e) { console.error(e); }
+    // عدّاد الأجهزة في try مستقل: فشل RPC لا يُسقط عدّادات المستخدمين المباشرة (والعكس)
+    try {
+        const { trusted_devices: devices } = await fetchPlatformStats();
+        updateValue('trustedDevices', devices);
     } catch (e) { console.error(e); }
 }
 
@@ -139,18 +158,20 @@ async function fetchTicketStats() {
 
 async function fetchChatStats() {
     try {
-        const { count: sessions } = await supabase.from('chat_sessions').select('*', { count: 'exact', head: true });
-        const { count: messages } = await supabase.from('chat_messages').select('*', { count: 'exact', head: true });
-        const { count: bot } = await supabase.from('chat_messages').select('*', { count: 'exact', head: true }).eq('is_bot_reply', true);
-        const { count: api } = await supabase.from('bot_api_keys').select('*', { count: 'exact', head: true }).eq('status', 'active');
+        const { chat_sessions: sessions, chat_messages: messages, bot_replies: bot } = await fetchPlatformStats();
 
         updateValue('chatSessions', sessions);
         updateValue('chatMessages', messages);
         updateValue('botReplies', bot);
-        updateValue('activeApiKeys', api);
 
         charts.chats.data.datasets[0].data = [messages - bot, bot];
         charts.chats.update();
+    } catch (e) { console.error(e); }
+    // عدّاد المفاتيح في try مستقل: فشل RPC لا يُسقطه (والعكس)
+    try {
+        const { count: api } = await supabase.from('bot_api_keys').select('*', { count: 'exact', head: true }).eq('status', 'active');
+
+        updateValue('activeApiKeys', api);
     } catch (e) { console.error(e); }
 }
 

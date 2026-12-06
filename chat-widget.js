@@ -936,13 +936,13 @@ class ChatWidget {
     }
 
     async loadBotSettings() {
-        const { data, error } = await supabase.from('bot_settings').select('*').single();
+        const { data, error } = await supabase.from('bot_settings').select('*').limit(1).maybeSingle();
         if (error) {
             console.error('خطأ في جلب إعدادات البوت:', error);
             this.botSettings = {};
             return;
         }
-        this.botSettings = data;
+        this.botSettings = data || {};
     }
 
     async loadOrCreateSession() {
