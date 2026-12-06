@@ -95,6 +95,10 @@ end $$;
 -- ============================================================================
 create table if not exists public.rewards_ledger (
   id uuid primary key default gen_random_uuid(),
+  -- ترتيب الإدراج الحقيقي: created_at وحده لا يكفي — منحتان في معاملة
+  -- واحدة تحملان نفس now() فيرتبان عشوائيًا (ربط id عشوائي). seq هو
+  -- المصدر الوحيد لترتيب «الأحدث أولًا» الحتمي.
+  seq bigserial not null,
   user_id uuid not null references auth.users(id) on delete cascade,
   amount integer not null check (amount <> 0),
   balance_after integer not null check (balance_after >= 0),
@@ -290,9 +294,10 @@ begin
   if p_offset is null or p_offset < 0 then
     raise exception 'الإزاحة لا تكون سالبة' using errcode = '22023';
   end if;
-  return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc, x.id desc), '[]'::jsonb)
+  return (select coalesce(jsonb_agg(to_jsonb(x) order by x.seq desc), '[]'::jsonb)
             from (
-              select l.id,
+              select l.seq,
+                     l.id,
                      l.user_id,
                      coalesce(p.full_name, p.email, 'مستخدم') as user_name,
                      p.email as user_email,
@@ -306,7 +311,7 @@ begin
                 left join public.profiles p on p.id = l.user_id
                 left join public.profiles ap on ap.id = l.actor_id
                where p_user is null or l.user_id = p_user
-               order by l.created_at desc, l.id desc
+               order by l.seq desc
                limit p_limit offset p_offset
             ) x);
 end $$;

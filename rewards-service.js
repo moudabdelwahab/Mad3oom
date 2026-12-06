@@ -114,11 +114,13 @@ export async function submitReport(userId, reportData) {
 // صفوفه هو فقط. قبل تطبيق 176 لا يوجد الجدول أصلًا (PGRST205/42P01) —
 // يرمي الخطأ كما هو، ولوحة العميل تعرض ملاحظة محايدة بدل تاريخ مزيّف.
 export async function getWalletLedger(userId, limit = 20) {
+    // الترتيب بـ seq لا created_at: منحتان في معاملة واحدة تحملان نفس
+    // now() فيرتبان عشوائيًا (انظر ترحيل 176).
     const { data, error } = await supabase
         .from('rewards_ledger')
         .select('id, amount, balance_after, reason, created_at')
         .eq('user_id', userId)
-        .order('created_at', { ascending: false })
+        .order('seq', { ascending: false })
         .limit(limit);
 
     if (error) throw error;
