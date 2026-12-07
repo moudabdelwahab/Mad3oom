@@ -40,6 +40,32 @@ export function resolveOtpMode(settings) {
 }
 
 /**
+ * حلّ عاملي التحقق الثانيين بعد كلمة المرور — قرار عرض فقط في login.html.
+ * الخادم هو السلطة: whatsapp-otp-request يفحص الوضع والمالك قبل كل إرسال،
+ * وverify-2fa يتحقق بالسرّ المخزَّن وحده.
+ *
+ *   * TOTP متاح ⟺ profiles.two_factor_enabled.
+ *   * واتساب متاح ⟺ الإعدادات مفعّلة والوضع يسمح لهذا الحساب ورقم مربوط:
+ *     - customers_with_phone: أي حساب برقم مربوط.
+ *     - owner_only: مالك المنصة وحده (role === 'platform_owner' — نفس
+ *       شرط whatsapp_otp_is_owner في الخادم تقريبًا للعرض).
+ *     - disabled أو غياب الإعدادات أو غياب الرقم → بلا واتساب (fail-closed).
+ *   * step: 'choice' عند توفر الاثنين، وإلا العامل الوحيد المتوفر،
+ *     وإلا 'none' فيُستكمَل الدخول بكلمة المرور كما اليوم.
+ */
+export function resolveSecondFactors(profile, otpSettings) {
+    const totp = profile?.two_factor_enabled === true;
+    const { enabled, mode } = resolveOtpMode(otpSettings);
+    const phone = typeof profile?.phone === 'string' ? profile.phone.trim() : '';
+    const whatsapp = enabled && phone !== '' && (
+        mode === 'customers_with_phone' ||
+        (mode === 'owner_only' && profile?.role === 'platform_owner')
+    );
+    const step = totp && whatsapp ? 'choice' : totp ? 'totp' : whatsapp ? 'whatsapp' : 'none';
+    return { totp, whatsapp, step };
+}
+
+/**
  * هل يصلح صف whatsapp_templates قالبَ OTP؟ APPROVED + AUTHENTICATION +
  * نفس الـ WABA فقط. صف بلا waba_account_id يُرفَض — لا تخمين للانتماء.
  */

@@ -298,8 +298,9 @@
   .btn-github:hover { background: #2b2b2b; box-shadow: 0 4px 14px rgba(0,0,0,0.22); transform: translateY(-1px); }
   .btn-github:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
 
-  /* ══ WhatsApp OTP — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400) ══ */
-  .btn-whatsapp {
+  /* ══ خطوة اختيار طريقة التحقق الثاني (بعد كلمة المرور) ══ */
+  .verify-choice-stack { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
+  .btn-choice-whatsapp {
     width: 100%;
     padding: 0.72rem;
     background: #25d366;
@@ -312,11 +313,10 @@
     color: #fff;
     cursor: pointer;
     transition: background 0.2s, box-shadow 0.2s, transform 0.15s;
-    margin-bottom: 0.5rem;
     box-shadow: 0 2px 8px rgba(37,211,102,0.30);
   }
-  .btn-whatsapp:hover { background: #1fb857; box-shadow: 0 4px 14px rgba(37,211,102,0.35); transform: translateY(-1px); }
-  .btn-whatsapp:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
+  .btn-choice-whatsapp:hover { background: #1fb857; box-shadow: 0 4px 14px rgba(37,211,102,0.35); transform: translateY(-1px); }
+  .btn-choice-whatsapp:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
   .otp-note { font-size: 0.78rem; color: var(--muted); text-align: center; margin: 0 0 0.75rem; }
   .otp-lockout {
     background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px;
@@ -942,14 +942,6 @@
           <li><strong>فاتورتك في تذكرتك</strong><span>بتوصلك مع كل اشتراك تلقائيًا.</span></li>
         </ul>
 
-        <!-- WhatsApp OTP — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400).
-             الدخول بكلمة المرور وGoogle/GitHub/Pi يبقى كما هو. -->
-        <button type="button" class="btn-whatsapp" id="whatsapp-otp-btn">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
-          الدخول برمز واتساب
-        </button>
-        <p class="otp-note">هيوصلك الكود على واتساب — من غير كلمة مرور.</p>
-
         <p class="register-row">
           ليس لديك حساب؟ <a href="#" id="go-register">إنشاء حساب جديد</a>
         </p>
@@ -996,8 +988,30 @@
         </form>
       </div>
 
+      <!-- ══ STEP 2b: اختيار طريقة التحقق الثاني ══ -->
+      <!-- بعد كلمة المرور: إن توفر عاملان ثانيان (واتساب + 2FA) يُعرَض
+           الاختيار؛ وإن توفر أحدهما فقط تُستخدم خطوته مباشرةً دون اختيار.
+           لا دخول واتساب كمدخل مستقل إطلاقًا — واتساب عامل ثانٍ بعد
+           كلمة المرور فقط. -->
+      <div id="login-step-verify-choice" style="display:none;">
+        <h1 class="card-title">اختر طريقة التحقق</h1>
+        <p class="card-subtitle">لإكمال تسجيل الدخول، اختر إحدى الطريقتين</p>
+
+        <div class="verify-choice-stack">
+          <button type="button" class="btn-choice-whatsapp" id="verify-choice-whatsapp">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+            رمز واتساب
+          </button>
+          <button type="button" class="btn-outline" id="verify-choice-totp">
+            رمز تطبيق المصادقة (2FA)
+          </button>
+          <button type="button" class="btn-outline" id="verify-choice-cancel-btn">رجوع لتسجيل الدخول</button>
+        </div>
+      </div>
+
       <!-- ══ STEP 3: WhatsApp OTP CODE ══ -->
-      <!-- دخول برمز واتساب (الترحيل 20261205000400) — بديل لكلمة المرور كعامل أول.
+      <!-- عامل ثانٍ بعد كلمة المرور فقط (لا مدخل مستقل): الرقم هو الرقم
+           المربوط في حسابك — يُعرَض ولا يُكتَب، فلا نموذج هاتف هنا إطلاقًا.
            القواعد (من الخادم حصرًا): 3 طلبات كود، انتظار دقيقتين ثم
            5 دقائق، قفل 7 أيام بعد الثالث يُرفَع بيد الدعم فقط.
            الجلسة المحفوظة (تذكّرني) لا تصل هنا أصلًا — checkExistingSession
@@ -1006,16 +1020,16 @@
         <h1 class="card-title">رمز واتساب</h1>
         <p class="card-subtitle">هيوصلك الكود على واتساب على رقمك المسجَّل في حسابك</p>
 
-        <form id="whatsapp-otp-phone-form" novalidate>
-          <div class="form-group">
-            <label class="form-label" for="whatsapp-otp-phone">رقم الهاتف المسجَّل في حسابك</label>
-            <div class="input-wrap">
-              <input type="tel" id="whatsapp-otp-phone" name="phone" placeholder="مثال: 01012345678 أو +201012345678" autocomplete="tel" required>
-            </div>
+        <div id="whatsapp-otp-send-panel">
+          <p class="otp-note" id="whatsapp-otp-phone-display"></p>
+          <button type="button" class="btn-primary" id="whatsapp-otp-send-btn">أرسل الكود على واتساب</button>
+          <!-- ويدجت Turnstile ثانٍ: توكن الويدجت الرئيسي استُهلِك في دخول
+               كلمة المرور، فطلب الكود الأول هنا يأخذ توكن هذا الويدجت،
+               وإعادة الإرسال تعيد تعيينه. يُصيَّر مرة واحدة عند أول طلب. -->
+          <div class="form-group turnstile-wrap" style="margin-top:0.9rem;">
+            <div id="otp-turnstile"></div>
           </div>
-          <p class="otp-note">هيوصلك الكود على واتساب خلال لحظات — الكود صالح 10 دقائق.</p>
-          <button type="submit" class="btn-primary" id="whatsapp-otp-send-btn">أرسل الكود على واتساب</button>
-        </form>
+        </div>
 
         <form id="whatsapp-otp-code-form" novalidate style="display:none;">
           <div class="form-group">
@@ -1028,12 +1042,6 @@
           <button type="submit" class="btn-primary">تأكيد والدخول</button>
           <button type="button" class="btn-outline" id="whatsapp-otp-resend-btn">أعد إرسال الكود</button>
           <p class="otp-countdown" id="whatsapp-otp-countdown" style="display:none;"></p>
-          <!-- ويدجت Turnstile ثانٍ لإعادة الإرسال: توكن الويدجت الأول
-               أحادي الاستخدام ويُستهلَك في الطلب الأول، والويدجت الأول
-               مخفي مع خطوة بيانات الدخول. يُصيَّر مرة واحدة عند أول عرض. -->
-          <div class="form-group turnstile-wrap" style="margin-top:0.9rem;">
-            <div id="otp-turnstile"></div>
-          </div>
           <button type="button" class="btn-outline" id="whatsapp-otp-cancel-btn">رجوع لتسجيل الدخول</button>
         </form>
 
@@ -1356,6 +1364,7 @@
     waitlistSuccessText
   } from '/assets/js/registration-mode.js';
   import { reportLoginFailure } from '/assets/js/security/login-report.js';
+  import { resolveOtpMode, resolveSecondFactors } from '/assets/js/whatsapp-otp-settings-model.js';
   import { resetTurnstile, verifyTurnstileBeforeLogin, waitForTurnstileToken, TURNSTILE_CONFIG } from './turnstile-config.js';
   import { captureLoginLocation } from './login-location.js';
   import {
@@ -1758,27 +1767,44 @@
 
   function show2FAStep() {
     document.getElementById('login-step-credentials').style.display = 'none';
+    document.getElementById('login-step-verify-choice').style.display = 'none';
     document.getElementById('login-step-2fa').style.display = 'block';
     const codeInput = document.getElementById('twofa-code');
     codeInput.value = '';
     setTimeout(() => codeInput.focus(), 50);
   }
 
-  async function cancel2FAStep() {
+  /**
+   * إلغاء عامل التحقق الثاني — من خطوة الاختيار أو 2FA أو واتساب:
+   * تسجيل خروج + مسح البيانات المؤقتة + إظهار خطوة البيانات.
+   * الإلغاء بلا تسجيل خروج كان سيترك جلسة كلمة المرور حيّة، فيتخطى
+   * الدخولُ العاملَ الثاني في الزيارة التالية (checkExistingSession).
+   */
+  async function cancelSecondFactor() {
     _handlingAuthManually = true;
     try {
       await withTimeout(supabase.auth.signOut(), 6000, 'تسجيل الخروج');
     } catch (err) {
-      console.error('cancel2FA signOut error:', err);
+      console.error('cancelSecondFactor signOut error:', err);
     } finally {
       _handlingAuthManually = false;
     }
     _pendingLoginData = null;
     _pendingLoginProfile = null;
+    otpStopCountdown();
+    _otpPhone = '';
+    _otpNextAllowedAt = null;
 
     document.getElementById('login-step-2fa').style.display = 'none';
+    document.getElementById('login-step-verify-choice').style.display = 'none';
+    document.getElementById('login-step-whatsapp-otp').style.display = 'none';
     document.getElementById('login-step-credentials').style.display = 'block';
     document.getElementById('password').value = '';
+    document.getElementById('whatsapp-otp-code').value = '';
+  }
+
+  async function cancel2FAStep() {
+    await cancelSecondFactor();
   }
 
   document.getElementById('twofa-cancel-btn').addEventListener('click', cancel2FAStep);
@@ -1861,43 +1887,31 @@
   });
 
   // ══════════════════════════════════════════════════════════════
-  // ✅ WhatsApp OTP login — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400)
-  // بديل لكلمة المرور كعامل أول؛ لا يمسّ مسار كلمة المرور إطلاقًا.
-  // البوابة (الترحيل 20261207142000): خيار OTP مخفي بالكامل حتى تثبت
-  // get_public_whatsapp_otp_settings() أنه مفعّل — الوضع والمرسل والقالب
-  // اختيار من لوحة المالك (advanced_settings.whatsapp_otp_login)، لا
-  // افتراض في الكود.
+  // ✅ WhatsApp OTP — عامل ثانٍ بعد كلمة المرور فقط (الترحيل 20261205000400).
+  // لا زر دخول مستقل إطلاقًا: واتساب يُختار في خطوة الاختيار بعد كلمة
+  // المرور، أو تُستخدم خطوته مباشرةً إن كان العامل الثاني الوحيد المتوفر.
+  // البوابة (الترحيل 20261207142000): الإعدادات تُجلَب من
+  // get_public_whatsapp_otp_settings() — الوضع والمرسل والقالب اختيار
+  // من لوحة المالك (advanced_settings.whatsapp_otp_login)، لا افتراض
+  // في الكود. أي فشل في الجلب = لا خيار OTP (fail-closed).
   // القواعد تُفرَض في الخادم (دوال الترحيل 20261205000400 + whatsapp-otp-request):
   // 3 طلبات، انتظار دقيقتين ثم 5 دقائق، قفل 7 أيام بعد الثالث يُرفَع
   // بيد الدعم فقط (01274000741). الجلسة المحفوظة لا تصل هنا أصلًا —
   // checkExistingSession() يحوّلها قبل عرض الصفحة.
-  // Turnstile: توكن الويدجت أحادي الاستخدام؛ الطلب الأول يأخذ توكن
-  // الويدجت الرئيسي (ظاهر في خطوة البيانات)، وإعادة الإرسال تأخذ
-  // توكن ويدجت ثانٍ يُصيَّر في خطوة الكود (#otp-turnstile).
-  // ملاحظة: إن ضغط المستخدم زر واتساب قبل حلّ الويدجت المدَار
-  // (أول ثانية أو ثانيتين من التحميل) قد لا يوجد توكن بعد — عندها
-  // تُعاد خطوة البيانات مع رسالة إكمال التحقق الأمني.
+  // Turnstile: توكن الويدجت أحادي الاستخدام؛ توكن الويدجت الرئيسي
+  // يُستهلَك في دخول كلمة المرور، فطلب الكود الأول يأخذ توكن ويدجت
+  // ثانٍ يُصيَّر في لوحة الإرسال (#otp-turnstile)، وإعادة الإرسال
+  // تعيد تعيينه.
   // ══════════════════════════════════════════════════════════════
   let _otpPhone = '';
   let _otpNextAllowedAt = null;
   let _otpCountdownTimer = null;
   let _otpTurnstileWidgetId = null;
-  // بوابة العرض: خيار OTP مخفي بالكامل حتى تثبت get_public_whatsapp_otp_settings
-  // أنه مفعّل (الترحيل 20261207142000). أي فشل في التحقق = مخفي (fail-closed).
-  let _otpLoginEnabled = false;
+  // إعدادات OTP العامة المخزَّنة: { enabled, mode } من
+  // get_public_whatsapp_otp_settings() — أي فشل = disabled (fail-closed).
+  let _otpSettings = { enabled: false, mode: 'disabled' };
 
-  function applyOtpLoginAvailability(enabled) {
-    _otpLoginEnabled = enabled === true;
-    const btn = document.getElementById('whatsapp-otp-btn');
-    if (btn) {
-      btn.style.display = _otpLoginEnabled ? '' : 'none';
-      const note = btn.nextElementSibling;
-      if (note && note.classList.contains('otp-note')) note.style.display = _otpLoginEnabled ? '' : 'none';
-    }
-    if (!_otpLoginEnabled) document.getElementById('login-step-whatsapp-otp').style.display = 'none';
-  }
-
-  async function loadOtpLoginAvailability() {
+  async function loadOtpSettings() {
     try {
       const result = await withTimeout(
         supabase.rpc('get_public_whatsapp_otp_settings'),
@@ -1905,12 +1919,13 @@
         'التحقق من إعدادات الدخول عبر واتساب',
       );
       if (result?.error) throw result.error;
-      applyOtpLoginAvailability(result?.data?.enabled === true && result?.data?.mode !== 'disabled');
+      const { enabled, mode } = resolveOtpMode(result?.data);
+      _otpSettings = { enabled, mode };
     } catch (err) {
       console.error('WhatsApp OTP availability could not be verified:', err);
-      applyOtpLoginAvailability(false);
+      _otpSettings = { enabled: false, mode: 'disabled' };
     }
-    return _otpLoginEnabled;
+    return _otpSettings;
   }
 
   function otpStopCountdown() {
@@ -1952,43 +1967,48 @@
     otpStopCountdown();
   }
 
-  async function showOtpStep() {
-    // حارس ثانٍ: إن كان الفحص الأول لم يكتمل أو أُلغيت الميزة، أعد التحقق
-    // قبل عرض الخطوة — الزر مخفي أصلًا عند الإلغاء، وهذا يغلق الوصول المباشر.
-    if (!_otpLoginEnabled) {
-      const ok = await loadOtpLoginAvailability();
-      if (!ok) return;
+  /**
+   * يعرض خطوة رمز واتساب كعامل ثانٍ بعد كلمة المرور، للرقم المربوط
+   * في الحساب. الرقم يُعرَض ولا يُكتَب — لا نموذج هاتف هنا إطلاقًا.
+   * تُعاد معاينة الإعدادات إن لم تكن مفعّلة (حارس fail-closed).
+   */
+  async function showOtpStep(phone) {
+    if (!_otpSettings.enabled) {
+      const settings = await loadOtpSettings();
+      if (!settings.enabled) return false;
     }
+    const normalized = typeof phone === 'string' ? phone.trim() : '';
+    if (!normalized) return false;
+    _otpPhone = normalized;
     document.getElementById('login-step-credentials').style.display = 'none';
     document.getElementById('login-step-2fa').style.display = 'none';
+    document.getElementById('login-step-verify-choice').style.display = 'none';
     document.getElementById('login-step-whatsapp-otp').style.display = 'block';
-    document.getElementById('whatsapp-otp-phone-form').style.display = 'block';
+    document.getElementById('whatsapp-otp-send-panel').style.display = 'block';
     document.getElementById('whatsapp-otp-code-form').style.display = 'none';
     document.getElementById('whatsapp-otp-lockout').style.display = 'none';
+    const phoneEl = document.getElementById('whatsapp-otp-phone-display');
+    if (phoneEl) phoneEl.textContent = `هيوصلك الكود على واتساب على الرقم ${normalized}`;
     const sendBtn = document.getElementById('whatsapp-otp-send-btn');
     if (sendBtn) sendBtn.disabled = false;
-    setTimeout(() => document.getElementById('whatsapp-otp-phone')?.focus(), 50);
+    setTimeout(() => document.getElementById('whatsapp-otp-send-btn')?.focus(), 50);
+    return true;
   }
 
-  function hideOtpStep() {
-    otpStopCountdown();
-    _otpPhone = '';
-    _otpNextAllowedAt = null;
+  /**
+   * خطوة اختيار طريقة التحقق الثاني — تُعرض فقط عند توفر العاملين معًا
+   * (resolveSecondFactors يقرر؛ هنا العرض فقط). زر واتساب → خطوة رمز
+   * واتساب للرقم المربوط؛ زر 2FA → خطوة رمز تطبيق المصادقة.
+   */
+  function showVerifyChoiceStep() {
+    document.getElementById('login-step-credentials').style.display = 'none';
+    document.getElementById('login-step-2fa').style.display = 'none';
     document.getElementById('login-step-whatsapp-otp').style.display = 'none';
-    document.getElementById('login-step-credentials').style.display = 'block';
-    document.getElementById('whatsapp-otp-phone').value = '';
-    document.getElementById('whatsapp-otp-code').value = '';
+    document.getElementById('login-step-verify-choice').style.display = 'block';
+    setTimeout(() => document.getElementById('verify-choice-whatsapp')?.focus(), 50);
   }
 
-  /** توكن جديد من الويدجت الرئيسي (ظاهر في خطوة البيانات). */
-  async function otpFreshMainToken() {
-    const { token, loaded } = await waitForTurnstileToken(8000);
-    if (!loaded) { showToast('تعذّر تحميل التحقق الأمني — تحقق من الاتصال وأعد تحميل الصفحة'); return null; }
-    if (!token) { showToast('أكمل التحقق الأمني أولاً ثم حاول مرة أخرى'); return null; }
-    return token;
-  }
-
-  /** توكن جديد من ويدجت خطوة الكود (لإعادة الإرسال). */
+  /** توكن جديد من ويدجت لوحة الإرسال (طلب الكود الأول وإعادة الإرسال). */
   async function otpFreshResendToken() {
     if (!window.turnstile) { showToast('تعذّر تحميل التحقق الأمني — أعد تحميل الصفحة'); return null; }
     try {
@@ -2084,25 +2104,33 @@
     return { ok: true, data };
   }
 
-  document.getElementById('whatsapp-otp-btn')?.addEventListener('click', showOtpStep);
-  document.getElementById('whatsapp-otp-cancel-btn')?.addEventListener('click', hideOtpStep);
-  // إخفاء مبدئي حتى يثبت الفحص التفعيل — الزر لا يظهر إطلاقًا عند الإلغاء.
-  applyOtpLoginAvailability(false);
-  loadOtpLoginAvailability();
+  // خطوة الاختيار: واتساب → خطوة رمز واتساب للرقم المربوط؛
+  // 2FA → خطوة رمز تطبيق المصادقة؛ رجوع → إلغاء العامل الثاني.
+  document.getElementById('verify-choice-whatsapp')?.addEventListener('click', async () => {
+    await showOtpStep(_pendingLoginProfile?.phone || '');
+  });
+  document.getElementById('verify-choice-totp')?.addEventListener('click', () => {
+    show2FAStep();
+  });
+  document.getElementById('verify-choice-cancel-btn')?.addEventListener('click', cancelSecondFactor);
+  document.getElementById('whatsapp-otp-cancel-btn')?.addEventListener('click', cancelSecondFactor);
+  // جلب مسبق للإعدادات (fail-closed عند الفشل) — خطوة الاختيار
+  // تظهر فقط بعد كلمة المرور، وهنا تُجلَب مبكرًا فلا ينتظر المستخدم.
+  loadOtpSettings();
 
-  document.getElementById('whatsapp-otp-phone-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  // طلب الكود الأول: الرقم هو الرقم المربوط في الحساب (لا إدخال)،
+  // والتوكن من ويدجت لوحة الإرسال (توكن الويدجت الرئيسي استُهلِك
+  // في دخول كلمة المرور).
+  document.getElementById('whatsapp-otp-send-btn')?.addEventListener('click', async () => {
+    if (!_otpPhone) { showToast('انتهت الجلسة المؤقتة، يرجى تسجيل الدخول من جديد'); await cancelSecondFactor(); return; }
     const btn = document.getElementById('whatsapp-otp-send-btn');
-    const phone = document.getElementById('whatsapp-otp-phone').value.trim().replace(/[\s\-()]/g, '');
-    if (!validatePhone(phone)) { showToast('أدخل رقم هاتف صحيح'); return; }
-    const token = await otpFreshMainToken();
+    const token = await otpFreshResendToken();
     if (!token) return;
     setLoading(btn, true, 'أرسل الكود على واتساب');
     try {
-      const res = await otpRequestCode(phone, token);
-      if (!res.ok) { if (!res.locked && !res.cooldown) resetTurnstile(); return; }
-      _otpPhone = phone;
-      document.getElementById('whatsapp-otp-phone-form').style.display = 'none';
+      const res = await otpRequestCode(_otpPhone, token);
+      if (!res.ok) return;
+      document.getElementById('whatsapp-otp-send-panel').style.display = 'none';
       document.getElementById('whatsapp-otp-code-form').style.display = 'block';
       if (res.data?.next_allowed_at) otpStartCountdown(res.data.next_allowed_at);
       showToast('هيوصلك الكود على واتساب خلال لحظات.', 'success');
@@ -2137,7 +2165,7 @@
     const btn = e.target.querySelector('.btn-primary');
     const code = document.getElementById('whatsapp-otp-code').value.trim();
     if (!/^\d{6}$/.test(code)) { showToast('أدخل الكود المكوّن من 6 أرقام'); return; }
-    if (!_otpPhone) { showToast('انتهت الجلسة المؤقتة، اطلب كودًا جديدًا'); hideOtpStep(); return; }
+    if (!_otpPhone) { showToast('انتهت الجلسة المؤقتة، اطلب كودًا جديدًا'); await cancelSecondFactor(); return; }
     setLoading(btn, true, 'تأكيد والدخول');
     try {
       let data = null;
@@ -2188,36 +2216,10 @@
       captureLoginLocation(supabase, otp.user);
       document.getElementById('login-step-whatsapp-otp').style.display = 'none';
 
-      // 2FA يبقى مطبَّقًا فوق OTP (بديل لكلمة المرور كعامل أول فقط):
-      // نفس فحص الجهاز الموثوق وخطوة الرمز في مسار كلمة المرور.
-      if (data.requires_2fa) {
-        const fingerprint = localStorage.getItem('device_fingerprint');
-        let trustedDevice = null;
-        if (fingerprint) {
-          const { data: device } = await withTimeout(
-            supabase.from('trusted_devices').select('*')
-              .eq('user_id', otp.user.id)
-              .eq('device_fingerprint', fingerprint)
-              .maybeSingle(),
-            8000,
-            'التحقق من الجهاز الموثوق',
-          );
-          const until = Date.parse(device?.trusted_until || '');
-          trustedDevice = device && Number.isFinite(until) && until > Date.now() ? device : null;
-        }
-        if (trustedDevice) {
-          supabase.from('trusted_devices')
-            .update({ last_login: new Date().toISOString() })
-            .eq('id', trustedDevice.id).then(() => {}).catch(() => {});
-          await withTimeout(finalizeLogin(otp.user.id, otp.session.access_token), 10000, 'تسجيل الدخول');
-          return;
-        }
-        _pendingLoginData = otp;
-        _pendingLoginProfile = { two_factor_enabled: true };
-        show2FAStep();
-        return;
-      }
-
+      // واتساب عامل ثانٍ بعد كلمة المرور هنا (لا عامل أول) — بعد التحقق
+      // من الكود يُستكمَل الدخول مباشرةً بلا خطوة 2FA فوقه؛ المستخدم
+      // اختار واتساب *بدل* رمز التطبيق، لا فوقه. (المسار القديم: زر
+      // مستقل كان يجعل OTP عاملًا أولًا و2FA فوقه — حُذف مع الزر.)
       await withTimeout(finalizeLogin(otp.user.id, otp.session.access_token), 10000, 'تسجيل الدخول');
     } catch (err) {
       console.error('[OTP] verify error:', err);
@@ -2387,7 +2389,7 @@
       const { data: profile, error: profileError } = await withTimeout(
         supabase
           .from('profiles')
-          .select('two_factor_enabled, role')
+          .select('two_factor_enabled, role, phone')
           .eq('id', data.user.id)
           .single(),
         8000,
@@ -2398,10 +2400,17 @@
         console.error('Failed to load profile for 2FA check:', profileError);
       }
 
-      // بعد 049 لا يصل السرّ إلى المتصفح أصلًا (عمود profiles فارغ دائمًا)،
-      // فالشرط على two_factor_enabled وحده. شرط «والسرّ موجود» كان سيتخطّى
-      // خطوة الرمز لكل الحسابات بعد الترحيل.
-      if (profile?.two_factor_enabled) {
+      // عاملا التحقق الثانيان بعد كلمة المرور (قرار عرض فقط —
+      // resolveSecondFactors؛ الخادم هو السلطة عند كل طلب):
+      // واتساب للرقم المربوط حسب وضع الإعدادات، و2FA حسب
+      // two_factor_enabled. بعد 049 لا يصل السرّ إلى المتصفح أصلًا
+      // (عمود profiles فارغ دائمًا)، فالشرط على two_factor_enabled وحده.
+      // الجهاز الموثوق يتخطى أي عامل ثانٍ (نفس معنى «تذكّر هذا الجهاز»)،
+      // وأي فشل في جلب الإعدادات = بلا واتساب (fail-closed).
+      const otpSettings = await loadOtpSettings();
+      const factors = resolveSecondFactors(profile, otpSettings);
+
+      if (factors.step !== 'none') {
         const fingerprint = localStorage.getItem('device_fingerprint');
         let trustedDevice = null;
 
@@ -2437,7 +2446,9 @@
         _pendingLoginProfile = profile;
         setLoading(btn, false, 'تسجيل الدخول');
         loginCompleted = true;
-        show2FAStep();
+        if (factors.step === 'choice') showVerifyChoiceStep();
+        else if (factors.step === 'totp') show2FAStep();
+        else await showOtpStep(profile?.phone || '');
         return;
       }
 

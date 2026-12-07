@@ -9,6 +9,7 @@ import {
   OTP_SETTINGS_KEY,
   OTP_DEFAULT_SENDER_PNID,
   resolveOtpMode,
+  resolveSecondFactors,
   isUsableOtpTemplate,
   filterUsableOtpTemplates,
   resolveDefaultSender,
@@ -124,4 +125,81 @@ test("validateOtpSettings: disabled always saves; enabled needs connected sender
     { ok: true, message: "" },
   );
   assert.equal(validateOtpSettings({ mode: "bogus", sender, template: goodTemplate }).ok, false);
+});
+
+// ── resolveSecondFactors: قرار عرض عاملي التحقق الثانيين بعد كلمة المرور ──
+// (login.html فقط؛ الخادم هو السلطة عند كل طلب. لا زر واتساب مستقل إطلاقًا.)
+test("resolveSecondFactors: العاملان معًا → خطوة اختيار", () => {
+  const owner = { two_factor_enabled: true, role: "platform_owner", phone: "+201025998920" };
+  assert.deepEqual(
+    resolveSecondFactors(owner, { enabled: true, mode: "owner_only" }),
+    { totp: true, whatsapp: true, step: "choice" },
+  );
+  assert.deepEqual(
+    resolveSecondFactors({ ...owner, role: "user" }, { enabled: true, mode: "customers_with_phone" }),
+    { totp: true, whatsapp: true, step: "choice" },
+  );
+});
+
+test("resolveSecondFactors: owner_only لا يمنح واتساب لغير المالك", () => {
+  assert.deepEqual(
+    resolveSecondFactors(
+      { two_factor_enabled: true, role: "user", phone: "+201025998920" },
+      { enabled: true, mode: "owner_only" },
+    ),
+    { totp: true, whatsapp: false, step: "totp" },
+  );
+  assert.deepEqual(
+    resolveSecondFactors(
+      { two_factor_enabled: false, role: "platform_owner", phone: "+201025998920" },
+      { enabled: true, mode: "owner_only" },
+    ),
+    { totp: false, whatsapp: true, step: "whatsapp" },
+  );
+});
+
+test("resolveSecondFactors: عامل واحد فقط → خطوته مباشرةً بلا اختيار", () => {
+  assert.deepEqual(
+    resolveSecondFactors(
+      { two_factor_enabled: true, role: "user", phone: null },
+      { enabled: true, mode: "customers_with_phone" },
+    ),
+    { totp: true, whatsapp: false, step: "totp" },
+  );
+  assert.deepEqual(
+    resolveSecondFactors(
+      { two_factor_enabled: false, role: "user", phone: "+201025998920" },
+      { enabled: true, mode: "customers_with_phone" },
+    ),
+    { totp: false, whatsapp: true, step: "whatsapp" },
+  );
+});
+
+test("resolveSecondFactors: غياب الرقم أو الإلغاء أو فساد الإعدادات → بلا واتساب (fail-closed)", () => {
+  const withPhone = { two_factor_enabled: false, role: "user", phone: "+201025998920" };
+  // غياب الرقم (null / فارغ / مسافات)
+  for (const phone of [null, "", "   "]) {
+    assert.deepEqual(
+      resolveSecondFactors({ ...withPhone, phone }, { enabled: true, mode: "customers_with_phone" }),
+      { totp: false, whatsapp: false, step: "none" },
+    );
+  }
+  // الوضع معطَّل أو الإعدادات غائبة/فاسدة
+  for (const settings of [
+    { enabled: false, mode: "disabled" },
+    null,
+    undefined,
+    {},
+    { enabled: true, mode: "bogus" },
+  ]) {
+    assert.deepEqual(
+      resolveSecondFactors(withPhone, settings),
+      { totp: false, whatsapp: false, step: "none" },
+    );
+  }
+  // بلا أي عامل ثانٍ → دخول بكلمة المرور كما اليوم
+  assert.deepEqual(
+    resolveSecondFactors({ two_factor_enabled: false, role: "user", phone: null }, null),
+    { totp: false, whatsapp: false, step: "none" },
+  );
 });
