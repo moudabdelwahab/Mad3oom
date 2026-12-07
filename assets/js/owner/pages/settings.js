@@ -30,10 +30,11 @@ import { CONTEXT_PRESENTATION } from '/assets/js/owner/owner-context.js';
 import { resolveRegistrationSettings, REGISTRATION_MODE } from '/assets/js/registration-mode.js';
 import { switchView } from '/assets/js/owner/tenancy-governance.js';
 import { mountAccountSettings } from '/assets/js/account/account-settings.js';
+import { resolveOtpMode, filterUsableOtpTemplates, resolveDefaultSender, mapGraphTemplateToRow, validateOtpSettings, OTP_SETTINGS_KEY } from '/assets/js/whatsapp-otp-settings-model.js';
 
 const $ = (id) => document.getElementById(id);
 
-const SETTINGS_TABS = Object.freeze(['registration', 'profile', 'security', 'switches', 'platform', 'bot', 'ads',
+const SETTINGS_TABS = Object.freeze(['registration', 'profile', 'security', 'whatsapp-otp', 'switches', 'platform', 'bot', 'ads',
     'branding', 'hours', 'distribution', 'retention', 'sla', 'telegram', 'rules', 'roles', 'webhooks', 'advanced', 'users']);
 
 let me = null;
@@ -1025,6 +1026,192 @@ async function telegram() {
     });
 }
 
+/* ───────────────────────── التحقق عن طريق الرقم (WhatsApp OTP) ─────────────────────────
+   دخول برمز واتساب: الوضع + رقم المرسل + قالب OTP — كلها اختيار صريح من هنا،
+   ولا اسم قالب ولا رقم مرسل في الكود. الإعدادات في advanced_settings
+   (whatsapp_otp_login)، والوضع الافتراضي عند غياب الصف: ملغاة (fail-closed).
+   المزامنة تعيد استخدام عملية getTemplates في whatsapp-graph-request (حية)،
+   وتكتب الأعمدة الموجودة في whatsapp_templates فقط — بلا components (الجدول
+   الحي بلا هذا العمود)؛ نوع الزر يُعرَض من رد Graph في الذاكرة فقط. */
+
+async function whatsappOtp() {
+    const box = $('settingsWhatsappOtp');
+    const say = (text, tone) => announce(box.querySelector('#otpStatus'), text, tone);
+    let row, channelsRes;
+    try {
+        [row, channelsRes] = await Promise.all([
+            supabase.from('advanced_settings').select('id, value').eq('key', OTP_SETTINGS_KEY).maybeSingle(),
+            supabase.from('integrations').select('id, phone, metadata').eq('provider', 'whatsapp'),
+        ]);
+    } catch (err) {
+        box.innerHTML = errorBlock(friendlyError(err));
+        return;
+    }
+    if (row.error || channelsRes.error) {
+        box.innerHTML = errorBlock(friendlyError(row.error || channelsRes.error));
+        return;
+    }
+    const saved = row.data?.value || {};
+    const { mode } = resolveOtpMode(saved);
+    // القنوات المتصلة: العرض من عمود phone، والحالة من metadata المخزّنة.
+    const channels = (channelsRes.data || []).map((r) => ({
+        integration_id: r.id,
+        phone: r.phone || r.metadata?.display_phone_number || '',
+        phone_number_id: r.metadata?.phone_number_id || '',
+        waba_account_id: r.metadata?.waba_account_id || '',
+        number_status: r.metadata?.number_status || '',
+        provisioned: r.metadata?.provisioned === true,
+    })).filter((c) => c.phone_number_id);
+    const selectedPnid = resolveDefaultSender(
+        channels.map((c) => ({ phone_number_id: c.phone_number_id, number_status: c.number_status, provisioned: c.provisioned })),
+        saved.sender_pnid,
+    );
+    let templates = [];
+    let buttonTypes = {};
+    let templatesForPnid = null;
+
+    async function loadTemplates(pnid) {
+        const ch = channels.find((c) => c.phone_number_id === pnid);
+        templates = [];
+        buttonTypes = {};
+        templatesForPnid = pnid;
+        if (!ch) return;
+        const { data, error } = await supabase.from('whatsapp_templates')
+            .select('id, integration_id, name, language, category, status, meta_template_id, last_synced_at')
+            .eq('integration_id', ch.integration_id);
+        if (error) { say(friendlyError(error), 'error'); return; }
+        templates = (data || []).map((t) => ({ ...t, waba_account_id: ch.waba_account_id }));
+    }
+
+    function templateOptions(forPnid) {
+        const ch = channels.find((c) => c.phone_number_id === forPnid);
+        const usable = ch ? filterUsableOtpTemplates(templates, ch.waba_account_id) : [];
+        const current = saved.template_name && saved.template_language
+            ? `${saved.template_name}|${saved.template_language}` : '';
+        if (!usable.length) return '<option value="">— لا قالب معتمد بعد، زامِن القوالب أولًا —</option>';
+        return usable.map((t) => {
+            const val = `${t.name}|${t.language}`;
+            const btn = buttonTypes[`${t.name}|${t.language}`];
+            return `<option value="${esc(val)}" ${val === current ? 'selected' : ''}>${esc(t.name)} (${esc(t.language)})${btn ? ` — زر: ${esc(btn)}` : ''}</option>`;
+        }).join('');
+    }
+
+    function render() {
+        const ch = channels.find((c) => c.phone_number_id === selectedPnid);
+        box.innerHTML = `
+        <p><span class="pill ${mode === 'disabled' ? 'status-rejected' : 'status-resolved'}">${esc(mode === 'disabled' ? 'ملغاة' : mode === 'owner_only' ? 'لحساب المالك فقط' : 'لحسابات العملاء اللي ضايفين رقم')}</span>
+        <span class="panel-subtitle">الإعدادات هنا وحدها تحدد القالب والمرسل — لا اسم قالب ولا رقم مرسل في الكود.</span></p>
+        <form class="owner-action-form" id="otpForm" novalidate>
+            <div class="form-field">
+                <label>الوضع</label>
+                <label><input type="radio" name="otpMode" value="disabled" ${mode === 'disabled' ? 'checked' : ''}> ملغاة — يُخفى خيار واتساب من صفحة الدخول بالكامل.</label>
+                <label><input type="radio" name="otpMode" value="owner_only" ${mode === 'owner_only' ? 'checked' : ''}> لحساب المالك فقط — الكود يصل على رقم المالك وحده.</label>
+                <label><input type="radio" name="otpMode" value="customers_with_phone" ${mode === 'customers_with_phone' ? 'checked' : ''}> لحسابات العملاء اللي ضايفين رقم هاتف في ملفهم.</label>
+            </div>
+            <div class="form-grid">
+                <div class="form-field">
+                    <label for="otpSender">رقم المرسل</label>
+                    <select class="form-control" id="otpSender">
+                        ${channels.length ? channels.map((c) => {
+                            const connected = c.number_status === 'CONNECTED' && c.provisioned;
+                            return `<option value="${esc(c.phone_number_id)}" ${c.phone_number_id === selectedPnid ? 'selected' : ''} ${connected ? '' : 'disabled'}>${esc(c.phone || c.phone_number_id)} — ${connected ? 'متصل' : `معلّق (${esc(c.number_status || 'غير معروف')})`}</option>`;
+                        }).join('') : '<option value="">— لا قنوات واتساب مربوطة —</option>'}
+                    </select>
+                    <span class="panel-subtitle">المتصلة فقط قابلة للاختيار؛ المعلّقة لا تُرسل.</span>
+                </div>
+                <div class="form-field">
+                    <label for="otpTemplate">قالب OTP</label>
+                    <select class="form-control" id="otpTemplate">${templateOptions(selectedPnid)}</select>
+                    <span class="panel-subtitle">قوالب AUTHENTICATION المعتمدة فقط، لنفس حساب واتساب المرسل.</span>
+                </div>
+            </div>
+            <div class="form-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="otpSyncBtn">مزامنة القوالب من Meta</button>
+                <span class="panel-subtitle" id="otpSyncInfo">${templatesForPnid ? `آخر مزامنة معروضة لرقم ${esc(ch?.phone || '')} — ${templates.length} قالبًا محفوظًا.` : 'زامِن لعرض قوالب المرسل المختار.'}</span>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-sm">حفظ إعدادات التحقق</button>
+            </div>
+            <p class="owner-sie-status" id="otpStatus" role="status" aria-live="polite" hidden></p>
+        </form>`;
+        box.querySelector('#otpSender').addEventListener('change', async (e) => {
+            await loadTemplates(e.target.value);
+            box.querySelector('#otpTemplate').innerHTML = templateOptions(e.target.value);
+        });
+        box.querySelector('#otpSyncBtn').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const pnid = box.querySelector('#otpSender').value;
+            const channel = channels.find((c) => c.phone_number_id === pnid);
+            if (!channel) { say('اختر رقم مرسل أولًا.', 'error'); return; }
+            btn.disabled = true;
+            say('جارٍ المزامنة من Meta…');
+            try {
+                const { data, error } = await supabase.functions.invoke('whatsapp-graph-request', {
+                    body: { operation: 'getTemplates', payload: { phone_number_id: pnid } },
+                });
+                if (error) throw error;
+                if (data?.error) throw new Error(data.error.message || data.error);
+                const list = Array.isArray(data?.data) ? data.data : [];
+                let synced = 0;
+                for (const g of list) {
+                    const { row: tplRow, buttonType } = mapGraphTemplateToRow(g, channel.integration_id, me);
+                    if (!tplRow.name || !tplRow.language) continue;
+                    buttonTypes[`${tplRow.name}|${tplRow.language}`] = buttonType;
+                    const { data: existing } = await supabase.from('whatsapp_templates')
+                        .select('id').eq('integration_id', channel.integration_id)
+                        .eq('name', tplRow.name).eq('language', tplRow.language).maybeSingle();
+                    const res = existing
+                        ? await supabase.from('whatsapp_templates').update(tplRow).eq('id', existing.id).select('id')
+                        : await supabase.from('whatsapp_templates').insert(tplRow).select('id');
+                    if (writeResult(res).ok) synced++;
+                }
+                await loadTemplates(pnid);
+                box.querySelector('#otpTemplate').innerHTML = templateOptions(pnid);
+                const info = box.querySelector('#otpSyncInfo');
+                if (info) info.textContent = `تمت المزامنة الآن — ${synced} قالبًا من Meta (${list.length} واردة).`;
+                say(`تمت مزامنة ${synced} قالبًا من Meta.`, 'success');
+            } catch (err) {
+                say(friendlyError(err), 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+        box.querySelector('#otpForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nextMode = box.querySelector('input[name="otpMode"]:checked')?.value || 'disabled';
+            const pnid = box.querySelector('#otpSender').value;
+            const channel = channels.find((c) => c.phone_number_id === pnid);
+            const [tplName, tplLang] = (box.querySelector('#otpTemplate').value || '').split('|');
+            const template = templates.find((t) => t.name === tplName && t.language === tplLang);
+            const check = validateOtpSettings({ mode: nextMode, sender: channel, template });
+            if (!check.ok) { say(check.message, 'error'); return; }
+            const btn = box.querySelector('#otpForm button[type="submit"]');
+            btn.disabled = true;
+            say('جارٍ الحفظ…');
+            const next = {
+                ...saved,
+                mode: nextMode,
+                sender_pnid: channel?.phone_number_id || null,
+                sender_waba: channel?.waba_account_id || null,
+                sender_phone: channel?.phone || null,
+                template_name: tplName || null,
+                template_language: tplLang || null,
+                updated_at: new Date().toISOString(),
+                updated_by: me,
+            };
+            const out = await saveAdvancedSetting(OTP_SETTINGS_KEY, next);
+            btn.disabled = false;
+            if (!out.ok) { say(out.message, 'error'); return; }
+            // إعادة البناء تمحو سطر الحالة — الرسالة بعده لا قبله.
+            await whatsappOtp();
+            say('حُفظت إعدادات التحقق عن طريق الرقم.', 'success');
+        });
+    }
+
+    await loadTemplates(selectedPnid);
+    render();
+}
+
 /* ───────────────────────── قواعد الأتمتة (rules_engine) ───────────────────────── */
 
 const RULE_TRIGGERS = Object.freeze([
@@ -1403,7 +1590,7 @@ async function advanced() {
     showTab(tabFromHash());
 
     const run = () => Promise.allSettled([
-        registration(), profile(), security(ctx.status), switches(), waitlist(),
+        registration(), profile(), security(ctx.status), whatsappOtp(), switches(), waitlist(),
         platform(), bot(), ads(), branding(), hours(), distribution(),
         retention(), sla(), telegram(), rules(), roles(), webhooks(), advanced()
     ]);

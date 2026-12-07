@@ -298,6 +298,33 @@
   .btn-github:hover { background: #2b2b2b; box-shadow: 0 4px 14px rgba(0,0,0,0.22); transform: translateY(-1px); }
   .btn-github:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
 
+  /* ══ WhatsApp OTP — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400) ══ */
+  .btn-whatsapp {
+    width: 100%;
+    padding: 0.72rem;
+    background: #25d366;
+    border: 1.5px solid #25d366;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; gap: 0.55rem;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.2s, box-shadow 0.2s, transform 0.15s;
+    margin-bottom: 0.5rem;
+    box-shadow: 0 2px 8px rgba(37,211,102,0.30);
+  }
+  .btn-whatsapp:hover { background: #1fb857; box-shadow: 0 4px 14px rgba(37,211,102,0.35); transform: translateY(-1px); }
+  .btn-whatsapp:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
+  .otp-note { font-size: 0.78rem; color: var(--muted); text-align: center; margin: 0 0 0.75rem; }
+  .otp-lockout {
+    background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px;
+    padding: 0.8rem 0.9rem; margin-top: 0.9rem; font-size: 0.85rem;
+    color: #92400e; text-align: center; line-height: 1.7;
+  }
+  .otp-countdown { font-size: 0.82rem; color: var(--muted); text-align: center; margin-top: 0.6rem; }
+
   .register-row {
     text-align: center;
     font-size: 0.84rem;
@@ -915,6 +942,14 @@
           <li><strong>فاتورتك في تذكرتك</strong><span>بتوصلك مع كل اشتراك تلقائيًا.</span></li>
         </ul>
 
+        <!-- WhatsApp OTP — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400).
+             الدخول بكلمة المرور وGoogle/GitHub/Pi يبقى كما هو. -->
+        <button type="button" class="btn-whatsapp" id="whatsapp-otp-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+          الدخول برمز واتساب
+        </button>
+        <p class="otp-note">هيوصلك الكود على واتساب — من غير كلمة مرور.</p>
+
         <p class="register-row">
           ليس لديك حساب؟ <a href="#" id="go-register">إنشاء حساب جديد</a>
         </p>
@@ -959,6 +994,50 @@
           <button type="submit" class="btn-primary">تأكيد والدخول</button>
           <button type="button" class="btn-outline" id="twofa-cancel-btn">رجوع لتسجيل الدخول</button>
         </form>
+      </div>
+
+      <!-- ══ STEP 3: WhatsApp OTP CODE ══ -->
+      <!-- دخول برمز واتساب (الترحيل 20261205000400) — بديل لكلمة المرور كعامل أول.
+           القواعد (من الخادم حصرًا): 3 طلبات كود، انتظار دقيقتين ثم
+           5 دقائق، قفل 7 أيام بعد الثالث يُرفَع بيد الدعم فقط.
+           الجلسة المحفوظة (تذكّرني) لا تصل هنا أصلًا — checkExistingSession
+           يحوّلها قبل عرض الصفحة. -->
+      <div id="login-step-whatsapp-otp" style="display:none;">
+        <h1 class="card-title">رمز واتساب</h1>
+        <p class="card-subtitle">هيوصلك الكود على واتساب على رقمك المسجَّل في حسابك</p>
+
+        <form id="whatsapp-otp-phone-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="whatsapp-otp-phone">رقم الهاتف المسجَّل في حسابك</label>
+            <div class="input-wrap">
+              <input type="tel" id="whatsapp-otp-phone" name="phone" placeholder="مثال: 01012345678 أو +201012345678" autocomplete="tel" required>
+            </div>
+          </div>
+          <p class="otp-note">هيوصلك الكود على واتساب خلال لحظات — الكود صالح 10 دقائق.</p>
+          <button type="submit" class="btn-primary" id="whatsapp-otp-send-btn">أرسل الكود على واتساب</button>
+        </form>
+
+        <form id="whatsapp-otp-code-form" novalidate style="display:none;">
+          <div class="form-group">
+            <label class="form-label" for="whatsapp-otp-code">الكود المكوّن من 6 أرقام</label>
+            <div class="input-wrap">
+              <input type="text" id="whatsapp-otp-code" class="twofa-code-input" placeholder="000000" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required>
+            </div>
+          </div>
+          <p class="otp-note">الكود صالح 10 دقائق ولمرة واحدة — لا تشاركه مع أحد.</p>
+          <button type="submit" class="btn-primary">تأكيد والدخول</button>
+          <button type="button" class="btn-outline" id="whatsapp-otp-resend-btn">أعد إرسال الكود</button>
+          <p class="otp-countdown" id="whatsapp-otp-countdown" style="display:none;"></p>
+          <!-- ويدجت Turnstile ثانٍ لإعادة الإرسال: توكن الويدجت الأول
+               أحادي الاستخدام ويُستهلَك في الطلب الأول، والويدجت الأول
+               مخفي مع خطوة بيانات الدخول. يُصيَّر مرة واحدة عند أول عرض. -->
+          <div class="form-group turnstile-wrap" style="margin-top:0.9rem;">
+            <div id="otp-turnstile"></div>
+          </div>
+          <button type="button" class="btn-outline" id="whatsapp-otp-cancel-btn">رجوع لتسجيل الدخول</button>
+        </form>
+
+        <div class="otp-lockout" id="whatsapp-otp-lockout" style="display:none;"></div>
       </div>
 
     </article>
@@ -1277,7 +1356,7 @@
     waitlistSuccessText
   } from '/assets/js/registration-mode.js';
   import { reportLoginFailure } from '/assets/js/security/login-report.js';
-  import { resetTurnstile, verifyTurnstileBeforeLogin } from './turnstile-config.js';
+  import { resetTurnstile, verifyTurnstileBeforeLogin, waitForTurnstileToken, TURNSTILE_CONFIG } from './turnstile-config.js';
   import { captureLoginLocation } from './login-location.js';
   import {
     createAuthStorage,
@@ -1776,6 +1855,373 @@
     } catch (err) {
       console.error('2FA verify error:', err);
       showToast(err.message || 'حدث خطأ أثناء التحقق، حاول مرة أخرى');
+    } finally {
+      setLoading(btn, false, 'تأكيد والدخول');
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // ✅ WhatsApp OTP login — دخول برمز يُرسَل على واتساب (الترحيل 20261205000400)
+  // بديل لكلمة المرور كعامل أول؛ لا يمسّ مسار كلمة المرور إطلاقًا.
+  // البوابة (الترحيل 20261207142000): خيار OTP مخفي بالكامل حتى تثبت
+  // get_public_whatsapp_otp_settings() أنه مفعّل — الوضع والمرسل والقالب
+  // اختيار من لوحة المالك (advanced_settings.whatsapp_otp_login)، لا
+  // افتراض في الكود.
+  // القواعد تُفرَض في الخادم (دوال الترحيل 20261205000400 + whatsapp-otp-request):
+  // 3 طلبات، انتظار دقيقتين ثم 5 دقائق، قفل 7 أيام بعد الثالث يُرفَع
+  // بيد الدعم فقط (01274000741). الجلسة المحفوظة لا تصل هنا أصلًا —
+  // checkExistingSession() يحوّلها قبل عرض الصفحة.
+  // Turnstile: توكن الويدجت أحادي الاستخدام؛ الطلب الأول يأخذ توكن
+  // الويدجت الرئيسي (ظاهر في خطوة البيانات)، وإعادة الإرسال تأخذ
+  // توكن ويدجت ثانٍ يُصيَّر في خطوة الكود (#otp-turnstile).
+  // ملاحظة: إن ضغط المستخدم زر واتساب قبل حلّ الويدجت المدَار
+  // (أول ثانية أو ثانيتين من التحميل) قد لا يوجد توكن بعد — عندها
+  // تُعاد خطوة البيانات مع رسالة إكمال التحقق الأمني.
+  // ══════════════════════════════════════════════════════════════
+  let _otpPhone = '';
+  let _otpNextAllowedAt = null;
+  let _otpCountdownTimer = null;
+  let _otpTurnstileWidgetId = null;
+  // بوابة العرض: خيار OTP مخفي بالكامل حتى تثبت get_public_whatsapp_otp_settings
+  // أنه مفعّل (الترحيل 20261207142000). أي فشل في التحقق = مخفي (fail-closed).
+  let _otpLoginEnabled = false;
+
+  function applyOtpLoginAvailability(enabled) {
+    _otpLoginEnabled = enabled === true;
+    const btn = document.getElementById('whatsapp-otp-btn');
+    if (btn) {
+      btn.style.display = _otpLoginEnabled ? '' : 'none';
+      const note = btn.nextElementSibling;
+      if (note && note.classList.contains('otp-note')) note.style.display = _otpLoginEnabled ? '' : 'none';
+    }
+    if (!_otpLoginEnabled) document.getElementById('login-step-whatsapp-otp').style.display = 'none';
+  }
+
+  async function loadOtpLoginAvailability() {
+    try {
+      const result = await withTimeout(
+        supabase.rpc('get_public_whatsapp_otp_settings'),
+        8000,
+        'التحقق من إعدادات الدخول عبر واتساب',
+      );
+      if (result?.error) throw result.error;
+      applyOtpLoginAvailability(result?.data?.enabled === true && result?.data?.mode !== 'disabled');
+    } catch (err) {
+      console.error('WhatsApp OTP availability could not be verified:', err);
+      applyOtpLoginAvailability(false);
+    }
+    return _otpLoginEnabled;
+  }
+
+  function otpStopCountdown() {
+    if (_otpCountdownTimer) { clearInterval(_otpCountdownTimer); _otpCountdownTimer = null; }
+    const el = document.getElementById('whatsapp-otp-countdown');
+    if (el) el.style.display = 'none';
+  }
+
+  function otpStartCountdown(nextAllowedAt) {
+    otpStopCountdown();
+    _otpNextAllowedAt = nextAllowedAt;
+    const el = document.getElementById('whatsapp-otp-countdown');
+    const resendBtn = document.getElementById('whatsapp-otp-resend-btn');
+    if (!el || !nextAllowedAt) return;
+    const tick = () => {
+      const waitSeconds = Math.max(0, Math.ceil((new Date(nextAllowedAt).getTime() - Date.now()) / 1000));
+      if (waitSeconds <= 0) {
+        otpStopCountdown();
+        if (resendBtn) resendBtn.disabled = false;
+        return;
+      }
+      const m = Math.floor(waitSeconds / 60);
+      const s = waitSeconds % 60;
+      el.style.display = 'block';
+      el.textContent = `يمكنك طلب كود جديد بعد ${m > 0 ? `${m} دقيقة و` : ''}${s} ثانية — هيوصلك الكود على واتساب.`;
+      if (resendBtn) resendBtn.disabled = true;
+    };
+    tick();
+    _otpCountdownTimer = setInterval(tick, 1000);
+  }
+
+  function otpShowLockout(message) {
+    const box = document.getElementById('whatsapp-otp-lockout');
+    if (box) { box.textContent = message; box.style.display = 'block'; }
+    const sendBtn = document.getElementById('whatsapp-otp-send-btn');
+    const resendBtn = document.getElementById('whatsapp-otp-resend-btn');
+    if (sendBtn) sendBtn.disabled = true;
+    if (resendBtn) resendBtn.disabled = true;
+    otpStopCountdown();
+  }
+
+  async function showOtpStep() {
+    // حارس ثانٍ: إن كان الفحص الأول لم يكتمل أو أُلغيت الميزة، أعد التحقق
+    // قبل عرض الخطوة — الزر مخفي أصلًا عند الإلغاء، وهذا يغلق الوصول المباشر.
+    if (!_otpLoginEnabled) {
+      const ok = await loadOtpLoginAvailability();
+      if (!ok) return;
+    }
+    document.getElementById('login-step-credentials').style.display = 'none';
+    document.getElementById('login-step-2fa').style.display = 'none';
+    document.getElementById('login-step-whatsapp-otp').style.display = 'block';
+    document.getElementById('whatsapp-otp-phone-form').style.display = 'block';
+    document.getElementById('whatsapp-otp-code-form').style.display = 'none';
+    document.getElementById('whatsapp-otp-lockout').style.display = 'none';
+    const sendBtn = document.getElementById('whatsapp-otp-send-btn');
+    if (sendBtn) sendBtn.disabled = false;
+    setTimeout(() => document.getElementById('whatsapp-otp-phone')?.focus(), 50);
+  }
+
+  function hideOtpStep() {
+    otpStopCountdown();
+    _otpPhone = '';
+    _otpNextAllowedAt = null;
+    document.getElementById('login-step-whatsapp-otp').style.display = 'none';
+    document.getElementById('login-step-credentials').style.display = 'block';
+    document.getElementById('whatsapp-otp-phone').value = '';
+    document.getElementById('whatsapp-otp-code').value = '';
+  }
+
+  /** توكن جديد من الويدجت الرئيسي (ظاهر في خطوة البيانات). */
+  async function otpFreshMainToken() {
+    const { token, loaded } = await waitForTurnstileToken(8000);
+    if (!loaded) { showToast('تعذّر تحميل التحقق الأمني — تحقق من الاتصال وأعد تحميل الصفحة'); return null; }
+    if (!token) { showToast('أكمل التحقق الأمني أولاً ثم حاول مرة أخرى'); return null; }
+    return token;
+  }
+
+  /** توكن جديد من ويدجت خطوة الكود (لإعادة الإرسال). */
+  async function otpFreshResendToken() {
+    if (!window.turnstile) { showToast('تعذّر تحميل التحقق الأمني — أعد تحميل الصفحة'); return null; }
+    try {
+      if (_otpTurnstileWidgetId === null) {
+        _otpTurnstileWidgetId = window.turnstile.render('#otp-turnstile', {
+          sitekey: TURNSTILE_CONFIG.SITEKEY, theme: 'light', size: 'normal',
+        });
+      } else {
+        window.turnstile.reset(_otpTurnstileWidgetId);
+      }
+    } catch (err) {
+      console.error('[OTP] turnstile render/reset failed:', err);
+      showToast('تعذّر التحقق الأمني — حاول مرة أخرى');
+      return null;
+    }
+    const started = Date.now();
+    for (;;) {
+      const token = window.turnstile.getResponse(_otpTurnstileWidgetId) || null;
+      if (token) return token;
+      if (Date.now() - started > 8000) {
+        showToast('أكمل التحقق الأمني أولاً ثم حاول مرة أخرى');
+        return null;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  /**
+   * يقرأ جسم خطأ FunctionsHttpError كاملًا (لا الرمز وحده): فدوال
+   * الحافة ترجع 429/503 بجسم فيه message و next_allowed_at و
+   * locked_until، و supabase-js يرمي بدل إرجاع data — فبدون هذه
+   * القراءة تضيع رسالة القفل/الانتظار ويظهر خطأ عام.
+   */
+  async function otpReadErrorBody(error) {
+    try {
+      const ctx = error?.context;
+      if (!ctx) return null;
+      if (typeof ctx === 'object' && typeof ctx.error === 'string') return ctx;
+      if (typeof ctx.json === 'function') return await ctx.json();
+      if (typeof ctx === 'string') return JSON.parse(ctx);
+    } catch { /* جسم غير قابل للقراءة */ }
+    return null;
+  }
+
+  /** يطبّق رد الخادم غير الناجح (من data أو من جسم الخطأ). */
+  function otpApplyErrorBody(body) {
+    if (!body) return { ok: false };
+    if (body.error === 'locked') {
+      otpShowLockout(body.message || 'تم إيقاف إرسال الأكواد مؤقتًا لمدة 7 أيام بعد 3 محاولات. لرفع القيد تواصل مع الدعم على واتساب 01274000741.');
+      return { ok: false, locked: true };
+    }
+    if (body.error === 'cooldown') {
+      otpStartCountdown(body.next_allowed_at);
+      showToast(body.message || 'يمكنك طلب كود جديد بعد قليل.');
+      return { ok: false, cooldown: true };
+    }
+    if (body.error === 'sender_not_registered') {
+      showToast(body.message || 'خدمة الدخول عبر واتساب غير متاحة حاليًا لأن رقم الإرسال غير مسجَّل لدى ميتا بعد. جرّب الدخول بكلمة المرور.');
+      return { ok: false };
+    }
+    if (body.error === 'send_failed') {
+      showToast('تعذّر إرسال الكود على واتساب، حاول مرة أخرى.');
+      return { ok: false };
+    }
+    // الرد العام للهاتف غير المرتبط بحساب: يُعرَض كما هو، بلا كشف.
+    showToast(body.message || 'تعذّر طلب الكود، حاول مرة أخرى');
+    return { ok: false };
+  }
+
+  /** طلب كود جديد — يعرض نتيجة الخادم حرفيًا (انتظار/قفل/مرسَل). */
+  async function otpRequestCode(phone, token) {
+    let data = null;
+    let error = null;
+    try {
+      const res = await withTimeout(
+        supabase.functions.invoke('whatsapp-otp-request', {
+          body: { phone, turnstile_token: token },
+        }),
+        15000,
+        'طلب كود واتساب',
+      );
+      data = res.data; error = res.error;
+    } catch (err) {
+      error = err;
+    }
+    if (error) {
+      const body = await otpReadErrorBody(error);
+      if (body) return otpApplyErrorBody(body);
+      showToast(error?.message || 'تعذّر طلب الكود، حاول مرة أخرى');
+      return { ok: false };
+    }
+    if (!data?.ok) return otpApplyErrorBody(data);
+    return { ok: true, data };
+  }
+
+  document.getElementById('whatsapp-otp-btn')?.addEventListener('click', showOtpStep);
+  document.getElementById('whatsapp-otp-cancel-btn')?.addEventListener('click', hideOtpStep);
+  // إخفاء مبدئي حتى يثبت الفحص التفعيل — الزر لا يظهر إطلاقًا عند الإلغاء.
+  applyOtpLoginAvailability(false);
+  loadOtpLoginAvailability();
+
+  document.getElementById('whatsapp-otp-phone-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('whatsapp-otp-send-btn');
+    const phone = document.getElementById('whatsapp-otp-phone').value.trim().replace(/[\s\-()]/g, '');
+    if (!validatePhone(phone)) { showToast('أدخل رقم هاتف صحيح'); return; }
+    const token = await otpFreshMainToken();
+    if (!token) return;
+    setLoading(btn, true, 'أرسل الكود على واتساب');
+    try {
+      const res = await otpRequestCode(phone, token);
+      if (!res.ok) { if (!res.locked && !res.cooldown) resetTurnstile(); return; }
+      _otpPhone = phone;
+      document.getElementById('whatsapp-otp-phone-form').style.display = 'none';
+      document.getElementById('whatsapp-otp-code-form').style.display = 'block';
+      if (res.data?.next_allowed_at) otpStartCountdown(res.data.next_allowed_at);
+      showToast('هيوصلك الكود على واتساب خلال لحظات.', 'success');
+      setTimeout(() => document.getElementById('whatsapp-otp-code')?.focus(), 50);
+    } catch (err) {
+      console.error('[OTP] request error:', err);
+      showToast(err.message || 'تعذّر طلب الكود، حاول مرة أخرى');
+    } finally {
+      setLoading(btn, false, 'أرسل الكود على واتساب');
+    }
+  });
+
+  document.getElementById('whatsapp-otp-resend-btn')?.addEventListener('click', async () => {
+    if (!_otpPhone) return;
+    const token = await otpFreshResendToken();
+    if (!token) return;
+    const btn = document.getElementById('whatsapp-otp-resend-btn');
+    setLoading(btn, true, 'أعد إرسال الكود');
+    try {
+      const res = await otpRequestCode(_otpPhone, token);
+      if (res.ok) showToast('هيوصلك الكود على واتساب خلال لحظات.', 'success');
+    } catch (err) {
+      console.error('[OTP] resend error:', err);
+      showToast(err.message || 'تعذّر إعادة الإرسال، حاول مرة أخرى');
+    } finally {
+      setLoading(btn, false, 'أعد إرسال الكود');
+    }
+  });
+
+  document.getElementById('whatsapp-otp-code-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('.btn-primary');
+    const code = document.getElementById('whatsapp-otp-code').value.trim();
+    if (!/^\d{6}$/.test(code)) { showToast('أدخل الكود المكوّن من 6 أرقام'); return; }
+    if (!_otpPhone) { showToast('انتهت الجلسة المؤقتة، اطلب كودًا جديدًا'); hideOtpStep(); return; }
+    setLoading(btn, true, 'تأكيد والدخول');
+    try {
+      let data = null;
+      let invokeError = null;
+      try {
+        const res = await withTimeout(
+          supabase.functions.invoke('whatsapp-otp-verify', {
+            body: { phone: _otpPhone, code },
+          }),
+          15000,
+          'التحقق من الكود',
+        );
+        data = res.data; invokeError = res.error;
+      } catch (err) {
+        invokeError = err;
+      }
+      if (invokeError || !data?.ok || !data?.token_hash) {
+        const body = invokeError ? await otpReadErrorBody(invokeError) : data;
+        if (body?.error === 'too_many_attempts') {
+          showToast('محاولات كثيرة خاطئة — تم إبطال هذا الكود. اطلب كودًا جديدًا.');
+        } else {
+          showToast('الكود غير صحيح أو منتهي الصلاحية، حاول مرة أخرى');
+        }
+        return;
+      }
+
+      // «تذكرني»: تُضبط العلامة قبل إنشاء الجلسة عبر verifyOtp
+      // (نمط Pi نفسه)، وتُستعاد عند الفشل.
+      const rememberMe = readRememberMeChoice();
+      const previousRememberChoice = getRememberMeChoice();
+      setRememberMeChoice(rememberMe);
+      _handlingAuthManually = true;
+      let otp;
+      try {
+        const res = await withTimeout(
+          supabase.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' }),
+          8000,
+          'إنشاء الجلسة',
+        );
+        if (res.error || !res.data?.session) throw new Error('فشل إنشاء الجلسة');
+        otp = res.data;
+      } catch (err) {
+        restoreRememberMeChoice(previousRememberChoice);
+        _handlingAuthManually = false;
+        throw err;
+      }
+      purgeSessionFromInactiveStorage();
+      captureLoginLocation(supabase, otp.user);
+      document.getElementById('login-step-whatsapp-otp').style.display = 'none';
+
+      // 2FA يبقى مطبَّقًا فوق OTP (بديل لكلمة المرور كعامل أول فقط):
+      // نفس فحص الجهاز الموثوق وخطوة الرمز في مسار كلمة المرور.
+      if (data.requires_2fa) {
+        const fingerprint = localStorage.getItem('device_fingerprint');
+        let trustedDevice = null;
+        if (fingerprint) {
+          const { data: device } = await withTimeout(
+            supabase.from('trusted_devices').select('*')
+              .eq('user_id', otp.user.id)
+              .eq('device_fingerprint', fingerprint)
+              .maybeSingle(),
+            8000,
+            'التحقق من الجهاز الموثوق',
+          );
+          const until = Date.parse(device?.trusted_until || '');
+          trustedDevice = device && Number.isFinite(until) && until > Date.now() ? device : null;
+        }
+        if (trustedDevice) {
+          supabase.from('trusted_devices')
+            .update({ last_login: new Date().toISOString() })
+            .eq('id', trustedDevice.id).then(() => {}).catch(() => {});
+          await withTimeout(finalizeLogin(otp.user.id, otp.session.access_token), 10000, 'تسجيل الدخول');
+          return;
+        }
+        _pendingLoginData = otp;
+        _pendingLoginProfile = { two_factor_enabled: true };
+        show2FAStep();
+        return;
+      }
+
+      await withTimeout(finalizeLogin(otp.user.id, otp.session.access_token), 10000, 'تسجيل الدخول');
+    } catch (err) {
+      console.error('[OTP] verify error:', err);
+      showToast(err.message || 'حدث خطأ غير متوقع، حاول مرة أخرى');
     } finally {
       setLoading(btn, false, 'تأكيد والدخول');
     }
