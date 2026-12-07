@@ -1063,9 +1063,6 @@
                             <span class="folder-label">الجلسات النشطة</span>
                         </button>
                         </nav>
-                        <hr class="folder-sep">
-                        <h3>التصنيفات</h3>
-                        <nav id="categoryList"></nav>
                     </aside>
 
                     <div class="mail-list-col">
@@ -1083,6 +1080,9 @@
                             <label><input type="checkbox" id="filterNewReplies"> ردود جديدة فقط</label>
                             <label><input type="checkbox" id="filterAttachments"> بها مرفق</label>
                             <label><input type="checkbox" id="filterNeedsReply"> يحتاج رد</label>
+                            <select id="filterCategory" aria-label="تصفية حسب التصنيف" style="padding:0.4rem 0.5rem;border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);font-family:inherit;font-size:0.9em;background:var(--input-bg);color:var(--color-text);">
+                                <option value="">كل التصنيفات</option>
+                            </select>
                             <select id="savedSearchSelect" aria-label="عمليات بحث محفوظة" style="padding:0.4rem 0.5rem;border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);font-family:inherit;font-size:0.9em;background:var(--input-bg);color:var(--color-text);">
                                 <option value="">بحث محفوظ...</option>
                             </select>

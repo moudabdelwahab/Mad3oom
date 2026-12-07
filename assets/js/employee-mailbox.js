@@ -37,7 +37,6 @@ const starredBadge = document.getElementById('starredBadge');
 const lowPriorityBadge = document.getElementById('lowPriorityBadge');
 const archiveBadge = document.getElementById('archiveBadge');
 const draftsBadge = document.getElementById('draftsBadge');
-const categoryList = document.getElementById('categoryList');
 const folderPanel = document.getElementById('folderPanel');
 const foldersToggle = document.getElementById('foldersToggle');
 const refreshBtn = document.getElementById('refreshBtn');
@@ -58,6 +57,7 @@ const filterAttachments = document.getElementById('filterAttachments');
 const filterSender = document.getElementById('filterSender');
 const filterDateFrom = document.getElementById('filterDateFrom');
 const filterDateTo = document.getElementById('filterDateTo');
+const filterCategory = document.getElementById('filterCategory');
 const clearFiltersBtn = document.getElementById('clearFiltersBtn');
 const bulkBar = document.getElementById('bulkBar');
 const bulkCount = document.getElementById('bulkCount');
@@ -169,7 +169,6 @@ const FOLDER_NAMES = {
     spam: 'البريد المزعج',
     starred: 'المميزة',
     low_priority: 'غير هام',
-    category: 'التصنيف',
     archive: 'الأرشيف',
     drafts: 'المسودات',
     snoozed: 'المؤجلة',
@@ -449,40 +448,11 @@ async function loadDashboard({ silent = false } = {}) {
         statRepliedToday.textContent = data.replied_today ?? 0;
         statAvgReply.textContent = formatAvgReply(data.avg_reply_minutes);
         followUps = data.follow_ups || [];
-        renderCategoryFolders(data.categories || []);
         updateTitleBadge(Number(data.unread || 0));
         checkNewMail(Number(data.unread || 0));
     } catch (err) {
         if (!silent) console.error('Dashboard load error:', err);
     }
-}
-
-function renderCategoryFolders(countsCategories) {
-    const byId = {};
-    for (const c of (countsCategories || [])) byId[String(c.id)] = c;
-    categoryList.innerHTML = categories.map((cat) => {
-        const c = byId[String(cat.id)] || {};
-        const unread = Number(c.unread || 0);
-        const isActive = state.folder === 'category' && String(state.categoryId) === String(cat.id);
-        return `
-            <button class="folder-item ${isActive ? 'active' : ''}" data-folder="category" data-category-id="${escapeHtml(String(cat.id))}">
-                <span class="cat-dot" style="--cat-color:${escapeHtml(cat.color || '#3b82f6')}"></span>
-                <span class="folder-label">${escapeHtml(cat.name)}</span>
-                <span class="badge muted" style="display:${unread > 0 ? 'inline-flex' : 'none'};">${unread}</span>
-            </button>
-        `;
-    }).join('') || '<p style="font-size:0.85em;color:var(--color-text-secondary,#888);padding:0 0.7rem;">لا توجد تصنيفات بعد</p>';
-    categoryList.querySelectorAll('.folder-item').forEach((btn) => {
-        btn.addEventListener('click', () => switchFolder('category', btn.dataset.categoryId));
-        btn.addEventListener('dragover', (ev) => { ev.preventDefault(); btn.classList.add('drag-over'); });
-        btn.addEventListener('dragleave', () => btn.classList.remove('drag-over'));
-        btn.addEventListener('drop', async (ev) => {
-            ev.preventDefault();
-            btn.classList.remove('drag-over');
-            const id = ev.dataTransfer.getData('text/plain');
-            if (id) await setLabelForMessage(id, { category_id: btn.dataset.categoryId });
-        });
-    });
 }
 
 function renderSkeleton() {
@@ -514,7 +484,7 @@ function listPayload() {
     return {
         action: 'list',
         folder: state.folder,
-        category_id: state.folder === 'category' ? state.categoryId : null,
+        category_id: state.categoryId || null,
         query: state.query || null,
         unread_only: state.unreadOnly,
         starred_only: state.starredOnly,
@@ -577,7 +547,6 @@ function folderEmptyCopy() {
         case 'sent': return 'لم يتم إرسال أي رسائل بعد';
         case 'starred': return 'لا توجد رسائل مميزة بعد — اضغط النجمة على أي رسالة';
         case 'low_priority': return 'لا توجد رسائل غير هامة';
-        case 'category': return 'لا توجد رسائل في هذا التصنيف بعد';
         case 'snoozed': return 'لا توجد رسائل مؤجلة';
         case 'trash': return 'السلة فارغة';
         case 'needs_reply': return 'لا توجد رسائل تحتاج ردًا';
@@ -1467,6 +1436,12 @@ function renderCategorySelects() {
     const opts = categories.map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}</option>`).join('');
     bulkCategorySelect.innerHTML = '<option value="">نقل لتصنيف...</option>' + opts;
     ruleCategorySelect.innerHTML = '<option value="">اختر تصنيفًا...</option>' + opts;
+    if (filterCategory) {
+        const prev = filterCategory.value;
+        filterCategory.innerHTML = '<option value="">كل التصنيفات</option>' + opts;
+        filterCategory.value = categories.some((c) => String(c.id) === String(prev)) ? prev : '';
+        if (!filterCategory.value) state.categoryId = null;
+    }
 }
 
 function renderCategoriesManage() {
@@ -1569,7 +1544,6 @@ async function loadCategories() {
         categories = data.categories || [];
         renderCategoriesManage();
         renderCategorySelects();
-        renderCategoryFolders(counts.categories || []);
     } catch (err) {
         console.error('Categories load error:', err);
     }
@@ -1662,18 +1636,15 @@ async function bulkAction(bulk_action, category_id) {
 
 /* ── المجلدات والفلاتر والتحديث ───────────────────────────────────────── */
 
-async function switchFolder(folder, categoryId = null) {
+async function switchFolder(folder) {
     state.folder = folder;
-    state.categoryId = folder === 'category' ? categoryId : null;
     state.offset = 0;
     selectedEmailId = null;
     currentThread = null;
     selectedIds = new Set();
     currentDirection = folder === 'sent' ? 'outbound' : 'inbound';
     document.querySelectorAll('#folderList .folder-item').forEach((btn) => {
-        const isCat = btn.dataset.folder === 'category';
-        btn.classList.toggle('active',
-            btn.dataset.folder === folder && (!isCat || String(btn.dataset.categoryId) === String(categoryId)));
+        btn.classList.toggle('active', btn.dataset.folder === folder);
     });
     folderPanel.classList.remove('open');
     updateBulkBar();
@@ -1691,6 +1662,7 @@ function resetFilters() {
     state.newRepliesOnly = false;
     state.needsReplyOnly = false;
     state.hasAttachment = false;
+    state.categoryId = null;
     senderViewEmail = null;
     state.sender = '';
     state.dateFrom = '';
@@ -1705,6 +1677,7 @@ function resetFilters() {
     filterAttachments.checked = false;
     if (savedSearchSelect) savedSearchSelect.value = '';
     filterSender.value = '';
+    if (filterCategory) filterCategory.value = '';
     filterDateFrom.value = '';
     filterDateTo.value = '';
     sortSelect.value = 'newest';
@@ -1715,7 +1688,7 @@ function resetFilters() {
 function updateFiltersToggle() {
     if (!filtersToggle) return;
     const active = state.unreadOnly || state.starredOnly || state.newRepliesOnly || state.needsReplyOnly
-        || state.hasAttachment || Boolean(state.sender) || Boolean(state.dateFrom) || Boolean(state.dateTo);
+        || state.hasAttachment || Boolean(state.sender) || Boolean(state.dateFrom) || Boolean(state.dateTo) || Boolean(state.categoryId);
     filtersToggle.classList.toggle('has-active', Boolean(active));
 }
 
@@ -2460,6 +2433,7 @@ async function saveCurrentSearch() {
         needs_reply_only: state.needsReplyOnly,
         has_attachment: state.hasAttachment,
         sender: state.sender || null,
+        category_id: state.categoryId || null,
         sort: state.sort,
     };
     const { ok, data } = await callMailboxApi({ action: 'create_saved_search', name: name.trim(), query });
@@ -2482,6 +2456,7 @@ function applySavedSearch(id) {
     state.needsReplyOnly = q.needs_reply_only === true;
     state.hasAttachment = q.has_attachment === true;
     state.sender = q.sender || '';
+    state.categoryId = q.category_id || null;
     state.sort = q.sort || 'newest';
     searchInput.value = state.query;
     filterUnread.checked = state.unreadOnly;
@@ -2490,6 +2465,7 @@ function applySavedSearch(id) {
     filterNeedsReply.checked = state.needsReplyOnly;
     filterAttachments.checked = state.hasAttachment;
     filterSender.value = state.sender;
+    if (filterCategory) filterCategory.value = state.categoryId || '';
     sortSelect.value = state.sort;
     state.offset = 0;
     loadEmails();
@@ -2503,6 +2479,7 @@ function showSenderView(email) {
     state.categoryId = null;
     state.offset = 0;
     filterSender.value = email;
+    if (filterCategory) filterCategory.value = '';
     switchFolder('inbox');
 }
 
@@ -2955,7 +2932,7 @@ document.getElementById('toast').addEventListener('click', (ev) => {
 });
 
 document.querySelectorAll('#folderList .folder-item[data-folder]').forEach((btn) => {
-    btn.addEventListener('click', () => switchFolder(btn.dataset.folder, btn.dataset.categoryId || null));
+    btn.addEventListener('click', () => switchFolder(btn.dataset.folder));
 });
 
 searchInput.addEventListener('input', () => {
@@ -2989,6 +2966,12 @@ filterNewReplies.addEventListener('change', () => {
 filterNeedsReply.addEventListener('change', () => {
     state.needsReplyOnly = filterNeedsReply.checked;
     state.offset = 0;
+    loadEmails();
+});
+filterCategory.addEventListener('change', () => {
+    state.categoryId = filterCategory.value || null;
+    state.offset = 0;
+    updateFiltersToggle();
     loadEmails();
 });
 saveSearchBtn.addEventListener('click', saveCurrentSearch);

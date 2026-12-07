@@ -54,7 +54,7 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
         'changePasswordBtn', 'changePasswordStatus', 'toast',
         // الترقية: مجلدات (بما فيها الأرشيف والمسودات) + بحث وفلاتر + شريط جماعي
         'folderPanel', 'foldersToggle', 'folderList', 'folderArchive', 'archiveBadge',
-        'folderDrafts', 'draftsBadge', 'categoryList',
+        'folderDrafts', 'draftsBadge', 'filterCategory',
         'searchInput', 'sortSelect', 'filtersToggle', 'filterRow', 'filterUnread', 'filterStarred', 'filterNewReplies',
         'filterAttachments', 'filterSender', 'filterDateFrom', 'filterDateTo', 'clearFiltersBtn',
         'bulkBar', 'bulkCount', 'selectAllCheckbox', 'bulkMarkReadBtn', 'bulkStarBtn',
@@ -192,6 +192,20 @@ test('صفحة بريد الموظف (الترقية): بحث وفلاتر وت�
     assert.match(EMP_JS, /action: 'bulk_label'/, 'الإجراءات الجماعية مفقودة');
     assert.match(EMP_JS, /action: 'set_label'/, 'تسمية رسالة واحدة مفقودة');
     assert.match(EMP_JS, /منذ/, 'الأوقات النسبية بالعربية مفقودة');
+});
+
+test('صفحة بريد الموظف: كلمة المرور والتصنيفات وقواعد المرسلين في الإعدادات فقط', () => {
+    // لا مجموعة تصنيفات مستقلة في الشريط الجانبي ولا أزرار مجلدات تصنيف
+    assert.doesNotMatch(EMP_HTML, /id="categoryList"/, 'مجموعة التصنيفات ما زالت في الشريط الجانبي');
+    assert.doesNotMatch(EMP_JS, /renderCategoryFolders/, 'عرض مجلدات التصنيف في الشريط ما زال موجودًا');
+    assert.doesNotMatch(EMP_HTML, /data-folder="category"/, 'زر مجلد تصنيف ما زال في الشريط الجانبي');
+    // الفلترة بالتصنيف متاحة من صف الفلاتر
+    assert.ok(EMP_HTML.includes('id="filterCategory"'), 'قائمة فلترة التصنيف مفقودة من صف الفلاتر');
+    assert.match(EMP_JS, /category_id: state\.categoryId/, 'فلتر التصنيف لا يُمرَّر للقائمة');
+    // الأقسام الثلاثة ما زالت داخل عرض الإعدادات
+    assert.ok(EMP_HTML.includes('id="categoriesSection"'), 'قسم التصنيفات مفقود من الإعدادات');
+    assert.ok(EMP_HTML.includes('id="rulesSection"'), 'قسم قواعد المرسلين مفقود من الإعدادات');
+    assert.ok(EMP_HTML.includes('id="changePasswordForm"'), 'نموذج تغيير كلمة المرور مفقود من الإعدادات');
 });
 
 test('صفحة بريد الموظف: الرد السريع للوارد فقط، بموضوع «رد:»', () => {
