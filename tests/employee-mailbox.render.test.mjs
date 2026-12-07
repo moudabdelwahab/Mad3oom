@@ -52,6 +52,17 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
         'mailList', 'mailListCount', 'refreshBtn', 'mailDetail', 'composeBtn',
         'changePasswordForm', 'currentPassword', 'newPassword', 'confirmPassword',
         'changePasswordBtn', 'changePasswordStatus', 'toast',
+        // الترقية: مجلدات (بما فيها الأرشيف والمسودات) + بحث وفلاتر + شريط جماعي
+        'folderPanel', 'foldersToggle', 'folderList', 'folderArchive', 'archiveBadge',
+        'folderDrafts', 'draftsBadge', 'categoryList',
+        'searchInput', 'sortSelect', 'filterUnread', 'filterStarred', 'filterNewReplies',
+        'filterAttachments', 'filterSender', 'filterDateFrom', 'filterDateTo', 'clearFiltersBtn',
+        'bulkBar', 'bulkCount', 'selectAllCheckbox', 'bulkMarkReadBtn', 'bulkStarBtn',
+        'bulkSpamBtn', 'bulkArchiveBtn', 'bulkCategorySelect', 'bulkClearSelectionBtn',
+        'loadMoreWrap', 'loadMoreBtn',
+        // الترقية: إدارة التصنيفات والقواعد
+        'newCategoryName', 'newCategoryColor', 'createCategoryBtn', 'categoriesList',
+        'ruleMatchType', 'ruleMatchValue', 'ruleCategorySelect', 'createRuleBtn', 'rulesList',
     ], 'employee-mailbox.html');
     assert.match(EMP_HTML, /نسيت كلمة المرور؟ اطلب رابطًا جديدًا من الأدمن/,
         'تلميح نسيان كلمة المرور مفقود');
@@ -96,15 +107,19 @@ test('صفحة بريد الموظف: جلسة صندوق البريد في loca
     assert.ok(clear, 'دالة clearSession مفقودة');
     assert.match(clear[0], /removeItem\(SESSION_KEY\)/, 'مسح التوكن مفقود');
     assert.match(clear[0], /removeItem\(EMAIL_KEY\)/, 'مسح البريد مفقود');
-    assert.match(EMP_JS, /handleLogin|loadDashboard|loadEmails|renderList|selectEmail|renderDetail|sendQuickReply|renderComposeForm|sendCompose|handleChangePassword|handleLogout|showToast/,
+    assert.match(EMP_JS, /handleLogin|loadDashboard|loadEmails|renderList|selectEmail|renderThreadDetail|sendQuickReply|renderComposeForm|sendCompose|handleChangePassword|handleLogout|showToast/,
         'أسماء الدوال الأساسية مفقودة');
 });
 
 test('صفحة بريد الموظف: سلوك صندوق الأدمن منسوخ — شارة وتحديث تلقائي وهيكل iframe', () => {
     assert.match(EMP_JS, /setInterval\([\s\S]*?30000/, 'التحديث التلقائي كل 30 ثانية مفقود');
     assert.match(EMP_JS, /inboundBadge/, 'شارة الوارد مفقودة');
-    assert.match(EMP_JS, /currentDirection === 'inbound' && !selectedEmailId/,
-        'قاعدة التحديث (وارد فقط وبلا رسالة مختارة) مفقودة');
+    // التحديث التلقائي يعيد تحميل البيانات فقط: لا يمسّ المجلد/البحث/
+    // الفلاتر/المختارة، ويُتخطَّى كليًا أثناء فتح محادثة.
+    assert.match(EMP_JS, /function refreshCurrentList\(\)/, 'دالة التحديث المقيَّد مفقودة');
+    assert.match(EMP_JS, /if \(selectedEmailId\) return;/, 'التحديث لا يُتخطَّى عند فتح محادثة');
+    assert.match(EMP_JS, /loadEmails\(\{ silent: true \}\)/, 'التحديث لا يعيد تحميل القائمة صامتًا');
+    assert.match(EMP_JS, /refreshCurrentList\(\);/, 'التحديث الدوري لا ينادي refreshCurrentList');
     assert.match(EMP_JS, /setAttribute\('sandbox', 'allow-same-origin'\)/,
         'sandbox الـ iframe مفقود');
     assert.match(EMP_JS, /iframe\.srcdoc =/, 'srcdoc لا يُضبط كـ property');
@@ -114,13 +129,69 @@ test('صفحة بريد الموظف: سلوك صندوق الأدمن منسو�
     assert.match(EMP_JS, /window\.open\(data\.download_url/, 'فتح رابط التنزيل مفقود');
 });
 
+test('صفحة بريد الموظف (الترقية): مجلد الأرشيف وزر الأرشيف في القائمة والتفاصيل والشريط الجماعي', () => {
+    assert.match(EMP_HTML, /الأرشيف/, 'مجلد الأرشيف مفقود من الصفحة');
+    assert.match(EMP_HTML, /المسودات/, 'مجلد المسودات مفقود من الصفحة');
+    assert.match(EMP_HTML, /data-folder="archive"/, 'زر مجلد الأرشيف مفقود');
+    assert.match(EMP_JS, /folder: state\.folder/, 'المجلد الحالي لا يُمرَّر لـ list');
+    assert.match(EMP_JS, /case 'archive': return 'الأرشيف فارغ/, 'الحالة الفارغة للأرشيف مفقودة');
+    assert.match(EMP_JS, /is_archived/, 'علم الأرشيف مفقود من الكود');
+    assert.match(EMP_JS, /bulkArchiveBtn/, 'زر الأرشيف الجماعي مفقود');
+    assert.match(EMP_JS, /bulkAction\('archive'\)/, 'الإجراء الجماعي archive مفقود');
+    assert.match(EMP_JS, /archive_unread/, 'عدّاد الأرشيف غير المقروء مفقود');
+    assert.match(EMP_JS, /أرشفة|إلغاء الأرشفة/, 'زرا الأرشيف/إلغاء الأرشفة في التفاصيل مفقودان');
+});
+
+test('صفحة بريد الموظف (الترقية): المحادثات — صف لكل thread وعرض زمني وعلامة «رد جديد»', () => {
+    assert.match(EMP_JS, /function renderThreadDetail/, 'عرض المحادثة مفقود');
+    assert.match(EMP_JS, /action: 'thread'/, 'نداء جلب المحادثة مفقود');
+    assert.match(EMP_JS, /has_new_reply/, 'علم الرد الجديد مفقود');
+    assert.match(EMP_JS, /رد جديد/, 'نص «رد جديد» مفقود');
+    assert.match(EMP_JS, /new_replies_only/, 'فلتر الردود الجديدة مفقود');
+    assert.match(EMP_JS, /threads/, 'القائمة لا تعرض threads');
+    assert.match(EMP_JS, /count/, 'عدد رسائل المحادثة مفقود');
+    assert.match(EMP_JS, /other_party|otherParty/, 'الطرف الآخر في المحادثة مفقود');
+    assert.match(EMP_JS, /thread\.has_new_reply = false/, 'فتح المحادثة لا يمسح علامة الرد الجديد');
+});
+
+test('صفحة بريد الموظف (الترقية): المسودات خادم الطرف — حفظ تلقائي واستئناف وحذف عند الإرسال', () => {
+    assert.match(EMP_JS, /scheduleDraftSave/, 'جدولة الحفظ التلقائي مفقودة');
+    assert.match(EMP_JS, /setTimeout\([\s\S]*?1000/, 'مهلة الحفظ التلقائي (~1 ثانية) مفقودة');
+    assert.match(EMP_JS, /action: 'save_draft'/, 'حفظ المسودة خادم الطرف مفقود');
+    assert.match(EMP_JS, /action: 'get_draft'/, 'قراءة المسودة مفقودة');
+    assert.match(EMP_JS, /action: 'delete_draft'/, 'حذف المسودة مفقود');
+    assert.match(EMP_JS, /action: 'list_drafts'/, 'قائمة المسودات مفقودة');
+    assert.match(EMP_JS, /draft_key/, 'مفتاح المسودة مفقود');
+    assert.match(EMP_JS, /reply:\$\{/, 'مفتاح مسودة الرد reply:<id> مفقود');
+    assert.match(EMP_JS, /draft_key: 'new'/, 'مفتاح مسودة الرسالة الجديدة مفقود');
+    assert.match(EMP_JS, /مسودة مستأنفة|مسودة محفوظة/, 'مؤشر المسودة مفقود');
+    assert.doesNotMatch(EMP_JS, /localStorage\.setItem\(['"]mailbox-draft/, 'المسودة تُحفظ محليًا لا خادم الطرف');
+});
+
+test('صفحة بريد الموظف (الترقية): بحث وفلاتر وتصنيفات وقواعد من الواجهة', () => {
+    assert.match(EMP_JS, /unread_only: state\.unreadOnly/, 'فلتر غير المقروء لا يُمرَّر');
+    assert.match(EMP_JS, /starred_only: state\.starredOnly/, 'فلتر المميزة لا يُمرَّر');
+    assert.match(EMP_JS, /has_attachment: state\.hasAttachment/, 'فلتر المرفقات لا يُمرَّر');
+    assert.match(EMP_JS, /query: state\.query/, 'استعلام البحث لا يُمرَّر');
+    assert.match(EMP_JS, /sort: state\.sort/, 'الترتيب لا يُمرَّر');
+    assert.match(EMP_JS, /action: 'create_category'/, 'إنشاء التصنيف مفقود');
+    assert.match(EMP_JS, /action: 'create_rule'/, 'إنشاء القاعدة مفقود');
+    assert.match(EMP_JS, /action: 'list_categories'/, 'قائمة التصنيفات مفقودة');
+    assert.match(EMP_JS, /action: 'list_rules'/, 'قائمة القواعد مفقودة');
+    assert.match(EMP_JS, /category_limit/, 'ترجمة خطأ حد التصنيفات (20) مفقودة');
+    assert.match(EMP_JS, /backfilled/, 'عدد الرسائل المطبَّقة رجعيًا عند إنشاء قاعدة مفقود');
+    assert.match(EMP_JS, /action: 'bulk_label'/, 'الإجراءات الجماعية مفقودة');
+    assert.match(EMP_JS, /action: 'set_label'/, 'تسمية رسالة واحدة مفقودة');
+    assert.match(EMP_JS, /منذ/, 'الأوقات النسبية بالعربية مفقودة');
+});
+
 test('صفحة بريد الموظف: الرد السريع للوارد فقط، بموضوع «رد:»', () => {
-    assert.match(EMP_JS, /email\.direction === 'inbound'/, 'تمييز الوارد مفقود');
-    assert.match(EMP_JS, /isInbound \?/, 'صندوق الرد غير مشروط بالوارد');
+    assert.match(EMP_JS, /latest\.direction === 'inbound'/, 'تمييز الوارد مفقود');
+    assert.match(EMP_JS, /isInboundThread \?/, 'صندوق الرد غير مشروط بأن آخر رسالة في المحادثة واردة');
     assert.match(EMP_JS, /quickReplyText/, 'صندوق الرد السريع مفقود');
     assert.ok(EMP_JS.includes('رد: ${email.subject}'), 'موضوع الرد ليس «رد: <الموضوع>»');
-    assert.match(EMP_JS, /action: 'send',\s*\n?\s*to: email\.from_email/,
-        'الرد لا يُرسل للمرسل الأصلي عبر send');
+    assert.match(EMP_JS, /action: 'send',\s*\n?\s*to: otherParty \|\| email\.from_email/,
+        'الرد لا يُرسل للطرف الآخر عبر send');
 });
 
 test('صفحة بريد الموظف: كلمة المرور الجديدة 8 أحرف على الأقل وبتأكيد مطابق', () => {
@@ -205,4 +276,94 @@ test('صندوق الأدمن: رابط «بريد الموظفين» في شر�
     assert.match(ADMIN_MAILBOX_HTML, /بريد الموظفين/, 'تسمية رابط بريد الموظفين مفقودة');
     assert.match(ADMIN_MAILBOX_HTML, /href="\/admin\/send-email\.html"/,
         'زر «رسالة جديدة» الأصلي اختفى من الشريط');
+});
+
+/* ── التوسعات 2–4: واجهة الميزات الإضافية (فحوص ساكنة) ─────────────── */
+
+test('صفحة بريد الموظف (التوسعات): عناصر القوالب وcc/bcc والتراجع والغفوة', () => {
+    assertIds(EMP_HTML, [
+        'undoBar', 'undoBarText', 'undoBarUndoBtn', 'undoBarSendNowBtn',
+        'snoozeDialog', 'snoozeCustomInput', 'snoozeApplyBtn', 'snoozeCancelBtn',
+        'folderSnoozed', 'snoozedBadge', 'folderNeedsReply', 'needsReplyBadge',
+        'folderTrash', 'trashBadge', 'folderFollowUps', 'folderScheduled',
+        'filterNeedsReply', 'savedSearchSelect', 'saveSearchBtn',
+        'bulkTrashBtn', 'bulkPinBtn', 'bulkSnoozeBtn', 'bulkNeedsReplyBtn', 'bulkMarkAllReadBtn',
+    ], 'employee-mailbox.html');
+    assert.match(EMP_HTML, /data-snooze-preset="hour"/, 'إعداد الغفوة «بعد ساعة» مفقود');
+    assert.match(EMP_HTML, /data-snooze-preset="tomorrow"/, 'إعداد الغفوة «غدًا 09:00» مفقود');
+    assert.match(EMP_JS, /action: 'list_templates'/, 'قائمة القوالب مفقودة');
+    assert.match(EMP_JS, /action: 'create_template'/, 'إنشاء القالب مفقود');
+    assert.match(EMP_JS, /action: 'delete_template'/, 'حذف القالب مفقود');
+    assert.match(EMP_JS, /composeCc|composeBcc/, 'حقول cc/bcc في الإنشاء مفقودة');
+    assert.match(EMP_JS, /action: 'suggest_recipients'/, 'الإكمال التلقائي للمستلمين مفقود');
+    assert.match(EMP_JS, /delayedSend/, 'تأجيل الإرسال (تراجع 10 ثوانٍ) مفقود');
+    assert.match(EMP_JS, /setInterval\([\s\S]*?1000/, 'عدّاد مهلة التراجع مفقود');
+    assert.match(EMP_JS, /action: 'schedule_send'/, 'الإرسال المجدول مفقود');
+    assert.match(EMP_JS, /action: 'list_scheduled'/, 'قائمة المجدولة مفقودة');
+    assert.match(EMP_JS, /action: 'cancel_scheduled'/, 'إلغاء الجدولة مفقود');
+    assert.match(EMP_JS, /needs_reply_only: state\.needsReplyOnly/, 'فلتر «يحتاج رد» لا يُمرَّر');
+    assert.match(EMP_JS, /action: 'get_settings'/, 'قراءة الإعدادات مفقودة');
+    assert.match(EMP_JS, /action: 'set_settings'/, 'حفظ الإعدادات مفقود');
+    assert.match(EMP_JS, /signature/, 'التوقيع مفقود');
+    assert.match(EMP_JS, /follow_up_days/, 'أيام المتابعة مفقودة');
+});
+
+test('صفحة بريد الموظف (التوسعات): سلة وملاحظة وتذكرة وتحويل وتصيّد وحظر وVIP', () => {
+    assert.match(EMP_JS, /action: 'convert_to_ticket'/, 'تحويل الرسالة لتذكرة مفقود');
+    assert.match(EMP_JS, /action: 'forward'/, 'تحويل الرسالة لزميل مفقود');
+    assert.match(EMP_JS, /action: 'list_mailbox_addresses'/, 'قائمة عناوين الصناديق للتحويل مفقودة');
+    assert.match(EMP_JS, /emptyTrash/, 'إفراغ السلة مفقود');
+    assert.match(EMP_JS, /delete_forever/, 'الحذف النهائي (صف التسميات فقط) مفقود');
+    assert.match(EMP_JS, /noteEditor|internal_note/, 'الملاحظة الداخلية مفقودة');
+    assert.match(EMP_JS, /action: 'report_phishing'/, 'الإبلاغ عن التصيّد مفقود');
+    assert.match(EMP_JS, /action: 'add_blocklist'/, 'حظر المرسل مفقود');
+    assert.match(EMP_JS, /action: 'add_vip_sender'/, 'إضافة مرسل مميز مفقودة');
+    // المتابعة محسوبة في لوحة المعلومات (follow_ups) لا نداء منفصل —
+    // راجع dashboard في handler.
+    assert.match(EMP_JS, /follow_ups/, 'قائمة المتابعة مفقودة');
+    assert.match(EMP_JS, /renderFollowUpsList/, 'عرض قائمة المتابعة مفقود');
+    assert.match(EMP_JS, /senderViewEmail|showSenderView/, 'عرض المرسل مفقود');
+    assert.match(EMP_JS, /received_today|replied_today|avg_reply_minutes/, 'إحصاءات اليوم ومتوسط الرد مفقودة');
+    assert.match(EMP_JS, /att-preview-btn/, 'زر معاينة الصور المرفقة مفقود');
+    assert.match(EMP_JS, /composeDropZone/, 'منطقة سحب وإفلات المرفقات مفقودة');
+    assert.match(EMP_JS, /MAX_ATTACHMENT_SIZE = 5 \* 1024 \* 1024/, 'حد 5 ميجا للمرفق مفقود');
+});
+
+test('صفحة بريد الموظف (التوسعات): TOTP والجلسات والإشعارات والعرض المنقسم', () => {
+    assertIds(EMP_HTML, [
+        'loginTotpForm', 'totpCode', 'totpError', 'totpBackBtn',
+        'folderSettings', 'folderSessions', 'themeToggleBtn', 'langToggleBtn',
+        'shortcutsHelpBtn', 'shortcutsDialog', 'shortcutsCloseBtn',
+        'forwardDialog', 'forwardToSelect', 'forwardNote', 'forwardSendBtn', 'forwardCancelBtn',
+        'statReceivedToday', 'statRepliedToday', 'statAvgReply',
+    ], 'employee-mailbox.html');
+    assert.match(EMP_JS, /totp_required/, 'خطوة TOTP في الدخول مفقودة');
+    assert.match(EMP_JS, /challenge_token/, 'رمز تحدي TOTP مفقود');
+    assert.match(EMP_JS, /action: 'totp_setup'/, 'إعداد TOTP مفقود');
+    assert.match(EMP_JS, /action: 'totp_confirm'/, 'تأكيد TOTP مفقود');
+    assert.match(EMP_JS, /action: 'list_sessions'/, 'قائمة الجلسات مفقودة');
+    assert.match(EMP_JS, /action: 'revoke_all_sessions'/, 'تسجيل الخروج من كل الأجهزة مفقود');
+    assert.match(EMP_JS, /Notification/, 'إشعار المتصفح مفقود');
+    assert.match(EMP_JS, /updateTitleBadge|updateFaviconBadge/, 'شارة العنوان/الأيقونة مفقودة');
+    assert.match(EMP_JS, /isDndNow/, 'احترام عدم الإزعاج مفقود');
+    assert.match(EMP_JS, /detail-open/, 'طبقة التفاصيل للشاشات الضيقة مفقودة');
+    assert.match(EMP_HTML, /@media \(max-width: 1023px\)/, 'نقطة العرض المنقسم 1024px مفقودة');
+    assert.match(EMP_JS, /applyTemplateVariables/, 'استبدال متغيرات القوالب مفقود');
+    assert.match(EMP_JS, /\{\{\s*name\s*\}\}/, 'متغير {{name}} مفقود');
+    assert.match(EMP_JS, /\{\{\s*my_name\s*\}\}/, 'متغير {{my_name}} مفقود');
+    assert.match(EMP_JS, /draggable="true"/, 'سحب الرسالة مفقود');
+    assert.match(EMP_JS, /drag-over/, 'هدف إفلات التصنيف مفقود');
+    assert.match(EMP_JS, /action: 'create_rule', conditions/, 'إنشاء قاعدة متقدمة مفقود');
+    assert.match(EMP_JS, /action: 'create_saved_search'/, 'حفظ البحث مفقود');
+    assert.match(EMP_JS, /window\.print\(\)/, 'الطباعة/PDF مفقودة');
+    assert.match(EMP_JS, /resendMessage/, 'إعادة إرسال رسالة صادرة مفقودة');
+    assert.match(EMP_JS, /action: 'export_mailbox'/, 'تصدير نسخة الصندوق مفقود');
+    assert.match(EMP_JS, /initShortcuts/, 'اختصارات لوحة المفاتيح مفقودة');
+    assert.match(EMP_JS, /applyTheme|applyLanguage|applyFontSize/, 'تطبيق المظهر/اللغة/حجم الخط مفقود');
+    assert.match(EMP_JS, /toggleInlineReply/, 'الرد السريع المضمَّن في القائمة مفقود');
+    assert.match(EMP_JS, /confirm_before_send/, 'تأكيد قبل الإرسال مفقود');
+    assert.match(EMP_JS, /ooo_enabled/, 'الرد خارج المكتب مفقود');
+    assert.match(EMP_JS, /is_pinned/, 'تثبيت الرسالة مفقود');
+    assert.match(EMP_JS, /markAllRead/, 'تعليم الكل كمقروءة مفقود');
+    assert.match(EMP_JS, /opened_at|تم الفتح/, 'إيصال فتح الرسالة المرسلة مفقود');
 });

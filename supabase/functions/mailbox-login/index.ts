@@ -6,9 +6,13 @@
 //   بريد مجهول أو كلمة خاطئة ← 401 { error:'invalid_credentials' } (الرد
 //     نفسه — لا تسريب لوجود البريد).
 //   قفل بعد 5 فشل في 15 دقيقة ← 429 { error:'too_many_attempts' }.
+//   مع TOTP مفعّل ← { success:true, totp_required:true, challenge_token }
+//     (تحدٍّ 5 دقائق)؛ ثم POST { challenge_token, totp_code }:
+//     رمز صحيح ← جلسة؛ خاطئ أو تحدٍّ منتهٍ ← 401 invalid_totp.
+//     صناديق بلا TOTP تسلك المسار القديم كما هي.
 //
 // عنوان IP لا يُخزَّن ولا يُسجَّل خامًا: أول مدخل في x-forwarded-for (أو
-// 'unknown') يُهشّ SHA-256 قبل تمريره إلى employee_mailbox_login.
+// 'unknown') يُهشّ SHA-256 قبل تمريره إلى RPCs.
 //
 // المنطق في handler.js (مُختبَر بلا Deno). هنا: CORS وربط القاعدة بمفتاح
 // الخدمة (الدالة مغلقة على service_role).

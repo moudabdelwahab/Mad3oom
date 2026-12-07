@@ -91,7 +91,8 @@ function providerDetail(body, status) {
 /**
  * إرسال رسالة واحدة. لا يرمي أبدًا.
  * @param {{ from: string, to: string | string[], subject: string, html?: string, text?: string,
- *           replyTo?: string, attachments?: unknown[], idempotencyKey?: string }} message
+ *           replyTo?: string, cc?: string | string[], bcc?: string | string[],
+ *           attachments?: unknown[], idempotencyKey?: string }} message
  * @param {{ config?: EmailConfig, fetchImpl?: typeof fetch }} [options]
  * @returns {Promise<SendResult>}
  */
@@ -99,12 +100,19 @@ export async function sendEmail(message, { config, fetchImpl = globalThis.fetch 
     if (!config?.configured) return { ok: false, code: 'not_configured', status: 0, detail: 'RESEND_API_KEY missing' };
     const recipients = [].concat(message?.to || []).map(parseAddress);
     if (!recipients.length || recipients.some(r => !r)) return { ok: false, code: 'invalid_recipient', status: 0, detail: 'invalid to' };
+    // cc/bcc اختيارية، لكن أي عنوان فيها يُتحقق منه كما في to (Resend يقبل مصفوفات).
+    const cc = [].concat(message?.cc || []).map(parseAddress);
+    if (cc.some(r => !r)) return { ok: false, code: 'invalid_recipient', status: 0, detail: 'invalid cc' };
+    const bcc = [].concat(message?.bcc || []).map(parseAddress);
+    if (bcc.some(r => !r)) return { ok: false, code: 'invalid_recipient', status: 0, detail: 'invalid bcc' };
     if (!message.from || !String(message.subject || '').trim() || !(message.html || message.text)) {
         return { ok: false, code: 'invalid_message', status: 0, detail: 'from, subject and body are required' };
     }
     const body = {
         from: message.from,
         to: recipients.map(r => r.address),
+        ...(cc.length ? { cc: cc.map(r => r.address) } : {}),
+        ...(bcc.length ? { bcc: bcc.map(r => r.address) } : {}),
         subject: String(message.subject).slice(0, 998),
         ...(message.html ? { html: message.html } : {}),
         ...(message.text ? { text: message.text } : {}),

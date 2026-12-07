@@ -81,6 +81,26 @@ test('الإرسال الناجح: الطلب كما يتوقعه Resend، وم�
                                         html: '<p>x</p>', text: 'x', reply_to: 'r@example.test' });
 });
 
+test('cc/bcc: مصفوفات عناوين تُمرَّر إلى Resend صغيرة الأحرف؛ وعنوان سيئ فيها ← invalid_recipient بلا نداء', async () => {
+    const config = emailConfig(env({ RESEND_API_KEY: KEY, EMAIL_SENDER_DOMAIN: 'mad3oom.com' }));
+    const f = fakeFetch({ status: 200, body: { id: 'em_2' } });
+    const r = await sendEmail({ from: 'no-reply@mad3oom.com', to: 'c@example.test', cc: ['CC@Example.test', 'd@example.test'],
+                                bcc: 'Bcc@Example.test', subject: 's', text: 'x' }, { config, fetchImpl: f.impl });
+    assert.deepEqual(r, { ok: true, id: 'em_2', status: 200 });
+    assert.deepEqual(f.calls[0].body.cc, ['cc@example.test', 'd@example.test']);
+    assert.deepEqual(f.calls[0].body.bcc, ['bcc@example.test']);
+    const f2 = fakeFetch({ status: 200, body: { id: 'em_3' } });
+    const bad = await sendEmail({ from: 'no-reply@mad3oom.com', to: 'c@example.test', cc: 'not-an-email',
+                                  subject: 's', text: 'x' }, { config, fetchImpl: f2.impl });
+    assert.equal(bad.code, 'invalid_recipient');
+    assert.equal(f2.calls.length, 0, 'عنوان cc سيئ لا يصل للمزوّد');
+    const f3 = fakeFetch({ status: 200, body: { id: 'em_4' } });
+    await sendEmail({ from: 'no-reply@mad3oom.com', to: 'c@example.test', subject: 's', text: 'x' },
+                    { config, fetchImpl: f3.impl });
+    assert.equal('cc' in f3.calls[0].body, false, 'بلا cc لا يُرسَل الحقل');
+    assert.equal('bcc' in f3.calls[0].body, false, 'بلا bcc لا يُرسَل الحقل');
+});
+
 test('الفشل: كل حالة برمز، بلا رمي، وبلا المفتاح أو رد المزوّد الكامل', async () => {
     const config = emailConfig(env({ RESEND_API_KEY: KEY }));
     const msg = { from: 'no-reply@mad3oom.online', to: 'c@example.test', subject: 's', html: 'h' };
