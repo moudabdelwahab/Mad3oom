@@ -26,7 +26,6 @@ const logoutBtn = document.getElementById('logoutBtn');
 const statUnread = document.getElementById('statUnread');
 const statInbox = document.getElementById('statInbox');
 const statSent = document.getElementById('statSent');
-const recentList = document.getElementById('recentList');
 const mailList = document.getElementById('mailList');
 const mailDetail = document.getElementById('mailDetail');
 const mailListCount = document.getElementById('mailListCount');
@@ -50,6 +49,8 @@ const confirmPassword = document.getElementById('confirmPassword');
 const changePasswordStatus = document.getElementById('changePasswordStatus');
 const searchInput = document.getElementById('searchInput');
 const sortSelect = document.getElementById('sortSelect');
+const filtersToggle = document.getElementById('filtersToggle');
+const filterRow = document.getElementById('filterRow');
 const filterUnread = document.getElementById('filterUnread');
 const filterStarred = document.getElementById('filterStarred');
 const filterNewReplies = document.getElementById('filterNewReplies');
@@ -186,6 +187,8 @@ const ICONS = {
     inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
     alertTriangle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"></path></svg>',
+    note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
     mailOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M22 6 12 13 2 6"/><path d="M22 6H2a1 1 0 0 0-1 1v.2a1 1 0 0 0 .45.83l10 6.67a1 1 0 0 0 1.1 0l10-6.67A1 1 0 0 0 23 7.2V7a1 1 0 0 0-1-1Z"/></svg>',
     inboxEmpty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
     paperclip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49L12.91 2.6a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>',
@@ -299,10 +302,12 @@ function showMailboxView() {
 function showToast(message, type = 'success') {
     const toast = document.getElementById('toast');
     const icon = type === 'success' ? ICONS.checkCircle : ICONS.xCircle;
-    toast.innerHTML = `<span style="display:inline-flex;width:18px;height:18px;">${icon}</span><span>${escapeHtml(message)}</span>`;
+    toast.innerHTML = `<span style="display:inline-flex;width:18px;height:18px;">${icon}</span><span>${escapeHtml(message)}</span><button id="toastClose" aria-label="إغلاق التنبيه" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:1.1em;line-height:1;padding:0.2rem 0.4rem;min-width:36px;min-height:36px;">✕</button>`;
     toast.style.background = type === 'success' ? 'var(--color-success)' : 'var(--color-danger)';
     toast.style.display = 'flex';
-    setTimeout(() => { toast.style.display = 'none'; }, 3000);
+    clearTimeout(showToast._timer);
+    // رسائل الخطأ تبقى ضعف مدة النجاح حتى تُقرأ.
+    showToast._timer = setTimeout(() => { toast.style.display = 'none'; }, type === 'error' ? 6000 : 3000);
 }
 
 /** طلب بلا توكن (الدخول): mailbox-login بلا أي ترويسة مصادقة. */
@@ -445,7 +450,6 @@ async function loadDashboard({ silent = false } = {}) {
         statAvgReply.textContent = formatAvgReply(data.avg_reply_minutes);
         followUps = data.follow_ups || [];
         renderCategoryFolders(data.categories || []);
-        renderRecent(data.recent || []);
         updateTitleBadge(Number(data.unread || 0));
         checkNewMail(Number(data.unread || 0));
     } catch (err) {
@@ -479,52 +483,6 @@ function renderCategoryFolders(countsCategories) {
             if (id) await setLabelForMessage(id, { category_id: btn.dataset.categoryId });
         });
     });
-}
-
-function renderRecent(recent) {
-    const items = (recent || []).slice(0, 5);
-    if (items.length === 0) {
-        recentList.innerHTML = `
-            <div class="empty-state">
-                ${ICONS.inboxEmpty}
-                <p>لا توجد رسائل حديثة</p>
-            </div>
-        `;
-        return;
-    }
-    recentList.innerHTML = items.map((item) => {
-        const party = item.direction === 'inbound' ? item.from_email : item.to_email;
-        const isUnread = item.direction === 'inbound' && !item.is_read;
-        return `
-            <div class="recent-item ${isUnread ? 'unread' : ''}" data-id="${escapeHtml(String(item.id))}" data-direction="${escapeHtml(item.direction || 'inbound')}">
-                <div class="mail-avatar">${initialsFromEmail(party)}</div>
-                <div class="mail-item-body">
-                    <div class="mi-top">
-                        <span class="mi-from">${escapeHtml(party || '')}</span>
-                        <span class="mi-time">${formatRelativeTime(item.created_at)}</span>
-                    </div>
-                    <div class="mi-subject">${escapeHtml(item.subject || '(بدون عنوان)')}</div>
-                </div>
-                ${isUnread ? '<span class="unread-dot"></span>' : ''}
-            </div>
-        `;
-    }).join('');
-    recentList.querySelectorAll('.recent-item').forEach((row) => {
-        row.addEventListener('click', () => openRecent(row.dataset.id, row.dataset.direction));
-    });
-}
-
-async function openRecent(id, direction) {
-    if (direction !== currentDirection) {
-        await switchFolder(direction === 'outbound' ? 'sent' : 'inbox');
-    }
-    // الرسالة قد لا تكون ضمن الصفحة الحالية في القائمة: نفتح محادثتها مباشرة.
-    try {
-        await selectEmail(id);
-    } catch (err) {
-        console.error('Open recent error:', err);
-        showToast('تعذّر فتح الرسالة', 'error');
-    }
 }
 
 function renderSkeleton() {
@@ -681,8 +639,8 @@ function renderList() {
                     <div class="mi-subject">${escapeHtml(email.subject || '(بدون عنوان)')}</div>
                     <div class="mi-bottom">
                         ${isUnread ? '<span class="unread-dot"></span>' : ''}
-                        ${email.is_pinned ? '<span class="pin-mark" title="مثبتة">📌</span>' : ''}
-                        ${email.has_note ? '<span class="note-mark" title="بها ملاحظة داخلية">📝</span>' : ''}
+                        ${email.is_pinned ? `<span class="row-mark" title="مثبتة" aria-label="مثبتة">${ICONS.pin}</span>` : ''}
+                        ${email.has_note ? `<span class="row-mark" title="بها ملاحظة داخلية" aria-label="بها ملاحظة داخلية">${ICONS.note}</span>` : ''}
                         ${email.ticket_id ? `<span class="cat-chip" title="تحوّلت لتذكرة">تذكرة #${escapeHtml(String(email.ticket_id).slice(0, 8))}</span>` : ''}
                         ${thread.count > 1 ? `<span class="cat-chip">${thread.count} رسائل</span>` : ''}
                         ${thread.has_new_reply ? '<span class="status-pill status-received">رد جديد</span>' : ''}
@@ -690,7 +648,7 @@ function renderList() {
                         ${email.snoozed_until ? `<span class="cat-chip">تعود ${formatRelativeTime(email.snoozed_until)}</span>` : ''}
                         ${catName ? `<span class="cat-chip"><span class="cat-dot" style="background:${escapeHtml(catColor)}"></span>${escapeHtml(catName)}</span>` : ''}
                         ${email.is_low_priority ? '<span class="low-pill">غير هام</span>' : ''}
-                        ${statusPill(email.status)}
+                        ${email.status === 'received' ? '' : statusPill(email.status)}
                         ${hasAttachments ? `<span style="color:var(--color-text-secondary,#888);display:inline-flex;">${ICONS.paperclip}</span>` : ''}
                     </div>
                 </div>
@@ -826,24 +784,29 @@ function renderThreadDetail(thread) {
                 <button class="detail-action-btn ${latestLabel.is_spam ? 'active-danger' : ''}" id="detailSpamBtn">${ICONS.alertTriangle}<span>${latestLabel.is_spam ? 'إلغاء السبام' : 'سبام'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_low_priority ? 'active-muted' : ''}" id="detailLowPriorityBtn">${ICONS.clock}<span>${latestLabel.is_low_priority ? 'غير هام ✓' : 'غير هام'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_archived ? 'active-muted' : ''}" id="detailArchiveBtn"><span>${latestLabel.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}</span></button>
-                <button class="detail-action-btn" id="detailPinBtn"><span>${latest.is_pinned ? 'إلغاء التثبيت 📌' : 'تثبيت 📌'}</span></button>
-                <button class="detail-action-btn" id="detailSnoozeBtn"><span>تأجيل ⏰</span></button>
-                <button class="detail-action-btn" id="detailNeedsReplyBtn"><span>${latest.needs_reply ? 'تم ✓' : 'يحتاج رد'}</span></button>
+                <button class="detail-action-btn" id="detailPinBtn">${ICONS.pin}<span>${latest.is_pinned ? 'إلغاء التثبيت' : 'تثبيت'}</span></button>
                 <button class="detail-action-btn" id="detailTrashBtn"><span>${latest.is_trashed ? 'استعادة من السلة' : 'نقل للسلة'}</span></button>
                 ${latest.is_trashed ? '<button class="detail-action-btn" id="detailDeleteForeverBtn"><span>حذف نهائي</span></button>' : ''}
-                <button class="detail-action-btn" id="detailPrintBtn"><span>طباعة / PDF</span></button>
-                ${isInboundThread ? `<button class="detail-action-btn" id="detailConvertBtn"><span>تحويل لتذكرة</span></button>
-                <button class="detail-action-btn" id="detailForwardBtn"><span>تحويل لزميل</span></button>
-                <button class="detail-action-btn" id="detailPhishingBtn"><span>إبلاغ تصيّد</span></button>
-                <button class="detail-action-btn" id="detailBlockBtn"><span>حظر المرسل</span></button>
-                <button class="detail-action-btn" id="detailVipBtn"><span>أضف للمميزين</span></button>` : ''}
-                ${!isInboundThread ? `<button class="detail-action-btn" id="detailResendBtn"><span>إعادة إرسال</span></button>` : ''}
-                <select class="detail-category-select" id="detailCategorySelect" aria-label="تصنيف الرسالة">
-                    <option value="">بلا تصنيف</option>
-                    ${categories.map((c) => `<option value="${escapeHtml(String(c.id))}" ${String(latestLabel.category_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-                </select>
-                ${isInboundThread ? `<button class="detail-action-btn" id="createRuleFromMessageBtn"><span>قاعدة من هذه الرسالة</span></button>` : ''}
-                ${latest.ticket_id ? `<span class="cat-chip">مرتبطة بتذكرة #${escapeHtml(String(latest.ticket_id).slice(0, 8))}</span>` : ''}
+                <details class="detail-more">
+                    <summary>إجراءات إضافية</summary>
+                    <div class="detail-more-body">
+                        <button class="detail-action-btn" id="detailSnoozeBtn">${ICONS.clock}<span>تأجيل</span></button>
+                        <button class="detail-action-btn" id="detailNeedsReplyBtn"><span>${latest.needs_reply ? 'تم ✓' : 'يحتاج رد'}</span></button>
+                        <button class="detail-action-btn" id="detailPrintBtn"><span>طباعة / PDF</span></button>
+                        ${isInboundThread ? `<button class="detail-action-btn" id="detailConvertBtn"><span>تحويل لتذكرة</span></button>
+                        <button class="detail-action-btn" id="detailForwardBtn"><span>تحويل لزميل</span></button>
+                        <button class="detail-action-btn" id="detailPhishingBtn"><span>إبلاغ تصيّد</span></button>
+                        <button class="detail-action-btn" id="detailBlockBtn"><span>حظر المرسل</span></button>
+                        <button class="detail-action-btn" id="detailVipBtn"><span>أضف للمميزين</span></button>` : ''}
+                        ${!isInboundThread ? `<button class="detail-action-btn" id="detailResendBtn"><span>إعادة إرسال</span></button>` : ''}
+                        <select class="detail-category-select" id="detailCategorySelect" aria-label="تصنيف الرسالة">
+                            <option value="">بلا تصنيف</option>
+                            ${categories.map((c) => `<option value="${escapeHtml(String(c.id))}" ${String(latestLabel.category_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                        </select>
+                        ${isInboundThread ? `<button class="detail-action-btn" id="createRuleFromMessageBtn"><span>قاعدة من هذه الرسالة</span></button>` : ''}
+                        ${latest.ticket_id ? `<span class="cat-chip">مرتبطة بتذكرة #${escapeHtml(String(latest.ticket_id).slice(0, 8))}</span>` : ''}
+                    </div>
+                </details>
             </div>
             <div class="form-group" style="margin-top:0.75rem;">
                 <label for="noteEditor" style="font-size:0.85em;font-weight:700;">ملاحظة داخلية (خاصة بك فقط)</label>
@@ -868,6 +831,10 @@ function renderThreadDetail(thread) {
         ${isInboundThread ? `
             <div class="reply-box">
                 <div class="reply-box-label">${ICONS.reply}<span>رد سريع</span></div>
+                <select id="quickReplyTemplateSelect" class="detail-category-select" aria-label="إدراج قالب جاهز" style="max-width:280px;margin-bottom:0.5rem;">
+                    <option value="">إدراج قالب جاهز...</option>
+                    ${templates.map((t) => `<option value="${escapeHtml(String(t.id))}">${escapeHtml(t.title)}</option>`).join('')}
+                </select>
                 <textarea id="quickReplyText" rows="4" placeholder="اكتب ردك هنا..."></textarea>
                 <div class="reply-box-actions">
                     <button class="btn btn-primary btn-icon" id="quickReplyBtn">${ICONS.send}إرسال الرد</button>
@@ -882,7 +849,7 @@ function renderThreadDetail(thread) {
     for (const msg of messages) {
         const party = msg.direction === 'inbound' ? msg.from_email : msg.to_email;
         const wrap = document.createElement('div');
-        wrap.style.cssText = 'border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);padding:1rem;margin-bottom:1rem;background:var(--color-surface);';
+        wrap.className = 'thread-msg' + (msg.direction === 'outbound' ? ' thread-msg-out' : '');
         const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
         wrap.innerHTML = `
             <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.6rem;">
@@ -1054,6 +1021,19 @@ function renderThreadDetail(thread) {
                 () => ({ to: otherParty, subject: latest.subject ? `رد: ${latest.subject}` : 'رد على رسالتك', body: textarea.value }),
                 document.getElementById('quickReplyDraftStatus'));
         });
+        // إدراج قالب جاهز (مع تعبئة {{name}} / {{email}} من الطرف الآخر).
+        const tplSelect = document.getElementById('quickReplyTemplateSelect');
+        if (tplSelect) {
+            tplSelect.addEventListener('change', () => {
+                const tpl = templates.find((t) => String(t.id) === tplSelect.value);
+                if (!tpl) return;
+                const name = (otherParty || '').split('@')[0].replace(/[._-]/g, ' ').trim();
+                textarea.value = applyTemplateVariables(tpl.body || '', name, otherParty);
+                textarea.dispatchEvent(new Event('input'));
+                tplSelect.value = '';
+                textarea.focus();
+            });
+        }
     }
 }
 
@@ -1263,6 +1243,8 @@ async function renderComposeForm(prefill) {
                     <input type="email" id="composeTo" class="form-control" placeholder="name@example.com" required dir="ltr" style="text-align:left;" value="${escapeHtml(initial.to)}" autocomplete="off">
                     <div class="suggest-list" id="composeToSuggest" hidden></div>
                 </div>
+                <button type="button" class="mini-btn" id="composeCcToggle" aria-expanded="false" aria-controls="composeCcBccWrap" style="margin-bottom:0.75rem;">إضافة نسخة / نسخة مخفية (Cc/Bcc)</button>
+                <div id="composeCcBccWrap" hidden>
                 <div class="form-group field-wrap">
                     <label for="composeCc">نسخة (Cc)</label>
                     <input type="text" id="composeCc" class="form-control" placeholder="بريد أو أكثر مفصولة بفاصلة" dir="ltr" style="text-align:left;" autocomplete="off">
@@ -1272,6 +1254,7 @@ async function renderComposeForm(prefill) {
                     <label for="composeBcc">نسخة مخفية (Bcc)</label>
                     <input type="text" id="composeBcc" class="form-control" placeholder="بريد أو أكثر مفصولة بفاصلة" dir="ltr" style="text-align:left;" autocomplete="off">
                     <div class="suggest-list" id="composeBccSuggest" hidden></div>
+                </div>
                 </div>
                 <div class="form-group">
                     <label for="composeTemplateSelect">قالب جاهز ({{name}} و{{email}} و{{my_name}} تُستبدل تلقائيًا)</label>
@@ -1335,6 +1318,18 @@ async function renderComposeForm(prefill) {
     });
     const dropZone = document.getElementById('composeDropZone');
     const fileInput = document.getElementById('composeFileInput');
+    // إظهار/إخفاء حقول Cc/Bcc (مخفية افتراضيًا لتبسيط نموذج الإنشاء).
+    const ccToggle = document.getElementById('composeCcToggle');
+    const ccWrap = document.getElementById('composeCcBccWrap');
+    if (ccToggle && ccWrap) {
+        ccToggle.addEventListener('click', () => {
+            const showing = ccWrap.hidden;
+            ccWrap.hidden = !showing;
+            ccToggle.setAttribute('aria-expanded', String(showing));
+            ccToggle.textContent = showing ? 'إخفاء النسخة / النسخة المخفية (Cc/Bcc)' : 'إضافة نسخة / نسخة مخفية (Cc/Bcc)';
+            if (showing) document.getElementById('composeCc').focus();
+        });
+    }
     const addComposeFiles = (files) => addComposeAttachments(files);
     dropZone.addEventListener('dragover', (ev) => { ev.preventDefault(); dropZone.classList.add('drag-over'); });
     dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
@@ -1713,6 +1708,15 @@ function resetFilters() {
     filterDateFrom.value = '';
     filterDateTo.value = '';
     sortSelect.value = 'newest';
+    updateFiltersToggle();
+}
+
+/** نقطة زرقاء على زر «الفلاتر» عند وجود أي فلتر نشط. */
+function updateFiltersToggle() {
+    if (!filtersToggle) return;
+    const active = state.unreadOnly || state.starredOnly || state.newRepliesOnly || state.needsReplyOnly
+        || state.hasAttachment || Boolean(state.sender) || Boolean(state.dateFrom) || Boolean(state.dateTo);
+    filtersToggle.classList.toggle('has-active', Boolean(active));
 }
 
 async function handleChangePassword(event) {
@@ -2933,6 +2937,22 @@ initShortcuts();
 changePasswordForm.addEventListener('submit', handleChangePassword);
 composeBtn.addEventListener('click', () => renderComposeForm());
 foldersToggle.addEventListener('click', () => folderPanel.classList.toggle('open'));
+// زر «الفلاتر» يطوي/يفرد صف الفلاتر (مطوي افتراضيًا على الهاتف).
+if (filtersToggle && filterRow) {
+    filtersToggle.addEventListener('click', () => {
+        const open = filterRow.classList.toggle('filters-open');
+        filtersToggle.setAttribute('aria-expanded', String(open));
+    });
+    filterRow.addEventListener('change', updateFiltersToggle);
+    filterRow.addEventListener('input', updateFiltersToggle);
+}
+// زر إغلاق التنبيه (مفوَّض — showToast يعيد بناء محتوى التنبيه في كل مرة).
+document.getElementById('toast').addEventListener('click', (ev) => {
+    if (ev.target.closest('#toastClose')) {
+        document.getElementById('toast').style.display = 'none';
+        clearTimeout(showToast._timer);
+    }
+});
 
 document.querySelectorAll('#folderList .folder-item[data-folder]').forEach((btn) => {
     btn.addEventListener('click', () => switchFolder(btn.dataset.folder, btn.dataset.categoryId || null));
@@ -3075,13 +3095,17 @@ if (getSessionToken()) {
             statUnread.textContent = data.unread ?? 0;
             statInbox.textContent = data.inbox_total ?? 0;
             statSent.textContent = data.sent_total ?? 0;
+            // إحصاءات اليوم كانت تبقى «—» حتى أول تحديث دوري (loadDashboard)؛
+            // البيانات في اليد أصلًا فتُعرض من أول تحميل.
+            statReceivedToday.textContent = data.received_today ?? 0;
+            statRepliedToday.textContent = data.replied_today ?? 0;
+            statAvgReply.textContent = formatAvgReply(data.avg_reply_minutes);
             setBadge(inboundBadge, Number(data.unread || 0));
             setBadge(spamBadge, Number(data.spam_unread || 0));
             setBadge(starredBadge, Number(data.starred_unread || 0));
             setBadge(lowPriorityBadge, Number(data.low_priority_unread || 0));
             setBadge(archiveBadge, Number(data.archive_unread || 0));
-            renderRecent(data.recent || []);
-            await loadCategories();
+                await loadCategories();
             await loadRules();
             await loadSettings();
             await loadTemplates();

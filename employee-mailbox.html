@@ -8,21 +8,52 @@
     <link rel="stylesheet" href="/styles.css">
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <style>
+        /* ── رموز تصميم صفحة بريد الموظف (نطاق الصفحة فقط — بلا مساس بـ styles.css) ──
+           التمييز هو لون Mad3oom نفسه: ‎--color-accent: #0077CC‎ من styles.css
+           (الأزرق العام للمنصة؛ الفيروزي #017B7D لوحة «مُؤجِّر» لا Mad3oom).
+           النص الثانوي #5b6470 بدل #888/#777 (تباين ≥4.5:1 على الأبيض). */
         :root {
-            --mb-radius: 0.65rem;
-            --mb-radius-sm: 0.4rem;
+            --mb-radius: 0.75rem;
+            --mb-radius-sm: 0.5rem;
         }
-        body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; }
+        .emp-wrap {
+            --mb-accent-soft: rgba(0, 119, 204, 0.09);
+            --mb-accent-softer: rgba(0, 119, 204, 0.05);
+            --mb-accent-border: rgba(0, 119, 204, 0.22);
+            --mb-bg: #f3f5f7;
+            --mb-border: #dfe4ea;
+            --mb-text-strong: #1f2937;
+            --mb-ok: #1e7e34;
+            --mb-info: #005ea6;
+            --mb-bad: #c92a2a;
+            --mb-warn: #8a6d00;
+            /* تجاوزات محلية لمتغيرات النظام المشترك — داخل الصفحة فقط: */
+            --color-text-secondary: #5b6470;
+            --color-border: #dfe4ea;
+        }
+        body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; background: var(--mb-bg); }
         [hidden] { display: none !important; }
 
-        .emp-wrap {
-            max-width: 1240px;
-            margin: 0 auto;
-            padding: 1.5rem 1rem 3rem;
+        /* تركيز مرئي للوحة المفاتيح (styles.css يلغي outline بلا بديل) */
+        .emp-wrap :focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
         }
-        .emp-header { margin-bottom: 1.25rem; }
-        .emp-header h1 { margin: 0 0 0.25rem 0; font-size: 1.5em; color: var(--color-heading); }
-        .emp-header p { margin: 0; color: var(--color-text-secondary, #888); font-size: 0.92em; }
+        @media (prefers-reduced-motion: reduce) {
+            .emp-wrap *, .emp-wrap *::before, .emp-wrap *::after {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
+
+        .emp-wrap {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 1rem 1rem 3rem;
+        }
+        .emp-header { margin-bottom: 1rem; }
+        .emp-header h1 { margin: 0 0 0.15rem 0; font-size: 1.35em; color: var(--color-heading); }
+        .emp-header p { margin: 0; color: var(--color-text-secondary); font-size: 0.9em; }
 
         .section-card {
             background: var(--color-surface);
@@ -34,17 +65,29 @@
         }
         .section-card h2 { margin: 0 0 1rem 0; font-size: 1.1em; color: var(--color-heading); }
 
-        .emp-login-card { max-width: 440px; margin: 2rem auto; }
+        .emp-login-card { max-width: 460px; margin: 2.5rem auto; padding: 2rem; }
         .emp-login-card h2 { text-align: center; }
+        .emp-login-logo {
+            display: block; width: 64px; height: 64px; margin: 0 auto 1rem;
+            border-radius: 1rem; background: #fff; padding: 6px;
+            box-shadow: var(--shadow-sm);
+        }
         .login-note {
             margin: 1rem 0 0 0;
             text-align: center;
             font-size: 0.88em;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
+        }
+        .totp-step {
+            margin: 0 0 1rem 0;
+            font-size: 0.88em;
+            font-weight: 700;
+            color: var(--color-accent);
+            text-align: center;
         }
         .error-line {
-            background: rgba(220,53,69,0.08);
-            color: #dc3545;
+            background: rgba(201, 42, 42, 0.08);
+            color: var(--mb-bad);
             padding: 0.75rem 1rem;
             border-radius: var(--mb-radius-sm);
             margin-bottom: 1rem;
@@ -54,7 +97,7 @@
         .field-hint {
             margin: 0.35rem 0 0 0;
             font-size: 0.82em;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
         }
         .btn-block { width: 100%; }
 
@@ -64,89 +107,99 @@
             justify-content: space-between;
             gap: 1rem;
             flex-wrap: wrap;
+            padding: 0.85rem 1.1rem;
         }
         .emp-account-bar .emp-identity { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
         .emp-account-bar .emp-identity strong { display: block; }
-        .emp-account-bar .emp-identity span { color: var(--color-text-secondary, #888); font-size: 0.9em; word-break: break-all; }
+        .emp-account-bar .emp-identity span { color: var(--color-text-secondary); font-size: 0.9em; word-break: break-all; }
+        .emp-account-bar .btn-sm { min-height: 40px; }
 
         .stat-strip {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 1rem;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 0.6rem;
             margin-bottom: 1rem;
         }
-        @media (max-width: 600px) { .stat-strip { grid-template-columns: 1fr; } }
+        @media (max-width: 1100px) { .stat-strip { grid-template-columns: repeat(3, 1fr); } }
+        @media (max-width: 600px) { .stat-strip { grid-template-columns: repeat(2, 1fr); } }
         .stat-card {
             background: var(--color-surface);
             border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            padding: 1rem 1.25rem;
+            border-radius: var(--mb-radius-sm);
+            padding: 0.65rem 0.5rem;
             text-align: center;
         }
-        .stat-card .stat-num { display: block; font-size: 1.7em; font-weight: 800; color: var(--color-heading); line-height: 1.2; }
-        .stat-card .stat-label { font-size: 0.88em; color: var(--color-text-secondary, #888); }
+        .stat-card .stat-num { display: block; font-size: 1.3em; font-weight: 800; color: var(--color-heading); line-height: 1.25; }
+        .stat-card .stat-label { font-size: 0.78em; color: var(--color-text-secondary); }
 
-        .recent-list { display: flex; flex-direction: column; }
-        .recent-item {
-            display: flex;
-            gap: 0.75rem;
-            align-items: center;
-            padding: 0.7rem 0.5rem;
-            border-bottom: 1px solid var(--color-border);
-            cursor: pointer;
+        /* ── بطاقة صندوق البريد: قشرة بلا حدود — اللوحات الثلاث هي البطاقات ── */
+        .mailbox-card {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
         }
-        .recent-item:last-child { border-bottom: none; }
-        .recent-item:hover { background: rgba(0,123,255,0.05); }
-        .recent-item.unread .mi-from { font-weight: 800; }
-
         .mailbox-toolbar {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            margin-bottom: 1.25rem;
+            margin-bottom: 0.75rem;
             flex-wrap: wrap;
         }
         .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
         .btn-icon svg { width: 16px; height: 16px; }
         #foldersToggle { display: none; }
 
-        /* ── التخطيط: مجلدات | قائمة | تفاصيل ─────────────────────────── */
+        /* ── التخطيط: مجلدات | قائمة | تفاصيل — ارتفاع ثابت يملأ الشاشة ── */
         .mailbox-layout {
             display: grid;
-            grid-template-columns: 220px 350px 1fr;
-            gap: 1rem;
-            align-items: start;
+            grid-template-columns: 232px minmax(320px, 380px) 1fr;
+            gap: 0.75rem;
+            align-items: stretch;
+            height: calc(100dvh - 19rem);
+            min-height: 540px;
+            max-height: 920px;
         }
-        @media (max-width: 1100px) {
-            .mailbox-layout { grid-template-columns: 210px 1fr; }
-            .mail-detail { grid-column: 1 / -1; min-height: 50vh; }
+        @media (max-width: 1280px) {
+            .mailbox-layout { grid-template-columns: 210px minmax(300px, 340px) 1fr; }
         }
-        @media (max-width: 760px) {
-            .mailbox-layout { grid-template-columns: 1fr; }
-            #foldersToggle { display: inline-flex; }
+        @media (max-width: 1023px) {
+            .mailbox-layout { grid-template-columns: 1fr; height: auto; min-height: 0; max-height: none; }
+            .mail-list-wrap { height: calc(100dvh - 21rem); min-height: 420px; }
             .folder-panel { display: none; }
             .folder-panel.open { display: block; }
+            #foldersToggle { display: inline-flex; }
         }
+        @media (max-width: 760px) {
+            .mail-list-wrap { height: calc(100dvh - 19rem); }
+        }
+
+        /* أعمدة الشبكة الثلاثة يجوز أن تنكمش دون حدّ أدنى تلقائي — بدونه
+           يتمدد مسار 1fr بعرض محتوى صف الرسالة فيفيض الهاتف أفقيًا. */
+        .mail-list-col, .mail-detail, .folder-panel { min-width: 0; }
 
         .folder-panel {
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius);
-            background: var(--input-bg);
+            background: var(--color-surface);
             padding: 0.75rem;
-            position: sticky;
-            top: 1rem;
+            overflow-y: auto;
+            min-height: 0;
         }
         .folder-panel h3 {
-            margin: 0.25rem 0.5rem 0.6rem;
-            font-size: 0.85em;
-            color: var(--color-text-secondary, #888);
+            margin: 0.9rem 0.5rem 0.4rem;
+            font-size: 0.78em;
+            font-weight: 700;
+            color: var(--color-text-secondary);
         }
+        .folder-panel h3:first-child { margin-top: 0.25rem; }
         .folder-item {
             display: flex;
             align-items: center;
             gap: 0.6rem;
             width: 100%;
+            min-height: 44px;
             padding: 0.6rem 0.7rem;
             border: none;
             border-radius: var(--mb-radius-sm);
@@ -158,8 +211,8 @@
             font-weight: 600;
             text-align: right;
         }
-        .folder-item:hover { background: rgba(0,123,255,0.07); }
-        .folder-item.active { background: rgba(0,123,255,0.12); color: var(--color-heading, #007bff); }
+        .folder-item:hover { background: rgba(0, 0, 0, 0.04); }
+        .folder-item.active { background: var(--mb-accent-soft); color: var(--mb-info); }
         .folder-item svg { width: 17px; height: 17px; flex-shrink: 0; }
         .folder-item .folder-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .folder-item .badge {
@@ -171,11 +224,11 @@
             padding: 0 0.4rem;
             border-radius: 999px;
             font-size: 0.75em;
-            background: var(--color-danger, #dc3545);
+            background: var(--color-accent);
             color: #fff;
             font-weight: 700;
         }
-        .folder-item .badge.muted { background: rgba(128,128,128,0.25); color: var(--color-text); }
+        .folder-item .badge.muted { background: rgba(91, 100, 112, 0.16); color: var(--color-text-secondary); }
         .cat-dot {
             width: 10px;
             height: 10px;
@@ -198,6 +251,7 @@
         .mail-search-bar input[type="date"],
         .mail-search-bar select {
             width: 100%;
+            min-height: 44px;
             padding: 0.55rem 0.75rem;
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius-sm);
@@ -206,30 +260,54 @@
             background: var(--input-bg);
             color: var(--color-text);
         }
+        .filter-toggle { position: relative; }
+        .filter-toggle.has-active::after {
+            content: '';
+            position: absolute;
+            top: -4px;
+            inset-inline-start: -4px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--color-accent);
+            border: 2px solid var(--color-surface);
+        }
         .filter-row {
-            display: flex;
+            display: none;
             gap: 0.75rem;
             align-items: center;
             flex-wrap: wrap;
             margin-bottom: 0.75rem;
+            padding: 0.75rem;
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius-sm);
+            background: var(--color-surface);
             font-size: 0.88em;
         }
-        .filter-row label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+        .filter-row.filters-open { display: flex; }
+        .filter-row label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; min-height: 32px; }
         .filter-row .filter-sender { flex: 1 1 160px; min-width: 140px; }
         .filter-row input[type="date"] { width: auto; }
+        .filter-row input[type="text"], .filter-row input[type="date"] {
+            background: var(--input-bg); color: var(--color-text);
+            border: 1px solid var(--color-border); border-radius: var(--mb-radius-sm);
+            min-height: 40px; padding: 0.4rem 0.6rem; font-family: inherit; font-size: 0.9em;
+        }
 
-        /* ── شريط الإجراءات الجماعية ───────────────────────────────────── */
+        /* ── شريط الإجراءات الجماعية: صف واحد قابل للتمرير لا جدار أزرار ── */
         .bulk-bar {
             display: none;
             align-items: center;
-            gap: 0.6rem;
-            flex-wrap: wrap;
-            padding: 0.6rem 0.75rem;
+            gap: 0.4rem;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            padding: 0.5rem 0.6rem;
             margin-bottom: 0.75rem;
-            border: 1px solid var(--color-primary, #007bff);
+            border: 1px solid var(--mb-accent-border);
             border-radius: var(--mb-radius-sm);
-            background: rgba(0,123,255,0.07);
+            background: var(--mb-accent-softer);
             font-size: 0.88em;
+            scrollbar-width: thin;
         }
         .bulk-bar.visible { display: flex; }
         .bulk-bar select {
@@ -241,84 +319,102 @@
             background: var(--input-bg);
             color: var(--color-text);
         }
+        .bulk-bar .mini-btn { white-space: nowrap; }
 
         .mail-list-wrap {
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius);
-            background: var(--input-bg);
+            background: var(--color-surface);
             overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            min-height: 0;
         }
         .mail-list-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.85rem 1rem;
+            padding: 0.7rem 1rem;
             border-bottom: 1px solid var(--color-border);
             font-size: 0.85em;
-            color: var(--color-text-secondary, #888);
+            font-weight: 700;
+            color: var(--color-text-secondary);
+            flex-shrink: 0;
         }
         .mail-list-header .list-head-start { display: flex; align-items: center; gap: 0.6rem; }
         .mail-list-refresh {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 28px;
-            height: 28px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
             border: 1px solid var(--color-border);
             background: transparent;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
             cursor: pointer;
         }
-        .mail-list-refresh:hover { color: var(--color-heading, #007bff); border-color: var(--color-primary, #007bff); }
-        .mail-list-refresh svg { width: 14px; height: 14px; }
+        .mail-list-refresh:hover { color: var(--color-accent); border-color: var(--color-accent); }
+        .mail-list-refresh svg { width: 16px; height: 16px; }
         .mail-list-refresh.spinning svg { animation: mb-spin 0.7s linear infinite; }
         @keyframes mb-spin { to { transform: rotate(360deg); } }
 
-        .mail-list { max-height: 72vh; overflow-y: auto; }
+        .mail-list { flex: 1; overflow-y: auto; min-height: 0; }
         .mail-item {
             display: flex;
-            gap: 0.75rem;
-            padding: 0.9rem 1rem;
+            gap: 0.7rem;
+            padding: 0.8rem 0.9rem;
             border-bottom: 1px solid var(--color-border);
             cursor: pointer;
             position: relative;
             transition: background 0.12s ease;
+            min-height: 68px;
         }
         .mail-item:last-child { border-bottom: none; }
-        .mail-item:hover { background: rgba(0,123,255,0.05); }
-        .mail-item.selected { background: rgba(0,123,255,0.1); }
+        .mail-item:hover { background: rgba(0, 0, 0, 0.03); }
+        .mail-item.selected { background: var(--mb-accent-soft); }
         .mail-item.selected::before {
             content: '';
             position: absolute;
-            right: 0; top: 0; bottom: 0;
+            inset-inline-start: 0; top: 0; bottom: 0;
             width: 3px;
-            background: var(--color-primary, #007bff);
+            background: var(--color-accent);
         }
-        .mail-item.low-priority { opacity: 0.6; }
-        .mail-item.spam-row { background: rgba(220,53,69,0.03); }
-        .bulk-checkbox { flex-shrink: 0; margin-top: 0.6rem; width: 16px; height: 16px; cursor: pointer; }
+        .mail-item.unread { background: var(--mb-accent-softer); }
+        .mail-item.unread.selected { background: var(--mb-accent-soft); }
+        .mail-item.low-priority { background: rgba(91, 100, 112, 0.045); }
+        .mail-item.low-priority.unread { background: var(--mb-accent-softer); }
+        .mail-item.spam-row { background: rgba(201, 42, 42, 0.03); }
+        .bulk-checkbox { flex-shrink: 0; margin-top: 0.65rem; width: 20px; height: 20px; cursor: pointer; accent-color: var(--color-accent); }
         .row-star {
             flex-shrink: 0;
-            width: 26px;
-            height: 26px;
-            margin-top: 0.35rem;
+            width: 40px;
+            height: 40px;
             padding: 0;
             border: none;
             background: transparent;
-            color: #c9c9c9;
+            color: #b9bec7;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            border-radius: 50%;
         }
-        .row-star svg { width: 17px; height: 17px; }
+        .row-star svg { width: 18px; height: 18px; }
         .row-star.starred { color: #f5b301; }
-        .row-star:hover { color: #f5b301; }
+        .row-star:hover { color: #f5b301; background: rgba(245, 179, 1, 0.1); }
+        .row-quick-reply, .row-archive { color: var(--color-text-secondary); font-size: 1.05em; }
+        .row-quick-reply:hover, .row-archive:hover { color: var(--color-accent); background: var(--mb-accent-softer); }
+        @media (hover: hover) {
+            .mail-item .row-quick-reply, .mail-item .row-archive { opacity: 0; }
+            .mail-item:hover .row-quick-reply, .mail-item:hover .row-archive,
+            .mail-item:focus-within .row-quick-reply, .mail-item:focus-within .row-archive { opacity: 1; }
+        }
         .mail-avatar {
             flex-shrink: 0;
-            width: 38px;
-            height: 38px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
             display: flex;
             align-items: center;
@@ -326,7 +422,7 @@
             font-weight: 700;
             font-size: 0.85em;
             color: #fff;
-            background: linear-gradient(135deg, var(--color-primary, #007bff), #5aa9ff);
+            background: linear-gradient(135deg, var(--color-accent), #5aa9ff);
         }
         .mail-item-body { flex: 1; min-width: 0; }
         .mi-top {
@@ -342,13 +438,16 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            font-size: 0.92em;
+            font-size: 0.95em;
+            /* البريد الإنجليزي يُقصّ من النهاية لا البداية (بلا هذا يظهر «...om»). */
+            direction: ltr;
+            text-align: right;
         }
         .mail-item.unread .mi-from { font-weight: 800; }
-        .mi-time { flex-shrink: 0; font-size: 0.75em; color: var(--color-text-secondary, #888); }
+        .mi-time { flex-shrink: 0; font-size: 0.78em; color: var(--color-text-secondary); }
         .mi-subject {
             font-size: 0.88em;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -357,10 +456,10 @@
         .mail-item.unread .mi-subject { color: var(--color-text); }
         .mi-bottom { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
         .unread-dot {
-            width: 7px;
-            height: 7px;
+            width: 8px;
+            height: 8px;
             border-radius: 50%;
-            background: var(--color-primary, #007bff);
+            background: var(--color-accent);
             flex-shrink: 0;
         }
         .cat-chip {
@@ -368,21 +467,21 @@
             align-items: center;
             gap: 0.3rem;
             font-size: 0.72em;
-            padding: 0.1rem 0.5rem;
+            padding: 0.15rem 0.55rem;
             border-radius: 999px;
             font-weight: 700;
-            background: rgba(0,123,255,0.1);
-            color: var(--color-heading, #007bff);
+            background: var(--mb-accent-softer);
+            color: var(--mb-info);
         }
         .cat-chip .cat-dot { width: 7px; height: 7px; }
         .low-pill {
             display: inline-flex;
             font-size: 0.72em;
-            padding: 0.1rem 0.5rem;
+            padding: 0.15rem 0.55rem;
             border-radius: 999px;
             font-weight: 700;
-            background: rgba(128,128,128,0.15);
-            color: var(--color-text-secondary, #888);
+            background: rgba(91, 100, 112, 0.14);
+            color: var(--color-text-secondary);
         }
 
         .status-pill {
@@ -395,20 +494,22 @@
             font-weight: 700;
         }
         .status-pill svg { width: 10px; height: 10px; }
-        .status-sent, .status-delivered { background: rgba(40,167,69,0.14); color: #28a745; }
-        .status-received { background: rgba(0,123,255,0.14); color: #007bff; }
-        .status-failed, .status-bounced, .status-complained { background: rgba(220,53,69,0.14); color: #dc3545; }
-        .status-delayed { background: rgba(184,134,11,0.14); color: #b8860b; }
+        .status-sent, .status-delivered { background: rgba(30, 126, 52, 0.12); color: var(--mb-ok); }
+        .status-received { background: var(--mb-accent-softer); color: var(--mb-info); }
+        .status-failed, .status-bounced, .status-complained { background: rgba(201, 42, 42, 0.1); color: var(--mb-bad); }
+        .status-delayed { background: rgba(138, 109, 0, 0.12); color: var(--mb-warn); }
 
-        .load-more-wrap { padding: 0.85rem; text-align: center; border-top: 1px solid var(--color-border); }
+        .load-more-wrap { padding: 0.85rem; text-align: center; border-top: 1px solid var(--color-border); flex-shrink: 0; }
 
         .mail-detail {
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius);
-            background: var(--input-bg);
-            min-height: 72vh;
+            background: var(--color-surface);
+            height: 100%;
+            min-height: 0;
             display: flex;
             flex-direction: column;
+            overflow-y: auto;
         }
         .mail-detail-empty {
             display: flex;
@@ -416,26 +517,28 @@
             align-items: center;
             justify-content: center;
             gap: 0.75rem;
-            height: 72vh;
-            color: var(--color-text-secondary, #888);
+            flex: 1;
+            min-height: 320px;
+            color: var(--color-text-secondary);
             text-align: center;
+            padding: 2rem;
         }
         .mail-detail-empty svg { width: 52px; height: 52px; opacity: 0.35; }
         .mail-detail-empty p { margin: 0; font-size: 0.95em; }
-        .mail-detail-header { padding: 1.5rem 1.5rem 1.1rem; border-bottom: 1px solid var(--color-border); }
-        .mail-detail-header h2 { margin: 0 0 0.9rem 0; font-size: 1.25em; line-height: 1.4; }
+        .mail-detail-header { padding: 1.25rem 1.5rem 1rem; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
+        .mail-detail-header h2 { margin: 0 0 0.9rem 0; font-size: 1.2em; line-height: 1.4; }
         .detail-actions {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.45rem;
             flex-wrap: wrap;
-            margin-bottom: 1rem;
         }
         .detail-action-btn {
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            padding: 0.4rem 0.75rem;
+            min-height: 40px;
+            padding: 0.45rem 0.75rem;
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius-sm);
             background: transparent;
@@ -446,11 +549,39 @@
             font-weight: 600;
         }
         .detail-action-btn svg { width: 15px; height: 15px; }
-        .detail-action-btn:hover { border-color: var(--color-primary, #007bff); }
-        .detail-action-btn.active { background: rgba(245,179,1,0.15); border-color: #f5b301; color: #b8860b; }
-        .detail-action-btn.active-danger { background: rgba(220,53,69,0.12); border-color: #dc3545; color: #dc3545; }
-        .detail-action-btn.active-muted { background: rgba(128,128,128,0.15); border-color: #888; }
+        .detail-action-btn:hover { border-color: var(--color-accent); }
+        .detail-action-btn.active { background: rgba(245, 179, 1, 0.15); border-color: #f5b301; color: #7a5f00; }
+        .detail-action-btn.active-danger { background: rgba(201, 42, 42, 0.1); border-color: var(--mb-bad); color: var(--mb-bad); }
+        .detail-action-btn.active-muted { background: rgba(91, 100, 112, 0.12); border-color: #8a939e; }
+        .detail-more { display: inline-flex; }
+        .detail-more summary {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            min-height: 40px;
+            padding: 0.45rem 0.75rem;
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius-sm);
+            cursor: pointer;
+            font-size: 0.85em;
+            font-weight: 600;
+            list-style: none;
+        }
+        .detail-more summary::-webkit-details-marker { display: none; }
+        .detail-more summary:hover { border-color: var(--color-accent); }
+        .detail-more-body {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+            margin-top: 0.6rem;
+            padding: 0.7rem;
+            border: 1px dashed var(--color-border);
+            border-radius: var(--mb-radius-sm);
+            background: var(--mb-bg);
+        }
         .detail-category-select {
+            min-height: 40px;
             padding: 0.4rem 0.5rem;
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius-sm);
@@ -469,13 +600,13 @@
             justify-content: center;
             font-weight: 700;
             color: #fff;
-            background: linear-gradient(135deg, var(--color-primary, #007bff), #5aa9ff);
+            background: linear-gradient(135deg, var(--color-accent), #5aa9ff);
             flex-shrink: 0;
         }
         .mail-party-info { flex: 1; min-width: 0; }
         .mail-party-info .mp-row {
             font-size: 0.85em;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
             display: flex;
             align-items: center;
             gap: 0.4rem;
@@ -486,6 +617,17 @@
         .mail-detail-meta-right { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
 
         .mail-body-wrap { padding: 1.25rem 1.5rem; flex: 1; }
+        .thread-msg {
+            border: 1px solid var(--color-border);
+            border-radius: var(--mb-radius);
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: var(--color-surface);
+        }
+        .thread-msg-out {
+            background: var(--mb-accent-softer);
+            border-color: var(--mb-accent-border);
+        }
         .mail-body-frame {
             width: 100%;
             min-height: 280px;
@@ -498,6 +640,7 @@
             display: inline-flex;
             align-items: center;
             gap: 0.5rem;
+            min-height: 40px;
             padding: 0.5rem 0.85rem;
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius-sm);
@@ -506,16 +649,16 @@
             background: var(--color-bg, transparent);
             transition: border-color 0.15s ease, color 0.15s ease;
         }
-        .attachment-chip:hover { border-color: var(--color-primary, #007bff); color: var(--color-heading, #007bff); }
+        .attachment-chip:hover { border-color: var(--color-accent); color: var(--mb-info); }
         .attachment-chip svg { width: 15px; height: 15px; flex-shrink: 0; }
-        .attachment-chip .att-download { width: 13px; height: 13px; margin-right: auto; opacity: 0.6; }
+        .attachment-chip .att-download { width: 13px; height: 13px; margin-inline-start: auto; opacity: 0.6; }
 
         .mail-error-box {
             display: flex;
             gap: 0.6rem;
             align-items: flex-start;
-            background: rgba(220,53,69,0.08);
-            color: #dc3545;
+            background: rgba(201, 42, 42, 0.08);
+            color: var(--mb-bad);
             padding: 0.85rem 1rem;
             border-radius: var(--mb-radius-sm);
             margin-top: 1.1rem;
@@ -524,7 +667,15 @@
         }
         .mail-error-box svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 0.1rem; }
 
-        .reply-box { border-top: 1px solid var(--color-border); padding: 1.25rem 1.5rem 1.5rem; }
+        .reply-box {
+            border-top: 1px solid var(--color-border);
+            padding: 1.1rem 1.5rem 1.25rem;
+            background: var(--color-surface);
+            position: sticky;
+            bottom: 0;
+            z-index: 2;
+            margin-top: auto;
+        }
         .reply-box-label {
             display: flex;
             align-items: center;
@@ -553,7 +704,7 @@
             justify-content: center;
             gap: 0.6rem;
             padding: 3rem 1.5rem;
-            color: var(--color-text-secondary, #888);
+            color: var(--color-text-secondary);
             text-align: center;
         }
         .empty-state svg { width: 40px; height: 40px; opacity: 0.3; }
@@ -567,12 +718,12 @@
         }
         .skeleton-item:last-child { border-bottom: none; }
         .sk-circle, .sk-line {
-            background: linear-gradient(90deg, rgba(128,128,128,0.12) 25%, rgba(128,128,128,0.22) 37%, rgba(128,128,128,0.12) 63%);
+            background: linear-gradient(90deg, rgba(128, 128, 128, 0.12) 25%, rgba(128, 128, 128, 0.22) 37%, rgba(128, 128, 128, 0.12) 63%);
             background-size: 400% 100%;
             animation: sk-shimmer 1.4s ease infinite;
             border-radius: 4px;
         }
-        .sk-circle { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; }
+        .sk-circle { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }
         .sk-line { height: 10px; margin-bottom: 0.5rem; }
         @keyframes sk-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 
@@ -581,9 +732,28 @@
             --color-surface: #1c2333; --color-border: #2e3a52; --color-text: #e8eaf0;
             --color-heading: #f2f4f8; --color-text-secondary: #9aa3b5;
             --input-bg: #232c40; --color-bg: #141926;
+            /* --color-muted بلا هذا تبقى #EEEEEE الفاتحة فيفسد زر .btn-secondary
+               (خلفية فاتحة + نص فاتح = تباين 1.04:1). #2a3348 مع #e8eaf0 ‏10.48:1. */
+            --color-muted: #2a3348;
         }
         html[data-mailbox-theme="dark"] body { background: #141926; }
+        html[data-mailbox-theme="dark"] .emp-wrap {
+            --mb-bg: #141926;
+            --mb-border: #2e3a52;
+            --mb-accent-soft: rgba(77, 163, 255, 0.16);
+            --mb-accent-softer: rgba(77, 163, 255, 0.09);
+            --mb-accent-border: rgba(77, 163, 255, 0.3);
+            --color-text-secondary: #9aa3b5;
+            --color-border: #2e3a52;
+            --mb-ok: #4ade80;
+            --mb-info: #7cc0ff;
+            --mb-bad: #f87171;
+            --mb-warn: #facc15;
+        }
         html[data-mailbox-theme="dark"] .mail-body-frame { background: #fff; }
+        html[data-mailbox-theme="dark"] .folder-item:hover { background: rgba(255, 255, 255, 0.06); }
+        html[data-mailbox-theme="dark"] .mail-item:hover { background: rgba(255, 255, 255, 0.04); }
+        html[data-mailbox-theme="dark"] .detail-more-body { background: #1c2333; }
         html[data-mailbox-font="small"] body { font-size: 14px; }
         html[data-mailbox-font="large"] body { font-size: 18px; }
 
@@ -592,11 +762,13 @@
         @media (max-width: 1023px) {
             .mail-detail {
                 position: fixed; inset: 0; z-index: 60; display: none;
-                border-radius: 0; min-height: 100vh; overflow-y: auto;
-                box-shadow: 0 0 40px rgba(0,0,0,0.35);
+                border-radius: 0; height: 100dvh; min-height: 0; max-height: none;
+                overflow-y: auto;
+                box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
             }
             .mail-detail.detail-open { display: flex; }
             .mail-detail-close { display: inline-flex !important; }
+            .reply-box { position: static; }
         }
         .mail-detail-close { display: none; }
 
@@ -604,27 +776,29 @@
         .undo-bar {
             position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
             z-index: 9998; display: none; align-items: center; gap: 0.75rem;
-            background: #1c2333; color: #fff; padding: 0.7rem 1.1rem;
+            background: #1f2937; color: #fff; padding: 0.7rem 1.1rem;
             border-radius: 999px; box-shadow: var(--shadow-lg); font-size: 0.9em; font-weight: 600;
+            max-width: calc(100vw - 2rem);
         }
         .undo-bar.visible { display: flex; }
         .undo-bar button {
             border: none; border-radius: 999px; padding: 0.35rem 0.9rem;
             font-family: inherit; font-size: 0.88em; font-weight: 700; cursor: pointer;
+            min-height: 36px;
         }
-        .undo-bar .undo-btn { background: #fff; color: #1c2333; }
-        .undo-bar .send-now-btn { background: var(--color-primary, #007bff); color: #fff; }
+        .undo-bar .undo-btn { background: #fff; color: #1f2937; }
+        .undo-bar .send-now-btn { background: var(--color-accent); color: #fff; }
 
         /* ── حوارات (اختصارات / تحويل / غفوة) ─────────────────────────── */
         .mb-dialog {
             position: fixed; inset: 0; z-index: 9997; display: none;
             align-items: center; justify-content: center; padding: 1rem;
-            background: rgba(0,0,0,0.45);
+            background: rgba(0, 0, 0, 0.45);
         }
         .mb-dialog.open { display: flex; }
         .mb-dialog-card {
             background: var(--color-surface); border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius); padding: 1.5rem; max-width: 480px; width: 100%;
+            border-radius: 1rem; padding: 1.5rem; max-width: 480px; width: 100%;
             max-height: 85vh; overflow-y: auto; box-shadow: var(--shadow-lg);
         }
         .mb-dialog-card h3 { margin: 0 0 1rem 0; }
@@ -638,34 +812,36 @@
         .shortcut-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--color-border); font-size: 0.9em; }
         .shortcut-row:last-child { border-bottom: none; }
         .shortcut-row kbd {
-            background: rgba(128,128,128,0.15); border: 1px solid var(--color-border);
+            background: rgba(128, 128, 128, 0.15); border: 1px solid var(--color-border);
             border-radius: 4px; padding: 0.1rem 0.45rem; font-family: inherit; font-weight: 700;
         }
 
         /* ── سحب رسالة إلى تصنيف + معاينة مرفقات ─────────────────────── */
         .mail-item[draggable="true"] { cursor: grab; }
-        .folder-item.drag-over { background: rgba(0,123,255,0.18); outline: 2px dashed var(--color-primary, #007bff); }
+        .folder-item.drag-over { background: var(--mb-accent-soft); outline: 2px dashed var(--color-accent); }
         .att-preview { max-width: 180px; max-height: 120px; border-radius: var(--mb-radius-sm); border: 1px solid var(--color-border); object-fit: cover; cursor: pointer; display: block; }
         .drop-zone {
             border: 2px dashed var(--color-border); border-radius: var(--mb-radius-sm);
             padding: 0.9rem; text-align: center; font-size: 0.88em;
-            color: var(--color-text-secondary, #888); margin-top: 0.75rem;
+            color: var(--color-text-secondary); margin-top: 0.75rem;
         }
-        .drop-zone.drag-over { border-color: var(--color-primary, #007bff); background: rgba(0,123,255,0.07); }
+        .drop-zone.drag-over { border-color: var(--color-accent); background: var(--mb-accent-softer); }
         .compose-att-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
-        .pin-mark { color: #f5b301; font-weight: 800; }
-        .note-mark { color: var(--color-primary, #007bff); font-weight: 800; }
+        .pin-mark { color: #f5b301; font-weight: 800; display: inline-flex; }
+        .pin-mark svg, .note-mark svg { width: 13px; height: 13px; }
+        .note-mark { color: var(--color-accent); font-weight: 800; display: inline-flex; }
         .suggest-list {
             position: absolute; z-index: 20; background: var(--color-surface);
             border: 1px solid var(--color-border); border-radius: var(--mb-radius-sm);
             box-shadow: var(--shadow-lg); width: 100%; max-height: 180px; overflow-y: auto;
         }
         .suggest-list button {
-            display: block; width: 100%; text-align: left; padding: 0.5rem 0.75rem;
+            display: block; width: 100%; text-align: right; padding: 0.55rem 0.75rem;
             border: none; background: transparent; color: var(--color-text);
             font-family: inherit; font-size: 0.88em; cursor: pointer;
+            min-height: 40px;
         }
-        .suggest-list button:hover { background: rgba(0,123,255,0.08); }
+        .suggest-list button:hover { background: var(--mb-accent-softer); }
         .field-wrap { position: relative; }
 
         /* ── إدارة التصنيفات والقواعد ───────────────────────────────────── */
@@ -704,12 +880,13 @@
             padding: 0.6rem 0.25rem;
             border-bottom: 1px solid var(--color-border);
             font-size: 0.92em;
+            min-height: 44px;
         }
         .manage-row:last-child { border-bottom: none; }
         .manage-row .manage-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .manage-row .manage-row-sub { font-size: 0.82em; color: var(--color-text-secondary, #888); }
+        .manage-row .manage-row-sub { font-size: 0.82em; color: var(--color-text-secondary); }
         .mini-btn {
-            padding: 0.3rem 0.6rem;
+            padding: 0.4rem 0.65rem;
             border: 1px solid var(--color-border);
             border-radius: var(--mb-radius-sm);
             background: transparent;
@@ -718,10 +895,11 @@
             font-family: inherit;
             font-size: 0.82em;
             font-weight: 600;
+            min-height: 36px;
         }
-        .mini-btn:hover { border-color: var(--color-primary, #007bff); }
-        .mini-btn.danger:hover { border-color: #dc3545; color: #dc3545; }
-        .manage-hint { font-size: 0.85em; color: var(--color-text-secondary, #888); margin: 0 0 1rem 0; }
+        .mini-btn:hover { border-color: var(--color-accent); }
+        .mini-btn.danger:hover { border-color: var(--mb-bad); color: var(--mb-bad); }
+        .manage-hint { font-size: 0.85em; color: var(--color-text-secondary); margin: 0 0 1rem 0; }
     </style>
     <link rel="stylesheet" href="/assets/responsive-global.css">
     <style>
@@ -743,6 +921,7 @@
         </header>
 
         <section id="loginView" class="section-card emp-login-card">
+            <img src="/assets/images/logo.png" alt="Mad3oom" class="emp-login-logo">
             <h2>تسجيل الدخول إلى بريدك</h2>
             <div class="error-line" id="loginError" hidden></div>
             <form id="loginForm">
@@ -758,6 +937,7 @@
             </form>
             <form id="loginTotpForm" hidden>
                 <div class="error-line" id="totpError" hidden></div>
+                <p class="totp-step">الخطوة 2 من 2 — المصادقة الثنائية</p>
                 <p style="font-size:0.92em;">هذا الصندوق محمي بمصادقة ثنائية — أدخل الرمز من تطبيق المصادقة.</p>
                 <div class="form-group">
                     <label for="totpCode">رمز المصادقة (6 أرقام)</label>
@@ -795,12 +975,7 @@
                 <div class="stat-card"><span class="stat-num" id="statAvgReply">—</span><span class="stat-label">متوسط زمن الرد</span></div>
             </div>
 
-            <div class="section-card">
-                <h2>الأحدث</h2>
-                <div id="recentList" class="recent-list"></div>
-            </div>
-
-            <div class="section-card">
+            <div class="section-card mailbox-card">
                 <div class="mailbox-toolbar">
                     <div>
                         <button class="btn btn-secondary btn-icon" id="foldersToggle">
@@ -862,6 +1037,13 @@
                                 <span class="folder-label">السلة</span>
                                 <span class="badge muted" id="trashBadge" style="display:none;">0</span>
                             </button>
+                            <button class="folder-item" id="folderDrafts" data-folder="drafts">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                                <span class="folder-label">المسودات</span>
+                                <span class="badge muted" id="draftsBadge" style="display:none;">0</span>
+                            </button>
+                            <hr class="folder-sep">
+                            <h3>المتابعة</h3>
                             <button class="folder-item" id="folderFollowUps" data-folder="follow_ups">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                                 <span class="folder-label">يحتاج متابعة</span>
@@ -870,13 +1052,8 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
                                 <span class="folder-label">مجدولة الإرسال</span>
                             </button>
-                            <button class="folder-item" id="folderDrafts" data-folder="drafts">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                                <span class="folder-label">المسودات</span>
-                                <span class="badge muted" id="draftsBadge" style="display:none;">0</span>
-                            </button>
-                        </nav>
-                        <hr class="folder-sep">
+                            <hr class="folder-sep">
+                            <h3>الإدارة</h3>
                         <button class="folder-item" id="folderSettings" data-folder="settings">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                             <span class="folder-label">الإعدادات</span>
@@ -885,6 +1062,7 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                             <span class="folder-label">الجلسات النشطة</span>
                         </button>
+                        </nav>
                         <hr class="folder-sep">
                         <h3>التصنيفات</h3>
                         <nav id="categoryList"></nav>
@@ -897,8 +1075,9 @@
                                 <option value="newest">الأحدث أولًا</option>
                                 <option value="oldest">الأقدم أولًا</option>
                             </select>
+                            <button class="mini-btn filter-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filterRow">الفلاتر</button>
                         </div>
-                        <div class="filter-row">
+                        <div class="filter-row" id="filterRow">
                             <label><input type="checkbox" id="filterUnread"> غير المقروء فقط</label>
                             <label><input type="checkbox" id="filterStarred"> المميزة فقط</label>
                             <label><input type="checkbox" id="filterNewReplies"> ردود جديدة فقط</label>
@@ -1030,7 +1209,7 @@
         <button class="send-now-btn" id="undoBarSendNowBtn">إرسال الآن</button>
     </div>
 
-    <div class="mb-dialog" id="shortcutsDialog">
+    <div class="mb-dialog" id="shortcutsDialog" role="dialog" aria-modal="true">
         <div class="mb-dialog-card">
             <h3>اختصارات لوحة المفاتيح</h3>
             <div class="shortcut-row"><span>تركيز البحث</span><kbd>/</kbd></div>
@@ -1044,7 +1223,7 @@
         </div>
     </div>
 
-    <div class="mb-dialog" id="forwardDialog">
+    <div class="mb-dialog" id="forwardDialog" role="dialog" aria-modal="true">
         <div class="mb-dialog-card">
             <h3>تحويل الرسالة لزميل</h3>
             <div class="form-group">
@@ -1062,7 +1241,7 @@
         </div>
     </div>
 
-    <div class="mb-dialog" id="snoozeDialog">
+    <div class="mb-dialog" id="snoozeDialog" role="dialog" aria-modal="true">
         <div class="mb-dialog-card">
             <h3>تأجيل الرسالة</h3>
             <div class="mb-dialog-actions" style="margin-top:0;flex-wrap:wrap;">
@@ -1080,7 +1259,7 @@
         </div>
     </div>
 
-    <div id="toast" style="display: none; position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); background: var(--color-success); color: white; padding: 1rem 2rem; border-radius: 0.5rem; box-shadow: var(--shadow-lg); z-index: 9999; font-weight: 600; animation: slideUp 0.3s ease; align-items: center; gap: 0.5rem;"></div>
+    <div id="toast" role="status" aria-live="polite" style="display: none; position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%); background: var(--color-success); color: white; padding: 1rem 2rem; border-radius: 0.5rem; box-shadow: var(--shadow-lg); z-index: 9999; font-weight: 600; animation: slideUp 0.3s ease; align-items: center; gap: 0.5rem; max-width: calc(100vw - 2rem);"></div>
 
     <style>
         @keyframes slideUp {

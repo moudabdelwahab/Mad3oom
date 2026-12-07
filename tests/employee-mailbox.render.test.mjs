@@ -47,7 +47,7 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
     assertIds(EMP_HTML, [
         'loginView', 'loginForm', 'loginEmail', 'loginPassword', 'loginError', 'loginSubmit',
         'mailboxView', 'employeeDisplayName', 'employeeEmail', 'logoutBtn',
-        'statUnread', 'statInbox', 'statSent', 'recentList',
+        'statUnread', 'statInbox', 'statSent',
         'tabInbound', 'tabOutbound', 'inboundBadge',
         'mailList', 'mailListCount', 'refreshBtn', 'mailDetail', 'composeBtn',
         'changePasswordForm', 'currentPassword', 'newPassword', 'confirmPassword',
@@ -55,7 +55,7 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
         // الترقية: مجلدات (بما فيها الأرشيف والمسودات) + بحث وفلاتر + شريط جماعي
         'folderPanel', 'foldersToggle', 'folderList', 'folderArchive', 'archiveBadge',
         'folderDrafts', 'draftsBadge', 'categoryList',
-        'searchInput', 'sortSelect', 'filterUnread', 'filterStarred', 'filterNewReplies',
+        'searchInput', 'sortSelect', 'filtersToggle', 'filterRow', 'filterUnread', 'filterStarred', 'filterNewReplies',
         'filterAttachments', 'filterSender', 'filterDateFrom', 'filterDateTo', 'clearFiltersBtn',
         'bulkBar', 'bulkCount', 'selectAllCheckbox', 'bulkMarkReadBtn', 'bulkStarBtn',
         'bulkSpamBtn', 'bulkArchiveBtn', 'bulkCategorySelect', 'bulkClearSelectionBtn',
@@ -68,6 +68,15 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
         'تلميح نسيان كلمة المرور مفقود');
     assert.match(EMP_HTML, /<html lang="ar" dir="rtl">/, 'الصفحة ليست عربية RTL');
     assert.match(EMP_HTML, /رسالة جديدة/, 'زر إنشاء رسالة مفقود');
+    // تحسين UI/UX: قسم «الأحدث» المكرر أُزيل (القائمة نفسها هي الأحدث)،
+    // والتنبيه معلن لقارئ الشاشة وقابل للإغلاق، والحوارات بأدوار ARIA.
+    assert.doesNotMatch(EMP_HTML, /<h2>الأحدث<\/h2>/, 'قسم «الأحدث» المكرر ما زال موجودًا');
+    assert.doesNotMatch(EMP_HTML, /id="recentList"/, 'عنصر recentList ما زال موجودًا');
+    assert.match(EMP_HTML, /id="toast" role="status" aria-live="polite"/, 'التنبيه بلا role="status"');
+    assert.strictEqual((EMP_HTML.match(/role="dialog" aria-modal="true"/g) || []).length, 3,
+        'الحوارات الثلاثة بلا role="dialog"');
+    assert.match(EMP_HTML, /class="emp-login-logo"/, 'شعار بطاقة الدخول مفقود');
+    assert.match(EMP_HTML, /الخطوة 2 من 2/, 'مؤشر خطوة TOTP مفقود');
 });
 
 test('صفحة بريد الموظف: مستقلة تمامًا — بلا api-config.js وبلا عميل Supabase', () => {
@@ -366,4 +375,48 @@ test('صفحة بريد الموظف (التوسعات): TOTP والجلسات �
     assert.match(EMP_JS, /is_pinned/, 'تثبيت الرسالة مفقود');
     assert.match(EMP_JS, /markAllRead/, 'تعليم الكل كمقروءة مفقود');
     assert.match(EMP_JS, /opened_at|تم الفتح/, 'إيصال فتح الرسالة المرسلة مفقود');
+});
+
+/* ── تحسين UI/UX 2026-12-07: هيكل التطبيق والفلاتر والإجراءات ─────── */
+
+test('صفحة بريد الموظف (تحسين UI/UX): هيكل التطبيق والفلاتر القابلة للطي والإجراءات المجمّعة', () => {
+    // هيكل التطبيق: مجلدات + قائمة + تفاصيل بشبكة واحدة
+    assert.match(EMP_HTML, /class="section-card mailbox-card"/, 'بطاقة البريد بلا كلاس mailbox-card');
+    assert.match(EMP_HTML, /grid-template-columns: 232px minmax\(320px, 380px\) 1fr/,
+        'شبكة التطبيق (مجلدات/قائمة/تفاصيل) مفقودة');
+    // الفلاتر قابلة للطي مع زر ومؤشر فلاتر نشطة
+    assert.match(EMP_JS, /filters-open/, 'طيّ الفلاتر مفقود');
+    assert.match(EMP_JS, /updateFiltersToggle/, 'مؤشر الفلاتر النشطة مفقود');
+    assert.match(EMP_JS, /has-active/, 'كلاس الفلاتر النشطة مفقود');
+    // الإعدادات والجلسات داخل #folderList (كانتا خارجها فلا يعملان)
+    assert.match(EMP_HTML, /id="folderList"[\s\S]*?id="folderSettings"[\s\S]*?id="folderSessions"[\s\S]*?<\/nav>/,
+        'الإعدادات/الجلسات خارج #folderList');
+    assert.match(EMP_HTML, /المتابعة/, 'مجموعة «المتابعة» مفقودة');
+    assert.match(EMP_HTML, /الإدارة/, 'مجموعة «الإدارة» مفقودة');
+    // التفاصيل: إجراءات أساسية + إضافية قابلة للطي، وتمييز بصري للصادر
+    assert.match(EMP_JS, /detail-more/, 'قائمة «إجراءات إضافية» مفقودة');
+    assert.match(EMP_JS, /thread-msg-out/, 'تمييز رسائل الصادر في المحادثة مفقود');
+    assert.match(EMP_JS, /thread-msg/, 'كلاس رسائل المحادثة مفقود');
+    // الرد السريع يقبل قالبًا جاهزًا، وCc/Bcc مخفية خلف زر
+    assert.match(EMP_JS, /quickReplyTemplateSelect/, 'قائمة قوالب الرد السريع مفقودة');
+    assert.match(EMP_JS, /composeCcToggle/, 'زر إظهار Cc/Bcc مفقود');
+    assert.match(EMP_JS, /composeCcBccWrap/, 'حاوية Cc/Bcc مفقودة');
+    // بلا شارة «وارد» على كل صف، وبلا إيموجي في علامات الصف
+    assert.match(EMP_JS, /email\.status === 'received' \? '' : statusPill\(email\.status\)/,
+        'شارة «وارد» ما زالت على كل صف');
+    assert.doesNotMatch(EMP_JS, /📌|📝|⏰/, 'إيموجي في علامات الصف/التفاصيل');
+    // التنبيه قابل للإغلاق ومعلن لقارئ الشاشة؛ أخطاؤه تبقى أطول
+    assert.match(EMP_JS, /toastClose/, 'زر إغلاق التنبيه مفقود');
+    assert.match(EMP_JS, /type === 'error' \? 6000 : 3000/, 'مدة تنبيه الخطأ (6ث) مفقودة');
+    // نظام بصري: تركيز مرئي، تقليل الحركة، تباين النص الثانوي، لون تمييز موحد
+    assert.match(EMP_HTML, /:focus-visible/, 'حالة التركيز المرئي مفقودة');
+    assert.match(EMP_HTML, /prefers-reduced-motion/, 'احترام تقليل الحركة مفقود');
+    assert.match(EMP_HTML, /--color-text-secondary: #5b6470/, 'لون النص الثانوي الجديد مفقود');
+    assert.match(EMP_HTML, /var\(--color-accent\)/, 'التمييز لا يستخدم لون Mad3oom الموحد (--color-accent)');
+    // أعمدة الشبكة تنكمش دون حدّ أدنى تلقائي (بلا هذا يفيض الهاتف أفقيًا)
+    assert.match(EMP_HTML, /\.mail-list-col, \.mail-detail, \.folder-panel \{ min-width: 0; \}/,
+        'min-width:0 لأعمدة الشبكة مفقود');
+    // إحصاءات اليوم تُضبط من بيانات التهيئة مباشرة (بلا انتظار أول تحديث دوري)
+    assert.match(EMP_JS, /statReceivedToday\.textContent = data\.received_today/,
+        'إحصاءات اليوم لا تُضبط عند أول تحميل');
 });
