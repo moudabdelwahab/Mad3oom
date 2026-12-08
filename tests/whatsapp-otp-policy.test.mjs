@@ -9,6 +9,7 @@ import {
   OTP_MAX_REQUESTS,
   OTP_MAX_VERIFY_ATTEMPTS,
   OTP_LOCKOUT_DAYS,
+  OTP_REPLAY_WINDOW_SECONDS,
   OTP_SUPPORT_WHATSAPP,
   OTP_DEFAULT_SENDER_PNID,
   buildTemplatePayload,
@@ -16,6 +17,7 @@ import {
   filterUsableOtpTemplates,
   generateOtpCode,
   isCodeExpired,
+  isWithinReplayWindow,
   isSenderProvisioned,
   isUsableOtpTemplate,
   lockoutMessage,
@@ -72,7 +74,20 @@ test("policy constants match Mahmoud's spec", () => {
   assert.equal(OTP_LOCKOUT_DAYS, 7);
   assert.equal(OTP_CODE_TTL_MINUTES, 10);
   assert.equal(OTP_MAX_VERIFY_ATTEMPTS, 5);
+  assert.equal(OTP_REPLAY_WINDOW_SECONDS, 120);
   assert.equal(OTP_SUPPORT_WHATSAPP, "01274000741");
+});
+
+test("isWithinReplayWindow: 120s from verified_at, boundary is exclusive", () => {
+  const verifiedAt = "2026-12-08T09:00:00Z";
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:01:59Z"), true);
+  // Exactly at verified_at + 120s the window is over (strict >).
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:02:00Z"), false);
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:02:01Z"), false);
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:00:00Z"), true);
+  // A custom window is honoured.
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:02:00Z", 121), true);
+  assert.equal(isWithinReplayWindow(verifiedAt, "2026-12-08T09:02:01Z", 121), false);
 });
 
 test("isCodeExpired respects the expiry instant", () => {

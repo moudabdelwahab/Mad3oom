@@ -11,6 +11,8 @@
  *
  * افتراضات مسجَّلة: الكود 6 أرقام صالح 10 دقائق، استخدام واحد،
  * 5 محاولات إدخال خاطئة للكود الواحد ثم يُبطَل (لا تُحسَب من الـ 3).
+ * إعادة الرد الضائع: كود وُثِّق وضاع رده يُعاد توكنه نفسه خلال
+ * 120 ثانية من verified_at (بلا generateLink جديد وبلا أي تعديل).
  */
 
 // ── الثوابت ──────────────────────────────────────────────────────────
@@ -21,6 +23,9 @@ export const OTP_MAX_REQUESTS = 3;
 export const OTP_COOLDOWN_AFTER_FIRST_MS = 2 * 60 * 1000;
 export const OTP_COOLDOWN_AFTER_SECOND_MS = 5 * 60 * 1000;
 export const OTP_LOCKOUT_DAYS = 7;
+
+/** نافذة إعادة نفس توكن الدخول عند ضياع رد التحقق: 120 ثانية من verified_at. */
+export const OTP_REPLAY_WINDOW_SECONDS = 120;
 
 /** رقم الدعم لرفع القفل — يظهر في رسالة القفل للمستخدم. */
 export const OTP_SUPPORT_WHATSAPP = "01274000741";
@@ -100,6 +105,15 @@ export function cooldownMsAfter(requestCount: number): number {
 /** هل انتهت صلاحية الكود؟ */
 export function isCodeExpired(expiresAt: string | Date, now = new Date()): boolean {
   return new Date(expiresAt).getTime() <= now.getTime();
+}
+
+/** هل ما زال صف موثَّق داخل نافذة إعادة الرد؟ الحدّ: verified_at + النافذة > الآن. */
+export function isWithinReplayWindow(
+  verifiedAt: string | Date,
+  now: string | Date = new Date(),
+  windowSeconds: number = OTP_REPLAY_WINDOW_SECONDS,
+): boolean {
+  return new Date(verifiedAt).getTime() + windowSeconds * 1000 > new Date(now).getTime();
 }
 
 // ── رسائل المستخدم (عربية) ───────────────────────────────────────────

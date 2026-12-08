@@ -267,7 +267,9 @@ test('PS-05: رمز QR يُرسم محليًا — سرّ 2FA لا يغادر ا
 
     const invocations = await page.evaluate(() => window.__INVOCATIONS__);
     const verify = invocations.find(i => i.name === 'verify-2fa');
-    assert.deepEqual(verify.body, { code: '123456', tempSecret: secret });
+    // عقدة verify-2fa الجديدة (2026-12-08): الهوية إيميل الجسم،
+    // فالتفعيل يرسله مع الرمز والسرّ المؤقت.
+    assert.deepEqual(verify.body, { code: '123456', tempSecret: secret, email: 'me@example.com' });
     const write = (await writes(page)).find(w => w.table === 'profiles');
     assert.equal(write.row.two_factor_enabled, true);
     assert.equal(write.row.recovery_codes.length, 8);

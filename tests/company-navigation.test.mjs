@@ -1196,7 +1196,19 @@ test('لا ترحيل جديد بلا قرار صريح', () => {
     //         يكسر الاستلام أبدًا. مقيسٌ في
     //         tests/employee-mailbox.test.mjs و
     //         tests/sql/employee-mailbox-upgrade.test.sql (24 كتلة).
-    assert.equal(migrations[migrations.length - 1], '20261207030000_employee_mailbox_upgrade.sql',
+    //   20261208093000 — إعادة توكن دخول OTP عند ضياع رد التحقق
+    //         (2026-12-08، بأمر صريح من صاحب المنتج: «صلح» الإصلاحات
+    //         الثلاثة لحادثة 2026-12-08 — كود صحيح عُرض خطأً كاذبًا لأن
+    //         رد التحقق ضاع بعد استهلاك الكود): عمود magiclink_token_hash
+    //         على whatsapp_otp_codes (بلا أي منح — لا يقرأه/يكتبه إلا
+    //         دوال SECURITY DEFINER وحافة service_role) + إعادة تعريف
+    //         whatsapp_otp_verify_code بعمود code_id + دالة قراءة فقط
+    //         whatsapp_otp_replay_verified_token تعيد التوكن نفسه خلال
+    //         120 ثانية من verified_at، بلا أي تعديل. لا يمكن أن يكون
+    //         تغيير واجهة: التخزين وإعادة الرد قرارا خادم وقاعدة. مقيسٌ
+    //         في tests/sql/whatsapp-otp.test.sql (J1–J7). بلا تطبيق حي
+    //         (ملفات فقط).
+    assert.equal(migrations[migrations.length - 1], '20261208093000_whatsapp_otp_replay_token.sql',
         'ظهر ترحيل جديد غير مخطَّط له — راجع السبب');
 });
 

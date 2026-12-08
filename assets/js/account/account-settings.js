@@ -514,7 +514,7 @@ function wireTwoFactor(root, ctx) {
         if (!/^\d{6}$/.test(code)) { showError(root, 'acctTfaCode', 'أدخل الرمز المكوّن من 6 أرقام'); return; }
         if (!pendingSecret) { showError(root, 'acctTfaCode', 'ابدأ الإعداد من جديد'); return; }
         await busy($(root, 'acctTfaConfirmBtn'), 'جارٍ التحقق…', async () => {
-            const res = await service.confirmTwoFactorEnrollment({ userId: ctx.userId, secret: pendingSecret, code });
+            const res = await service.confirmTwoFactorEnrollment({ userId: ctx.userId, secret: pendingSecret, code, email: ctx.email });
             if (!res.ok) { showError(root, 'acctTfaCode', res.error); return; }
             pendingSecret = null;
             ctx.account.two_factor_enabled = true;

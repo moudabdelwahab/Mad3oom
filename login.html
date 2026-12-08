@@ -1830,13 +1830,24 @@
       return;
     }
 
+    // عقدة verify-2fa الجديدة (2026-12-08) تتطلب الإيميل في الجسم —
+    // الهوية منه لا من JWT (لا جلسة حيّة هنا بعد تسجيل خروج خطوة
+    // كلمة المرور). الإيميل من نتيجة signInWithPassword المحفوظة.
+    // غيابه يوقف الدخول (fail-closed) بدل إرسال استدعاء سيفشل 400.
+    const email = _pendingLoginData.user?.email;
+    if (!email) {
+      showToast('انتهت الجلسة المؤقتة، يرجى تسجيل الدخول من جديد');
+      await cancel2FAStep();
+      return;
+    }
+
     setLoading(btn, true, 'تأكيد والدخول');
 
     try {
       const { data, error } = await withTimeout(
         // لا يُرسَل أي سرّ من المتصفح: الخادم يتحقق بالسرّ المخزَّن وحده.
         supabase.functions.invoke('verify-2fa', {
-          body: isTotp ? { code } : { recoveryCode: code }
+          body: isTotp ? { email, code } : { email, recoveryCode: code }
         }),
         10000,
         'التحقق من الرمز'
@@ -1848,6 +1859,28 @@
           : 'الرمز الذي أدخلته غير صحيح، يرجى المحاولة مرة أخرى');
         return;
       }
+      // عقدة verify-2fa الجديدة: عند النجاح تعيد { verified, token_hash }
+      // (نمط واتساب نفسه) — لا جلسة حيّة هنا بعد تسجيل خروج خطوة
+      // كلمة المرور، فتُبدَّل token_hash بجلسة جديدة عبر verifyOtp
+      // قبل أي كتابة تتطلب مصادقة. فشل التبديل بعد تحقق الرمز
+      // يُرمى للـ catch الخارجي فيُعرَض err.message (مميَّز عن
+      // رسالة الرمز الخاطئ أعلاه). توست رمز الاستعادة أدناه بعد
+      // التبديل حتى لا يدّعي «تم الدخول» إن فشل إنشاء الجلسة.
+      if (!data?.token_hash) throw new Error('فشل إنشاء الجلسة');
+      _handlingAuthManually = true;
+      let totpSession;
+      try {
+        const res = await withTimeout(
+          supabase.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' }),
+          8000,
+          'إنشاء الجلسة',
+        );
+        if (res.error || !res.data?.session) throw new Error('فشل إنشاء الجلسة');
+        totpSession = res.data;
+      } catch (err) {
+        _handlingAuthManually = false;
+        throw err;
+      }
       if (data.usedRecoveryCode) {
         showToast(`تم الدخول برمز استعادة. تبقّى ${data.remainingRecoveryCodes ?? 0} رمز — أنشئ رموزًا جديدة من إعدادات الأمان إن قاربت على النفاد.`);
       }
@@ -1857,7 +1890,7 @@
           const fingerprint = getOrCreateDeviceFingerprint();
           await withTimeout(
             supabase.from('trusted_devices').insert({
-              user_id: _pendingLoginData.user.id,
+              user_id: totpSession.user.id,
               device_name: getDeviceName(),
               device_fingerprint: fingerprint,
               last_login: new Date().toISOString(),
@@ -1872,8 +1905,8 @@
         }
       }
 
-      const userId = _pendingLoginData.user.id;
-      const accessToken = _pendingLoginData.session.access_token;
+      const userId = totpSession.user.id;
+      const accessToken = totpSession.session.access_token;
       _pendingLoginData = null;
       _pendingLoginProfile = null;
 
@@ -2168,22 +2201,42 @@
     if (!_otpPhone) { showToast('انتهت الجلسة المؤقتة، اطلب كودًا جديدًا'); await cancelSecondFactor(); return; }
     setLoading(btn, true, 'تأكيد والدخول');
     try {
-      let data = null;
-      let invokeError = null;
-      try {
-        const res = await withTimeout(
-          supabase.functions.invoke('whatsapp-otp-verify', {
-            body: { phone: _otpPhone, code },
-          }),
-          15000,
-          'التحقق من الكود',
-        );
-        data = res.data; invokeError = res.error;
-      } catch (err) {
-        invokeError = err;
+      // استدعاء التحقق مرة واحدة هنا؛ فشل النقل (مهلة/شبكة) يعيد
+      // المحاولة مرة واحدة تلقائيًا أدناه بنفس الهاتف والكود.
+      async function invokeOtpVerifyOnce() {
+        try {
+          const res = await withTimeout(
+            supabase.functions.invoke('whatsapp-otp-verify', {
+              body: { phone: _otpPhone, code },
+            }),
+            15000,
+            'التحقق من الكود',
+          );
+          return { data: res.data, invokeError: res.error };
+        } catch (err) {
+          return { data: null, invokeError: err };
+        }
+      }
+      let { data, invokeError } = await invokeOtpVerifyOnce();
+      // جسم الخطأ يُقرأ مرة واحدة ويُحفَظ: قراءته ثانيةً تفشل
+      // (جسم الاستجابة يُستهلَك من القراءة الأولى).
+      let errorBody = invokeError ? await otpReadErrorBody(invokeError) : null;
+      // فشل نقل = invokeError بلا جسم خطأ قابل للقراءة (رفض withTimeout
+      // أو خطأ شبكة يُلتقط بلا context): الرد ضاع فلا نعرف إن تحقّق
+      // الكود أم لا — أعد الاستدعاء مرة واحدة بنفس الهاتف والكود.
+      // إعادة الإرسال آمنة: الإصلاح الخادمي يعيد نفس token_hash إن كان
+      // الكود قد تحقّق. رد 400 invalid_code حقيقي له جسم مقروء فلا
+      // يدخل هذا الفرع أبدًا.
+      if (invokeError && errorBody === null) {
+        ({ data, invokeError } = await invokeOtpVerifyOnce());
+        errorBody = invokeError ? await otpReadErrorBody(invokeError) : null;
+        if (invokeError && errorBody === null) {
+          showToast('تعذّر الوصول للتحقق، تحقق من الاتصال وحاول');
+          return;
+        }
       }
       if (invokeError || !data?.ok || !data?.token_hash) {
-        const body = invokeError ? await otpReadErrorBody(invokeError) : data;
+        const body = invokeError ? errorBody : data;
         if (body?.error === 'too_many_attempts') {
           showToast('محاولات كثيرة خاطئة — تم إبطال هذا الكود. اطلب كودًا جديدًا.');
         } else {
@@ -2442,7 +2495,16 @@
           return;
         }
 
-        _pendingLoginData = data;
+        // لا جلسة حيّة أثناء خطوة العامل الثاني (حادثة 2026-12-08):
+        // سجّل الخروج قبل عرض أي خطوة تحقق ثانٍ؛ إعادة التحميل بعدها
+        // لن تجد جلسة (checkExistingSession) فتبقى الصفحة على الدخول.
+        // الجهاز الموثوق أكمل الدخول أعلاه فجلسته حيّة ومشروعة.
+        // فشل تسجيل الخروج هنا يوقف الدخول عبر الـ catch الخارجي
+        // (fail-closed) بدل ترك جلسة كلمة المرور حيّة.
+        await withTimeout(supabase.auth.signOut(), 6000, 'تسجيل الخروج');
+        // تُسقَط الجلسة الملغاة ويُحتفَظ ببيانات المستخدم فقط
+        // (المعرّف والإيميل والهاتف) — ما تحتاجه خطوتا OTP وTOTP.
+        _pendingLoginData = { user: data.user };
         _pendingLoginProfile = profile;
         setLoading(btn, false, 'تسجيل الدخول');
         loginCompleted = true;

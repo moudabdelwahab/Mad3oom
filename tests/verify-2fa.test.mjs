@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 
 const SUPABASE_URL = 'https://stub.supabase.co';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
+const USER_EMAIL = 'user@example.com';
 
 // Two distinct, valid base32 secrets.
 const STORED_SECRET   = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -55,11 +56,24 @@ globalThis.Deno = {
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  scenario.fetched.push(u);
   const json = (body, ok = true) =>
     ({ ok, status: ok ? 200 : 401, json: async () => body });
 
-  if (u.includes('/auth/v1/user')) {
-    return scenario.authOk === false ? json({}, false) : json({ id: USER_ID });
+  if (u.includes('/auth/v1/admin/generate_link')) {
+    assert.equal(init.method, 'POST', 'generate_link must be a POST');
+    scenario.generateLinkBody = JSON.parse(init.body);
+    if (scenario.generateLinkOk === false) return json({ error: 'boom' }, false);
+    return json({
+      properties: {
+        action_link: 'https://stub.supabase.co/auth/v1/verify?token=tok-test-hash&type=magiclink',
+        email_otp: '',
+        hashed_token: 'tok-test-hash',
+        redirect_to: '',
+        verification_type: 'magiclink',
+      },
+      user: { id: USER_ID, email: USER_EMAIL },
+    });
   }
   if (u.includes('/rest/v1/user_mfa_secrets')) {
     assert.ok(u.includes(`user_id=eq.${USER_ID}`), 'private lookup must filter by the authenticated user id');
@@ -71,8 +85,15 @@ globalThis.fetch = async (url, init = {}) => {
     return json(scenario.privateRow ? [scenario.privateRow] : []);
   }
   if (u.includes('/rest/v1/profiles')) {
-    // The function must scope the lookup to the authenticated user.
-    assert.ok(u.includes(`id=eq.${USER_ID}`), 'profile lookup must filter by the authenticated user id');
+    // Email resolution (new): the function looks the account up by email.
+    if (u.includes('email=eq.')) {
+      scenario.emailLookupUrl = u;
+      return json(scenario.emailRow === undefined
+        ? [{ id: USER_ID, email: USER_EMAIL }]
+        : scenario.emailRow);
+    }
+    // The function must scope the secret lookup to the resolved user.
+    assert.ok(u.includes(`id=eq.${USER_ID}`), 'profile lookup must filter by the resolved user id');
     if ((init.method || 'GET') === 'PATCH') {
       scenario.profilePatch = JSON.parse(init.body);
       return json({});
@@ -92,16 +113,23 @@ await import('../supabase/functions/verify-2fa/index.ts');
 const handler = globalThis.__handler;
 assert.ok(typeof handler === 'function', 'Deno.serve handler was registered');
 
-function call(body, headers = { authorization: 'Bearer stub-jwt' }) {
+function call(body, headers = {}) {
+  // Email is injected by default: every existing test is a known user.
+  // No Authorization header is sent by default — the function takes no JWT.
   return handler(new Request('https://fn/verify-2fa', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ email: USER_EMAIL, ...body }),
   }));
 }
 
 function reset(over = {}) {
-  scenario = { storedSecret: null, privateRow: null, rateLimitRow: null, upserts: [], ...over };
+  scenario = {
+    storedSecret: null, privateRow: null, rateLimitRow: null, upserts: [],
+    fetched: [], emailRow: undefined, emailLookupUrl: undefined,
+    generateLinkOk: true, generateLinkBody: undefined,
+    ...over,
+  };
 }
 
 // ── The fix ─────────────────────────────────────────────────────────────────
@@ -156,16 +184,89 @@ test('enrollment: neither stored nor supplied secret is a 400, not a crash', asy
 
 // ── Auth + rate limiting must be preserved ──────────────────────────────────
 
-test('unauthenticated callers are rejected before any secret lookup', async () => {
-  reset({ storedSecret: STORED_SECRET, authOk: false });
-  const res = await call({ code: totp(STORED_SECRET) });
-  assert.equal(res.status, 401);
+// ── Email identity (verify_jwt=false): no JWT is read at all ──────────
+
+test('unknown email: same shape as a wrong code, no disclosure, no side effect', async () => {
+  reset({ storedSecret: STORED_SECRET, emailRow: [] });
+  const res = await call({ email: 'ghost@example.com', code: totp(STORED_SECRET) });
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.verified, false);
+  assert.equal(body.token_hash, undefined, 'no token for an unknown email');
+  assert.equal(body.error, undefined, 'no "no such account" signal');
+  assert.equal(scenario.generateLinkBody, undefined, 'nothing minted');
+  assert.equal(
+    scenario.fetched.some((u) => u.includes('user_mfa_secrets') || u.includes('twofa_rate_limits')),
+    false,
+    'no secret lookup and no rate-limit row for an unknown email',
+  );
 });
 
-test('missing Authorization header is rejected', async () => {
+test('missing email is a 400, not a crash', async () => {
   reset({ storedSecret: STORED_SECRET });
-  const res = await call({ code: totp(STORED_SECRET) }, {});
-  assert.equal(res.status, 401);
+  const res = await call({ email: undefined, code: totp(STORED_SECRET) });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'Missing email');
+});
+
+test('email is normalised (case/whitespace) before the lookup', async () => {
+  reset({ storedSecret: STORED_SECRET });
+  const body = await (await call({ email: '  USER@Example.COM ', code: totp(STORED_SECRET) })).json();
+  assert.equal(body.verified, true);
+  assert.ok(
+    scenario.emailLookupUrl.includes('email=eq.user%40example.com'),
+    `lookup must use the normalised email, got: ${scenario.emailLookupUrl}`,
+  );
+});
+
+test('no Authorization header is needed — and none is validated', async () => {
+  reset({ storedSecret: STORED_SECRET });
+  const res = await call({ code: totp(STORED_SECRET) });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).verified, true);
+  assert.equal(
+    scenario.fetched.some((u) => u.includes('/auth/v1/user')),
+    false,
+    'the function must never call /auth/v1/user',
+  );
+});
+
+// ── Token minting on the enrolled branch ───────────────────────────────
+
+test('enrolled success mints a magiclink token via generate_link', async () => {
+  reset({ storedSecret: STORED_SECRET });
+  const body = await (await call({ code: totp(STORED_SECRET) })).json();
+  assert.equal(body.verified, true);
+  assert.equal(body.token_hash, 'tok-test-hash');
+  assert.deepEqual(scenario.generateLinkBody, { type: 'magiclink', email: USER_EMAIL });
+});
+
+test('enrollment success mints NO token — a caller-supplied secret proves nothing', async () => {
+  reset({ storedSecret: null });
+  const body = await (await call({ code: totp(STORED_SECRET), tempSecret: STORED_SECRET })).json();
+  assert.equal(body.verified, true, 'enrollment itself still verifies');
+  assert.equal(body.enrollment, true);
+  assert.equal(body.token_hash, undefined, 'minting here would grant a session for any known email');
+  assert.equal(scenario.generateLinkBody, undefined, 'generate_link must not be called');
+});
+
+test('a wrong code mints no token', async () => {
+  reset({ storedSecret: STORED_SECRET });
+  const body = await (await call({ code: '000000' })).json();
+  assert.equal(body.verified, false);
+  assert.equal(body.token_hash, undefined);
+  assert.equal(scenario.generateLinkBody, undefined);
+});
+
+test('a generate_link failure is a 500 and does not burn the recovery code', async () => {
+  reset({
+    privateRow: { totp_secret: STORED_SECRET, recovery_code_hashes: [sha256('AAAA111111')] },
+    generateLinkOk: false,
+  });
+  const res = await call({ recoveryCode: 'AAAA111111' });
+  assert.equal(res.status, 500);
+  assert.equal((await res.json()).verified, false);
+  assert.equal(scenario.privatePatch, undefined, 'the recovery code must survive a mint failure');
 });
 
 test('a missing code is rejected', async () => {
@@ -233,6 +334,7 @@ test('PS-16: a valid recovery code signs in once and is consumed', async () => {
   assert.equal(body.verified, true);
   assert.equal(body.usedRecoveryCode, true);
   assert.equal(body.remainingRecoveryCodes, 1);
+  assert.equal(body.token_hash, 'tok-test-hash', 'recovery is an enrolled path, so it mints a token');
   assert.deepEqual(scenario.privatePatch.recovery_code_hashes, [sha256('BBBB222222')]);
 });
 

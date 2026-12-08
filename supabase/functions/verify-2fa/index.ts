@@ -1,4 +1,28 @@
-// ✅ لا يوجد أي imports خارجية — TOTP مكتوب بالكامل + Rate Limiting حقيقي
+// verify-2fa — فحص العامل الثاني (TOTP / رمز استعادة) وإصدار توكن دخول.
+// ============================================================
+// POST { email, code?, tempSecret?, recoveryCode? } — بلا جلسة.
+// يُستدعى أثناء خطوة العامل الثاني بعد كلمة المرور/OTP، قبل وجود
+// أي جلسة — لذلك تُنشَر الدالة بـ verify_jwt=false:
+//   supabase functions deploy verify-2fa --project-ref srnelrdpqkcntbgudyto --no-verify-jwt
+// (لا config.toml في هذا المستودع؛ verify_jwt خاصية حيّة تُضبط وقت
+// النشر، وهذا السطر هو تسجيلها — نفس نمط دوال mailbox-*).
+//
+// الهوية من الإيميل في الجسم (بحث service_role في profiles) —
+// بلا JWT إطلاقًا: إيميل غير معروف يأخذ رد الكود الخاطئ نفسه
+// ({verified:false}) بلا كشف وجود، على نمط حلّ الحساب بالهاتف في
+// دوال OTP. الإثبات هو رمز TOTP/الاستعادة المخزّن وحده.
+//
+// عند النجاح لحساب مسجَّل (سرّ مخزّن): generateLink magiclink
+// ويُرجَع { verified: true, token_hash, ... } فيبدّل المتصفح
+// التوكن بجلسة عبر verifyOtp — نفس عقدة whatsapp-otp-verify.
+//
+// أمان — فرع التسجيل (enrollment) لا يُصدِر توكنًا أبدًا: السرّ
+// فيه من إدخال المتصل (tempSecret) فيثبت لا شيء؛ إصدار توكن
+// عليه كان سيمنح جلسة لأي إيميل معروف. يرجع { verified: true,
+// enrollment: true } بلا token_hash كما كان، ويستخدمه إعداد
+// 2FA فقط (يكتب السرّ على الملف بعدها).
+//
+// لا يوجد أي imports خارجية — TOTP مكتوب بالكامل + Rate Limiting حقيقي
 // ضد محاولات التخمين المتكررة للكود
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -56,34 +80,11 @@ async function generateTOTP(secretBytes: Uint8Array, counter: number): Promise<s
   return (binCode % 1000000).toString().padStart(6, "0");
 }
 
-/**
- * Resolves the caller's id by asking GoTrue to validate the bearer token,
- * instead of decoding the unverified `sub` claim out of the token. The
- * gateway already enforces verify_jwt, so this is defence in depth — but the
- * id now selects which stored TOTP secret we verify against, so it has to be
- * the authenticated identity and not merely a well-formed one.
- * Same shape as get-attachment-url; deliberately no supabase-js import, since
- * this function has always been dependency-free.
- */
 function constantTimeEquals(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
-}
-
-async function getAuthenticatedUserId(authHeader: string | null): Promise<string | null> {
-  if (!authHeader) return null;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { apikey: SERVICE_ROLE_KEY, Authorization: authHeader },
-    });
-    if (!res.ok) return null;
-    const user = await res.json();
-    return user?.id || null;
-  } catch {
-    return null;
-  }
 }
 
 const serviceHeaders = {
@@ -202,23 +203,83 @@ async function upsertRateLimit(userId: string, patch: Record<string, unknown>) {
   });
 }
 
+/**
+ * Resolves an account from the email in the request body — the same
+ * no-disclosure shape as the OTP functions' phone resolution: an
+ * unknown email gets exactly the wrong-code response ({verified:false}),
+ * never a "no such account" error, and no verification is attempted.
+ */
+async function resolveUserByEmail(email: string): Promise<{ id: string; email: string } | null> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(email)}&select=id,email`,
+    { headers: serviceHeaders }
+  );
+  if (!res.ok) throw new Error("profile_lookup_failed");
+  const rows = await res.json();
+  const row = rows?.[0];
+  if (!row || typeof row.id !== "string" || typeof row.email !== "string") return null;
+  return { id: row.id, email: row.email };
+}
+
+/**
+ * Mints a one-time magiclink token for an already-verified second
+ * factor, via the raw GoTrue Admin API (this file stays
+ * dependency-free — no supabase-js import, so the Node test harness
+ * keeps working). GoTrue returns the token in
+ * properties.hashed_token; token_hash is the name of the verifyOtp
+ * client parameter, not a field here (same naming note as
+ * whatsapp-otp-verify / pi-auth). The token_hash fallback covers
+ * only a hypothetical older/newer shape — never a secret in logs.
+ */
+async function generateMagiclinkToken(email: string): Promise<string | null> {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/generate_link`, {
+    method: "POST",
+    headers: { ...serviceHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "magiclink", email }),
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  const props = data?.properties;
+  const token = props?.hashed_token ?? props?.token_hash;
+  return typeof token === "string" && token.length > 0 ? token : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { status: 200, headers: corsHeaders });
   }
 
   try {
-    const authHeader = req.headers.get("authorization");
-    const userId = await getAuthenticatedUserId(authHeader);
+    // الهوية من الإيميل في الجسم — بلا JWT: الدالة تُنشَر بـ
+    // verify_jwt=false لأنها تُستدعى قبل وجود أي جلسة.
+    const { email, code, tempSecret, recoveryCode } = await req.json();
 
-    if (!userId) {
+    const emailNorm = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!emailNorm) {
       return new Response(
-        JSON.stringify({ verified: false, error: "Unauthorized" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ verified: false, error: "Missing email" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const { code, tempSecret, recoveryCode } = await req.json();
+    let user: { id: string; email: string } | null;
+    try {
+      user = await resolveUserByEmail(emailNorm);
+    } catch {
+      return new Response(
+        JSON.stringify({ verified: false, error: "Internal Server Error" }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    // إيميل غير معروف: رد الكود الخاطئ نفسه — بلا كشف وجود،
+    // وبلا أي بحث عن سرّ ولا أي أثر جانبي.
+    if (!user) {
+      return new Response(
+        JSON.stringify({ verified: false }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const userId = user.id;
 
     if (!code && !recoveryCode) {
       return new Response(
@@ -237,6 +298,8 @@ Deno.serve(async (req) => {
     // after this returns). Every path that gates *access* on {verified:true} —
     // login.html and 2fa-verify.html — reaches the stored branch, because those
     // users have two_factor_enabled = true by definition.
+    // It stays safe for the same reason now that success mints a token:
+    // the enrollment branch never mints one (see the tail below).
     let stored: StoredMfa | null;
     try {
       stored = await getStoredMfa(userId);
@@ -319,6 +382,22 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Mint FIRST, consume second: a GoTrue failure must not burn a
+    // single-use recovery code. A token minted here but never returned
+    // (consume failure below) is unknown to anyone and expires unused.
+    // The enrollment branch never reaches this — it grants no token.
+    let tokenHash: string | undefined;
+    if (verified && !isEnrollment) {
+      const minted = await generateMagiclinkToken(user.email);
+      if (!minted) {
+        return new Response(
+          JSON.stringify({ verified: false, error: "Internal Server Error" }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      tokenHash = minted;
+    }
+
     let remainingRecoveryCodes: number | undefined;
     if (verified && usedRecoveryHash && stored) {
       try {
@@ -354,6 +433,7 @@ Deno.serve(async (req) => {
       JSON.stringify({
         verified,
         enrollment: isEnrollment || undefined,
+        token_hash: tokenHash,
         usedRecoveryCode: usedRecoveryHash ? true : undefined,
         remainingRecoveryCodes,
       }),

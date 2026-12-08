@@ -194,12 +194,13 @@ export async function startTwoFactorEnrollment() {
 /**
  * يتحقق من الرمز على الخادم ثم يحفظ السرّ ورموز الاستعادة. بعد 049 يحوّلها
  * محفّز إلى الجدول الخاص فلا تبقى مقروءة، والرموز تُعرض هذه المرة فقط.
+ * الإيميل مطلوب: verify-2fa تحلّ الهوية منه (verify_jwt=false).
  */
-export async function confirmTwoFactorEnrollment({ userId, secret, code }) {
+export async function confirmTwoFactorEnrollment({ userId, secret, code, email }) {
     if (!/^\d{6}$/.test(String(code || ''))) return fail('أدخل الرمز المكوّن من 6 أرقام');
     try {
         const { data, error } = await supabase.functions.invoke('verify-2fa', {
-            body: { code: String(code), tempSecret: secret }
+            body: { code: String(code), tempSecret: secret, email }
         });
         if (error) return fail(await functionError(error, data, 'الرمز غير صحيح'));
         if (!data?.verified) return fail('الرمز غير صحيح. تأكد من توقيت هاتفك وحاول مرة أخرى.');

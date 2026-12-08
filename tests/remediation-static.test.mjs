@@ -198,13 +198,50 @@ test('verify-2fa never decodes the TOTP from the request body directly', () => {
   assert.doesNotMatch(twofa, /base32Decode\(tempSecret\)/);
 });
 
-test('verify-2fa resolves identity through GoTrue, not an unverified claim', () => {
-  assert.match(twofa, /auth\/v1\/user/);
+test('verify-2fa resolves identity from the body email, not a JWT claim', () => {
+  // Fix 2 (2026-12-08): the function runs with verify_jwt=false before any
+  // session exists, so there is no JWT to validate. Identity is the email
+  // in the body, resolved server-side — the same no-disclosure shape as
+  // the OTP functions' phone resolution (unknown email = wrong-code reply).
+  assert.match(twofa, /profiles\?email=eq\.\$\{encodeURIComponent\(email\)\}/);
+  assert.doesNotMatch(twofa, /auth\/v1\/user/, 'no JWT validation: no session exists yet');
+  assert.doesNotMatch(twofa, /getAuthenticatedUserId/, 'the JWT resolver is gone');
   assert.doesNotMatch(twofa, /getUserIdFromJWT/, 'the unverified decoder should be gone');
 });
 
-test('verify-2fa scopes the secret lookup to the authenticated user', () => {
+test('verify-2fa scopes the secret lookup to the resolved user', () => {
   assert.match(twofa, /profiles\?id=eq\.\$\{userId\}/);
+});
+
+test('every verify-2fa caller passes the body email (else 400 Missing email)', () => {
+  // The server contract changed 2026-12-08: identity is the body email.
+  // Four call sites were missed in the first pass and would all have
+  // failed closed with a misleading "wrong code" — pin each body here.
+  assert.match(
+    read('login.html'),
+    /body: isTotp \? \{ email, code \} : \{ email, recoveryCode: code \}/,
+    'login.html TOTP/recovery step must send the email from the password sign-in',
+  );
+  assert.match(
+    read('2fa-verify.html'),
+    /body: \{ code, tempSecret, email: user\.email \}/,
+    '2fa-verify.html must send the email of the signed-in user',
+  );
+  assert.match(
+    read('2fa-service.js'),
+    /body: \{\s*code,\s*tempSecret,\s*email\s*\}/,
+    '2fa-service.js verify2FACode must forward the email',
+  );
+  assert.match(
+    read('assets/js/account/account-service.js'),
+    /body: \{ code: String\(code\), tempSecret: secret, email \}/,
+    'account-service.js confirmTwoFactorEnrollment must send the email',
+  );
+  assert.match(
+    read('assets/js/account/account-settings.js'),
+    /confirmTwoFactorEnrollment\(\{ userId: ctx\.userId, secret: pendingSecret, code, email: ctx\.email \}\)/,
+    'account-settings.js must pass ctx.email to confirmTwoFactorEnrollment',
+  );
 });
 
 // ── Phase B: the legacy plaintext WhatsApp path is now CLOSED ───────────────

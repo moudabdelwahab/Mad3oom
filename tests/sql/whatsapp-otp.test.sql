@@ -74,6 +74,9 @@ CREATE TABLE public.platform_authority (
 \echo '--- applying migrations/20261207142000_whatsapp_otp_owner_settings.sql ---'
 \i migrations/20261207142000_whatsapp_otp_owner_settings.sql
 
+\echo '--- applying migrations/20261208093000_whatsapp_otp_replay_token.sql ---'
+\i migrations/20261208093000_whatsapp_otp_replay_token.sql
+
 INSERT INTO public.profiles (id, email, phone, role) VALUES
   ('11111111-1111-4111-8111-111111111111', 'user@example.com', '+201274000741', 'user'),
   ('22222222-2222-4222-8222-222222222222', 'support@example.com', '+201000000001', 'support'),
@@ -318,6 +321,66 @@ SELECT 'I9 is_owner false for platform_owner role WITHOUT authority row: ' ||
 SELECT 'I10 is_owner false for authority row WITHOUT platform_owner role: ' ||
   CASE WHEN NOT public.whatsapp_otp_is_owner('55555555-5555-4555-8555-555555555555')
        THEN 'PASS' ELSE 'FAIL' END;
+
+\echo ''
+\echo '=== J) Lost-response replay (20261208093000): same token, 120s, read-only ==='
+-- A fresh verified row with a stored token, as the Edge stores it after
+-- generateLink. The row id is fixed so J1 can assert code_id exactly.
+INSERT INTO public.whatsapp_otp_codes (id, user_id, phone_e164, code_hash, expires_at)
+VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', '+201274000741',
+        test_code_hash('777777'), now() + interval '10 minutes');
+SELECT 'J1 verify returns the consumed row id (code_id): ' ||
+  CASE WHEN (SELECT code_id FROM public.whatsapp_otp_verify_code(
+    '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('777777')))
+    = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+       THEN 'PASS' ELSE 'FAIL' END;
+-- Failure paths return no code_id.
+SELECT 'J2 wrong code returns code_id NULL: ' ||
+  CASE WHEN (SELECT code_id FROM public.whatsapp_otp_verify_code(
+    '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('000000')))
+    IS NULL
+       THEN 'PASS' ELSE 'FAIL' END;
+-- Simulate the Edge storing the token on the consumed row.
+UPDATE public.whatsapp_otp_codes
+SET magiclink_token_hash = 'tok-replay-test'
+WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+SELECT 'J3 replay returns the stored token for the same code: ' ||
+  CASE WHEN (SELECT token_hash FROM public.whatsapp_otp_replay_verified_token(
+    '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('777777'), 120))
+    = 'tok-replay-test'
+       THEN 'PASS' ELSE 'FAIL' END;
+SELECT 'J4 replay with a wrong code hash returns no rows: ' ||
+  CASE WHEN NOT EXISTS (
+    SELECT 1 FROM public.whatsapp_otp_replay_verified_token(
+      '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('000000'), 120)
+  ) THEN 'PASS' ELSE 'FAIL' END;
+SELECT 'J5 replay is read-only (attempts/expires_at/cycle untouched): ' ||
+  CASE WHEN (SELECT attempts FROM public.whatsapp_otp_codes
+             WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 0
+       AND (SELECT expires_at FROM public.whatsapp_otp_codes
+             WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') > now()
+       AND (SELECT request_count FROM public.whatsapp_otp_request_cycles
+             WHERE user_id = '11111111-1111-4111-8111-111111111111') = 3
+       THEN 'PASS' ELSE 'FAIL' END;
+-- After the window the same code falls back to the generic failure.
+UPDATE public.whatsapp_otp_codes
+SET verified_at = now() - interval '3 minutes'
+WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+SELECT 'J6 replay after 120s returns no rows: ' ||
+  CASE WHEN NOT EXISTS (
+    SELECT 1 FROM public.whatsapp_otp_replay_verified_token(
+      '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('777777'), 120)
+  ) THEN 'PASS' ELSE 'FAIL' END;
+-- A row verified before the migration (NULL token) is not replayable.
+INSERT INTO public.whatsapp_otp_codes
+  (user_id, phone_e164, code_hash, status, expires_at, verified_at, consumed_at)
+VALUES ('11111111-1111-4111-8111-111111111111', '+201274000741',
+        test_code_hash('888888'), 'verified', now() + interval '10 minutes', now(), now());
+SELECT 'J7 verified row with NULL token returns no rows: ' ||
+  CASE WHEN NOT EXISTS (
+    SELECT 1 FROM public.whatsapp_otp_replay_verified_token(
+      '11111111-1111-4111-8111-111111111111', '+201274000741', test_code_hash('888888'), 120)
+  ) THEN 'PASS' ELSE 'FAIL' END;
 
 \echo ''
 \echo 'ALL whatsapp-otp SQL assertions executed — grep PASS/FAIL above.'

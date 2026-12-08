@@ -181,9 +181,11 @@
                     throw new Error('انتهت صلاحية جلسة التحقق. يرجى تسجيل الدخول مرة أخرى.');
                 }
 
-                // Verify via Edge Function
+                // Verify via Edge Function — email is required: the
+                // function resolves identity from the body email
+                // (verify_jwt=false, no session at this step).
                 const { data, error } = await supabase.functions.invoke('verify-2fa', {
-                    body: { code, tempSecret }
+                    body: { code, tempSecret, email: user.email }
                 });
 
                 if (error) {

@@ -23,12 +23,22 @@ export async function generate2FASecret() {
 /**
  * Verify TOTP Code
  * (Server-side verification)
+ *
+ * The function resolves identity from the body email (verify_jwt=false):
+ * pass it explicitly when known; otherwise it is read from the live
+ * session (enrollment always runs with one). Without an email the
+ * function answers 400 "Missing email" — fail-closed, never verified.
  */
-export async function verify2FACode(code, tempSecret) {
+export async function verify2FACode(code, tempSecret, email) {
+    if (!email) {
+        const { data: { user } } = await supabase.auth.getUser();
+        email = user?.email || null;
+    }
     const { data, error } = await supabase.functions.invoke('verify-2fa', {
         body: {
             code,
-            tempSecret
+            tempSecret,
+            email
         }
     });
 
