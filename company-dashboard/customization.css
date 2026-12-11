@@ -1,0 +1,82 @@
+/* customization.css — محرر هوية الشركة. فوق توكنز اللوحة القائمة فقط. */
+
+.cz-main { max-width: 1280px; margin: 0 auto; padding: var(--sp-5, 1.25rem); }
+
+.cz-status {
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md, .75rem);
+    padding: .8rem 1rem;
+    margin-bottom: var(--sp-4, 1rem);
+    font-weight: 600;
+    background: var(--color-surface-2, transparent);
+    color: var(--color-text);
+}
+.cz-status.is-success { border-color: var(--color-success, #22c55e); }
+.cz-status.is-error { border-color: var(--color-danger, #ef4444); }
+
+.cz-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--sp-4, 1rem);
+    align-items: start;
+}
+@media (max-width: 1024px) { .cz-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.cz-facts { display: grid; gap: .45rem; }
+.cz-fact { display: flex; gap: .6rem; flex-wrap: wrap; align-items: baseline; }
+.cz-fact dt { font-weight: 700; color: var(--color-text-secondary); min-width: 9rem; }
+.cz-fact dd { margin: 0; color: var(--color-text); overflow-wrap: anywhere; }
+
+.cz-color-row { display: flex; gap: .6rem; align-items: center; }
+.cz-color-row input[type="color"] {
+    width: 3rem; height: 2.75rem; padding: .2rem; flex-shrink: 0;
+    border: 1px solid var(--color-border); border-radius: var(--r-sm, .5rem);
+    background: var(--color-surface, transparent); cursor: pointer;
+}
+.cz-hex { text-align: left; font-family: ui-monospace, monospace; }
+.cz-contrast-bad { color: var(--color-danger, #ef4444); font-weight: 700; }
+
+.cz-asset-preview {
+    display: flex; align-items: center; gap: .7rem; margin-top: .6rem;
+    border: 1px dashed var(--color-border); border-radius: var(--r-sm, .5rem); padding: .5rem .7rem;
+}
+.cz-asset-preview img { width: 3rem; height: 3rem; object-fit: contain; }
+
+.cz-actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+.cz-actions .is-danger { color: var(--color-danger, #ef4444); }
+
+.cz-preview-toolbar { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .8rem; }
+.cz-preview-toolbar [aria-pressed="true"] {
+    border-color: var(--company-accent, var(--color-accent));
+    color: var(--company-accent-soft, var(--color-accent));
+    font-weight: 800;
+}
+.cz-preview-frame-wrap {
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md, .75rem);
+    overflow: hidden;
+    background: var(--color-surface-2, transparent);
+    margin-inline: auto;
+    transition: max-width .25s ease;
+}
+.cz-preview-banner {
+    text-align: center; font-weight: 800; font-size: .85rem;
+    padding: .45rem; background: #f59e0b; color: #1c1206;
+}
+#czPreviewFrame { display: block; width: 100%; height: 34rem; border: 0; background: #fff; }
+
+.cz-list { display: grid; gap: .7rem; }
+.cz-item {
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md, .75rem);
+    padding: .8rem 1rem;
+    display: grid; gap: .45rem;
+}
+.cz-item-head { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.cz-item-title { font-weight: 800; color: var(--color-text); }
+.cz-item-meta { color: var(--color-text-secondary); font-size: .88rem; overflow-wrap: anywhere; }
+.cz-item-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.cz-reason { flex: 1 1 14rem; }
+.cz-empty { color: var(--color-text-secondary); padding: .4rem 0; }
+.cz-swatches { display: inline-flex; gap: .35rem; vertical-align: middle; }
+.cz-swatch { width: 1.1rem; height: 1.1rem; border-radius: .3rem; border: 1px solid var(--color-border); display: inline-block; }

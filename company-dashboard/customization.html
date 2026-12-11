@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <script src="/error-tracker.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>تخصيص هوية الشركة - لوحة الشركة - منصة مدعوم</title>
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/company-dashboard.css">
+    <link rel="stylesheet" href="/company-dashboard/customization.css">
+    <script>
+        /* نفس سكربت الثيم في لوحة الشركة: قبل أول رسم، بلا وميض. */
+        (function () {
+            var root = document.documentElement;
+            try {
+                var theme = localStorage.getItem('theme-preference')
+                    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                root.setAttribute('data-theme', theme);
+            } catch (e) {
+                root.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="/theme-manager.js" defer></script>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+</head>
+<body class="customer-shell company-shell company-app">
+    <main class="admin-main cz-main" id="czMain">
+        <header class="company-banner">
+            <div class="company-banner-identity">
+                <span class="company-mark" id="czMark" aria-hidden="true">—</span>
+                <div class="company-banner-main">
+                    <nav class="company-crumbs" aria-label="مسار التنقّل">
+                        <ol>
+                            <li><span class="company-level-tag">لوحة الشركة</span></li>
+                            <li aria-current="page">تخصيص الهوية</li>
+                        </ol>
+                    </nav>
+                    <h1 class="company-name" id="czCompanyName">تخصيص هوية الشركة</h1>
+                    <p class="company-meta" id="czCompanyMeta">الهوية تظهر على نطاق شركتك فقط، وبعد اعتماد ونشر منفصلين.</p>
+                </div>
+            </div>
+            <div class="company-banner-side">
+                <a class="panel-link" href="/company-dashboard/#company">عودة إلى بيانات الشركة</a>
+            </div>
+        </header>
+
+        <div id="czStatus" class="cz-status" role="status" aria-live="polite" hidden></div>
+
+        <section id="czGate" class="panel" hidden>
+            <h2 class="panel-title" id="czGateTitle">جارٍ التحقق…</h2>
+            <p class="panel-subtitle" id="czGateText"></p>
+            <p><button type="button" class="btn btn-primary" id="czRetryBtn" hidden>إعادة المحاولة</button></p>
+        </section>
+
+        <div id="czContent" hidden>
+            <!-- الحالة الحالية -->
+            <section class="panel" aria-labelledby="czStateHeading">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title" id="czStateHeading">حالة الهوية</h2>
+                        <p class="panel-subtitle">الحالة كما يقرّرها الخادم — الواجهة تعرض ولا تحسب.</p>
+                    </div>
+                    <span class="pill" id="czPublishPill">—</span>
+                </div>
+                <div id="czStateBody" class="cz-facts"></div>
+            </section>
+
+            <div class="cz-grid">
+                <!-- المحرر -->
+                <section class="panel" aria-labelledby="czEditorHeading">
+                    <div class="panel-header">
+                        <div>
+                            <h2 class="panel-title" id="czEditorHeading">محرر الهوية وصفحة الدخول</h2>
+                            <p class="panel-subtitle">مسودة لا تظهر للزوار. الإرسال للمراجعة يجمّد نسخة، والنشر خطوة منفصلة بعد الاعتماد.</p>
+                        </div>
+                    </div>
+
+                    <form id="czForm" novalidate>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label" for="czDisplayName">اسم العرض</label>
+                                <input class="form-control" id="czDisplayName" type="text" maxlength="80" autocomplete="organization" placeholder="اسم شركتك كما يراه الزائر">
+                                <p class="field-hint">حتى 80 حرفًا.</p>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="czWelcomeTitle">عنوان ترحيبي</label>
+                                <input class="form-control" id="czWelcomeTitle" type="text" maxlength="120" placeholder="أهلًا بك في…">
+                                <p class="field-hint">حتى 120 حرفًا.</p>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="czWelcomeText">نص ترحيبي</label>
+                            <textarea class="form-control" id="czWelcomeText" maxlength="500" rows="3" placeholder="سطر أو سطران يعرّفان بشركتك على صفحة الدخول"></textarea>
+                            <p class="field-hint">حتى 500 حرف. نص عادي فقط — لا HTML ولا روابط.</p>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label" for="czPrimaryHex">اللون الأساسي</label>
+                                <div class="cz-color-row">
+                                    <input type="color" id="czPrimaryPicker" value="#1677ff" aria-label="منتقي اللون الأساسي">
+                                    <input class="form-control cz-hex" id="czPrimaryHex" type="text" dir="ltr" maxlength="7" value="#1677ff" spellcheck="false">
+                                </div>
+                                <p class="field-hint" id="czPrimaryContrast"></p>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="czAccentHex">لون التمييز</label>
+                                <div class="cz-color-row">
+                                    <input type="color" id="czAccentPicker" value="#00b8ff" aria-label="منتقي لون التمييز">
+                                    <input class="form-control cz-hex" id="czAccentHex" type="text" dir="ltr" maxlength="7" value="#00b8ff" spellcheck="false">
+                                </div>
+                                <p class="field-hint" id="czAccentContrast"></p>
+                            </div>
+                        </div>
+
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label class="form-label" for="czLogoFile">الشعار (صورة نقطية)</label>
+                                <input class="form-control" id="czLogoFile" type="file" accept="image/png,image/jpeg,image/webp">
+                                <p class="field-hint">PNG أو JPG أو WebP حتى 2MB. ملفات SVG غير مقبولة في هذه المرحلة.</p>
+                                <div class="cz-asset-preview" id="czLogoPreview" hidden>
+                                    <img id="czLogoPreviewImg" alt="معاينة الشعار المختار">
+                                    <span id="czLogoPreviewText"></span>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="czLogoAssetId">معرّف أصل الشعار</label>
+                                <input class="form-control" id="czLogoAssetId" type="text" dir="ltr" spellcheck="false" placeholder="uuid — اتركه فارغًا بلا شعار">
+                                <p class="field-hint">يُملأ تلقائيًا عند نجاح الرفع إن أتاحه الخادم، أو أدخل معرّف أصل مسجّل لشركتك.</p>
+                                <label class="form-label" for="czFaviconAssetId">معرّف أصل الأيقونة</label>
+                                <input class="form-control" id="czFaviconAssetId" type="text" dir="ltr" spellcheck="false" placeholder="uuid — اختياري">
+                            </div>
+                        </div>
+
+                        <div class="form-actions cz-actions">
+                            <button type="button" class="btn btn-primary" id="czSaveBtn" data-op="draft.edit_identity">حفظ المسودة</button>
+                            <button type="button" class="btn btn-secondary" id="czSubmitBtn" data-op="review.submit">إرسال للمراجعة</button>
+                            <button type="button" class="btn btn-secondary is-danger" id="czDeleteBtn" data-op="draft.delete">حذف المسودة</button>
+                        </div>
+                        <p class="field-hint" id="czDraftMeta"></p>
+                    </form>
+                </section>
+
+                <!-- المعاينة الحية -->
+                <section class="panel" aria-labelledby="czPreviewHeading">
+                    <div class="panel-header">
+                        <div>
+                            <h2 class="panel-title" id="czPreviewHeading">معاينة صفحة الدخول</h2>
+                            <p class="panel-subtitle">نموذج ثابت معطّل الإرسال — لا مصادقة ولا جمع كلمات مرور.</p>
+                        </div>
+                    </div>
+                    <div class="cz-preview-toolbar" role="group" aria-label="حجم المعاينة">
+                        <button type="button" class="btn btn-secondary" data-preview-size="phone" aria-pressed="true">هاتف</button>
+                        <button type="button" class="btn btn-secondary" data-preview-size="tablet" aria-pressed="false">لوحي</button>
+                        <button type="button" class="btn btn-secondary" data-preview-size="desktop" aria-pressed="false">كمبيوتر</button>
+                    </div>
+                    <div class="cz-preview-frame-wrap" id="czPreviewWrap">
+                        <div class="cz-preview-banner">معاينة — غير منشور</div>
+                        <iframe id="czPreviewFrame" title="معاينة هوية صفحة الدخول" sandbox="allow-same-origin"></iframe>
+                    </div>
+                </section>
+            </div>
+
+            <!-- المراجعة والنشر -->
+            <section class="panel" aria-labelledby="czReviewHeading">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title" id="czReviewHeading">المراجعة والنشر</h2>
+                        <p class="panel-subtitle">لا اعتماد ذاتي: من أعدّ النسخة أو أرسلها لا يعتمدها. الاعتماد صالح 72 ساعة.</p>
+                    </div>
+                </div>
+                <div id="czApprovals"></div>
+                <div id="czPublishBox"></div>
+            </section>
+
+            <!-- الإصدارات والاسترجاع -->
+            <section class="panel" aria-labelledby="czVersionsHeading">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title" id="czVersionsHeading">الإصدارات والاسترجاع</h2>
+                        <p class="panel-subtitle">الاسترجاع طلب ثم اعتماد ثم تنفيذ — ثلاث خطوات منفصلة.</p>
+                    </div>
+                    <span class="pill" id="czRollbackPill" hidden>—</span>
+                </div>
+                <div id="czVersions"></div>
+                <div id="czRollbackOps"></div>
+            </section>
+
+            <!-- الأدوار -->
+            <section class="panel" id="czRolesPanel" aria-labelledby="czRolesHeading" data-op="roles.manage">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title" id="czRolesHeading">أدوار التخصيص</h2>
+                        <p class="panel-subtitle">إسناد دور لعضو نشط في الشركة. الخادم يرفض منح الذات أو ما فوق حزمتك.</p>
+                    </div>
+                </div>
+                <form id="czRoleForm" novalidate>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="czRoleUserId">معرّف المستخدم</label>
+                            <input class="form-control" id="czRoleUserId" type="text" dir="ltr" spellcheck="false" placeholder="uuid عضو الشركة">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="czRoleSelect">الدور</label>
+                            <select class="form-control" id="czRoleSelect"></select>
+                        </div>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary" id="czRoleAssignBtn">إسناد الدور</button>
+                    </div>
+                </form>
+                <div id="czRoles"></div>
+            </section>
+
+            <!-- سجل التدقيق -->
+            <section class="panel" id="czAuditPanel" aria-labelledby="czAuditHeading" data-op="audit.view">
+                <div class="panel-header">
+                    <div>
+                        <h2 class="panel-title" id="czAuditHeading">سجل التدقيق</h2>
+                        <p class="panel-subtitle">آخر إجراءات التخصيص على شركتك.</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="czAuditRefreshBtn">تحديث السجل</button>
+                </div>
+                <div id="czAudit"></div>
+            </section>
+        </div>
+    </main>
+
+    <script type="module" src="/company-dashboard/customization.js"></script>
+</body>
+</html>

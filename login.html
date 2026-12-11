@@ -23,6 +23,24 @@
     --success: #22C55E;
     --shadow: rgba(15,23,42,0.08);
     --shadow-blue: rgba(22,119,255,0.16);
+    /* هوية الشركة على نطاقها (md3.in): تُضبط من branding-public فقط،
+       وقيمتها الافتراضية هوية مدعوم نفسها — أي فشل يبقي الافتراضي. */
+    --brand-primary: var(--primary);
+    --brand-accent: var(--accent);
+  }
+
+  /* عناصر هوية الشركة: مخفية حتى تصل حمولة منشورة صالحة. */
+  .brand-welcome-title {
+    text-align: center; font-size: 1.05rem; font-weight: 800;
+    color: var(--brand-primary); margin-bottom: 0.25rem;
+  }
+  .brand-welcome-text {
+    text-align: center; font-size: 0.85rem; color: var(--muted);
+    line-height: 1.8; margin-bottom: 1rem; white-space: pre-line;
+  }
+  .powered-by-mad3oom {
+    text-align: center; font-size: 0.78rem; color: var(--muted);
+    font-weight: 600; margin-bottom: 1rem;
   }
 
   html, body {
@@ -830,6 +848,13 @@
           <span id="subdomainBannerText"></span>
         </div>
 
+        <!-- هوية الشركة المنشورة (نطاق md3.in فقط): تُملأ بـtextContent
+             من branding-public، وتبقى مخفية عند أي فشل. إسناد المنصة
+             ظاهر دائمًا متى ظهرت هوية شركة (منع التقليد). -->
+        <p class="brand-welcome-title" id="brandWelcomeTitle" hidden></p>
+        <p class="brand-welcome-text" id="brandWelcomeText" hidden></p>
+        <p class="powered-by-mad3oom" id="poweredByMad3oom" hidden>بواسطة مدعوم</p>
+
         <div class="acct-type-row" role="tablist" aria-label="نوع الحساب">
           <button type="button" class="acct-type selected" id="acct-personal" role="tab" aria-selected="true">حساب شخصي</button>
           <button type="button" class="acct-type" id="acct-company" role="tab" aria-selected="false">حساب تابع لشركة</button>
@@ -1577,7 +1602,91 @@
     if (brandLogo) brandLogo.src = logoUrl;
   }
 
-  loadSubdomainLogo();
+  /* ══════════════════════════════════════════════════════════════
+     هوية الشركة المنشورة على نطاقها (company.md3.in) — حقن بصري فقط.
+     لا يمسّ المصادقة/Turnstile/2FA/OTP/فحص الملكية إطلاقًا، ولا يحجب
+     النموذج: جلب بمهلة 1.5 ثانية، وأي فشل أو 204 يسقط صامتًا لهوية
+     مدعوم الافتراضية (مع بقاء تخمين مسار الشعار fallback أخيرًا).
+     كل نص شركة عبر textContent، والألوان hex صارمة، والروابط https فقط.
+  ══════════════════════════════════════════════════════════════ */
+  const BRAND_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  function brandHttpsUrl(value) {
+    try {
+      const u = new URL(String(value || ''));
+      return u.protocol === 'https:' ? u.href : null;
+    } catch { return null; }
+  }
+  function applyCompanyBranding(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const rootStyle = document.documentElement.style;
+    const primary = payload.tokens?.primary;
+    const accent = payload.tokens?.accent;
+    if (BRAND_HEX_RE.test(primary || '')) {
+      rootStyle.setProperty('--brand-primary', primary);
+      rootStyle.setProperty('--primary', primary);
+    }
+    if (BRAND_HEX_RE.test(accent || '')) {
+      rootStyle.setProperty('--brand-accent', accent);
+      rootStyle.setProperty('--accent', accent);
+    }
+    const logoUrl = brandHttpsUrl(payload.logo_url);
+    if (logoUrl) applyCustomLogo(logoUrl);
+    const faviconUrl = brandHttpsUrl(payload.favicon_url);
+    if (faviconUrl) {
+      const icon = document.querySelector('link[rel="icon"]');
+      if (icon) icon.href = faviconUrl;
+    }
+    const displayName = String(payload.identity?.display_name || payload.company_name || '').trim();
+    const welcomeTitle = String(payload.login?.welcome_title || '').trim();
+    const welcomeText = String(payload.login?.welcome_text || '').trim();
+    const titleEl = document.getElementById('brandWelcomeTitle');
+    const textEl = document.getElementById('brandWelcomeText');
+    if (titleEl && (welcomeTitle || displayName)) {
+      titleEl.textContent = welcomeTitle || displayName;
+      titleEl.hidden = false;
+    }
+    if (textEl && welcomeText) {
+      textEl.textContent = welcomeText;
+      textEl.hidden = false;
+    }
+    if (displayName) {
+      const subtitle = document.querySelector('#login-step-credentials > .card-subtitle');
+      if (subtitle) subtitle.textContent = `مرحباً بك في ${displayName}`;
+      document.title = `تسجيل الدخول - ${displayName}`;
+    }
+    const poweredBy = document.getElementById('poweredByMad3oom');
+    if (poweredBy) poweredBy.hidden = false;
+    return true;
+  }
+  async function loadCompanyBranding() {
+    if (!currentSubdomain) return;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      let res;
+      try {
+        res = await fetch(
+          `${SUPABASE_URL}/functions/v1/branding-public?slug=${encodeURIComponent(currentSubdomain)}`,
+          {
+            headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` },
+            signal: controller.signal,
+          }
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+      if (res.status === 200) {
+        const payload = await res.json().catch(() => null);
+        if (applyCompanyBranding(payload)) return;
+      }
+      // 204 (لا هوية منشورة) أو أي حالة أخرى: تخمين الشعار القديم أخيرًا.
+      loadSubdomainLogo();
+    } catch {
+      // مهلة/شبكة: سقوط صامت للافتراضي، النموذج لا يُحجب أبدًا.
+      loadSubdomainLogo();
+    }
+  }
+  loadCompanyBranding();
 
   async function checkSubdomainOwnership(accessToken) {
     if (!currentSubdomain) return { ok: true };
