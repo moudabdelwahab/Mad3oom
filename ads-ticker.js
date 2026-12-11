@@ -26,21 +26,35 @@ function sanitizeUrl(url) {
     return '';
 }
 
+async function fetchAdsSettings() {
+    const { data, error } = await supabase
+        .from('ads_settings')
+        .select('enabled,content,link')
+        .limit(1)
+        .maybeSingle();
+    if (error) throw error;
+    return data;
+}
+
 async function initAdsTicker() {
+    // الشريط زينة اختيارية: فشل جلبه (شبكة عابرة مثلًا) لا يكسر الصفحة
+    // ولا يُسجَّل خطأً — error-tracker يلتقط console.error فيلوّث
+    // site_errors، ويلتقط فشل fetch نفسه أصلًا. محاولة ثانية واحدة بعد
+    // مهلة قصيرة للعابر، ثم صمت (console.warn لا يلتقطه المتعقّب).
+    let ads = null;
     try {
-        const { data: ads, error } = await supabase
-            .from('ads_settings')
-            .select('*')
-            .limit(1)
-            .maybeSingle();
-
-        if (error) throw error;
-
-        if (ads && ads.enabled && ads.content) {
-            renderTicker(ads);
+        ads = await fetchAdsSettings();
+    } catch (firstErr) {
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            ads = await fetchAdsSettings();
+        } catch (err) {
+            console.warn('Ads ticker skipped:', err?.message || err);
+            return;
         }
-    } catch (err) {
-        console.error('Error loading ads:', err);
+    }
+    if (ads && ads.enabled && ads.content) {
+        renderTicker(ads);
     }
 }
 
