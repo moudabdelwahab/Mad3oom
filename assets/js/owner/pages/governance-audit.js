@@ -4,12 +4,38 @@
  * قراءة فقط من central_audit_log عبر central_audit_list: فلاتر منتج/حدث وترقيم صفحات.
  * لا تعديل ولا حذف من الواجهة؛ كل قيمة معروضة مهرَّبة بـ esc().
  */
-import { supabase, bootOwnerPage, esc, when, table, errorBlock, loadingBlock, friendlyError, renderPager } from '/assets/js/owner/owner-page.js';
+import { supabase, bootOwnerPage, esc, when, table, errorBlock, loadingBlock, friendlyError, renderPager, openModal } from '/assets/js/owner/owner-page.js';
 import { announce } from '/assets/js/owner/owner-workspace.js';
 
 const $ = (id) => document.getElementById(id);
 /* فخ announce: العنصر أولًا دائمًا — لا تستدعِ announce('text') أبدًا. */
 const say = (text, tone = 'info') => announce($('pageToast'), text, tone);
+/** نافذة منبثقة إلزامية لكل خطأ ولكل نجاح مؤكد — لا خطأ صامت ولا رسالة داخلية فقط.
+ * النص مُطهَّر: لا رموز ولا أسرار ولا تتبع مكدس يصل إلى الشاشة. */
+const sanitise = (v) => String(v ?? '')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[محجوب]')
+    .replace(/\b(Bearer|apikey|api_key|access_token|refresh_token|password|secret|token)\b\s*[:=]?\s*\S+/gi, '$1=[محجوب]')
+    .replace(/\s+at\s+\S+\s*\([^)]*\)/g, '')
+    .slice(0, 700).trim();
+function popup(title, message, tone = 'error') {
+    const modal = openModal({
+        title,
+        html: `<p class="state-block state-block--compact ${tone === 'error' ? 'state-block--error' : ''}" role="alert">${esc(sanitise(message))}</p>
+            <button type="button" class="btn btn-primary" data-gov-popup-close>حسنًا</button>`
+    });
+    modal.body.querySelector('[data-gov-popup-close]').addEventListener('click', modal.close);
+    return modal;
+}
+const fail = (message, title = 'حدث خطأ — لم تُنفَّذ العملية') => { say(sanitise(message), 'error'); popup(title, message, 'error'); };
+const succeed = (message, title = 'تم بنجاح') => { say(sanitise(message), 'success'); popup(title, message, 'success'); };
+/* أي استثناء غير ملتقط في تدفق الحوكمة يظهر في نافذة، لا في وحدة التحكم فقط. */
+window.addEventListener('unhandledrejection', (e) => {
+    fail(`خطأ غير متوقع: ${sanitise(e.reason?.message || e.reason || 'غير معروف')}`);
+});
+window.addEventListener('error', (e) => {
+    if (e.message) fail(`خطأ غير متوقع: ${sanitise(e.message)}`);
+});
+
 
 async function rpc(name, args) {
     let res;
@@ -23,7 +49,8 @@ async function rpc(name, args) {
         if (raw.includes('step_up_required')) {
             return { ok: false, code: 'step_up_required', message: 'قراءة السجل تتطلب تحققًا بخطوتين: فعّل جلسة التحرير من الشريط العلوي ثم حدّث.' };
         }
-        return { ok: false, code: res.error.code || '', message: friendlyError(res.error) };
+        const detail = sanitise(res.error.message || friendlyError(res.error));
+        return { ok: false, code: res.error.code || '', message: `رفض الخادم القراءة.${detail ? ` تفاصيل الخادم: ${detail}` : ''}` };
     }
     const data = res.data;
     if (data && data.ok === false) {
@@ -42,10 +69,14 @@ const pretty = (v) => {
 
 const shortId = (id) => id ? `${String(id).slice(0, 8)}…` : '—';
 
+let productsError = '';
 async function loadProducts() {
-    /* قائمة المنتجات للفلتر أفضل-جهد: فشلها لا يعطّل قراءة السجل. */
+    /* قائمة المنتجات للفلتر: فشلها لا يعطّل قراءة السجل، لكنه لا يمر صامتًا —
+       يُعرض في نافذة بعد قراءة السجل إن نجحت هي وحدها. */
     const out = await rpc('central_catalog');
-    if (!out.ok || !Array.isArray(out.data.products)) return;
+    if (!out.ok) { productsError = out.message; return; }
+    productsError = '';
+    if (!Array.isArray(out.data.products)) { productsError = 'كتالوج المنتجات عاد بشكل غير متوقع.'; return; }
     const select = $('govAuditProduct');
     const current = select.value;
     select.innerHTML = '<option value="">كل المنتجات</option>' + out.data.products.map(p =>
@@ -66,9 +97,12 @@ async function loadAudit() {
     if (!out.ok) {
         box.innerHTML = errorBlock(out.message);
         renderPager($('govAuditPager'), { page: 0, size: limit, total: 0, onPage: () => {}, text: '' });
+        fail(`تعذّرت قراءة سجل نشاط الحوكمة: ${out.message}`);
         return;
     }
-    const rows = Array.isArray(out.data.rows) ? out.data.rows : [];
+    if (productsError) fail(`تعذّرت قراءة قائمة منتجات الفلتر: ${productsError}`);
+    const rows = Array.isArray(out.data) ? out.data
+        : (Array.isArray(out.data.rows) ? out.data.rows : []);
     lastRowCount = rows.length;
     box.innerHTML = table(
         ['الوقت', 'الحدث', 'الفاعل', 'الموضوع', 'المنتج / الإجراء', 'القرار', 'الربط والسياق'],
@@ -76,10 +110,10 @@ async function loadAudit() {
         (r) => `<tr>
             <td>${esc(when(r.at))}</td>
             <td><span class="owner-mono" dir="ltr">${esc(r.event_type || '—')}</span></td>
-            <td>${esc(r.actor_email || '—')}</td>
-            <td>${esc(typeof r.subject === 'object' && r.subject !== null ? JSON.stringify(r.subject) : (r.subject ?? '—'))}</td>
+            <td>${esc(r.actor_email || r.actor_id || '—')}</td>
+            <td>${esc([r.subject_user_id, r.subject_company_id, r.subject_channel_id, r.target_user_id].filter(Boolean).join(' · ') || '—')}</td>
             <td>${esc(r.product_id || '—')}
-                <span class="owner-cell-muted owner-mono" dir="ltr">${esc(r.action_key || '')}</span></td>
+                <span class="owner-cell-muted owner-mono" dir="ltr">${esc(r.operation_key || r.action_key || '')}</span></td>
             <td>${esc(r.decision || '—')}
                 ${r.reason_code ? `<span class="owner-cell-muted owner-mono" dir="ltr">${esc(r.reason_code)}</span>` : ''}</td>
             <td>
@@ -103,7 +137,7 @@ async function loadAudit() {
 }
 
 function bind() {
-    $('govRefresh').addEventListener('click', () => { loadProducts(); loadAudit(); });
+    $('govRefresh').addEventListener('click', async () => { await loadProducts(); loadAudit(); });
     $('govAuditFilters').addEventListener('submit', (e) => {
         e.preventDefault();
         page = 0;
@@ -117,6 +151,6 @@ function bind() {
     const ctx = await bootOwnerPage();
     if (!ctx) return;
     bind();
-    loadProducts();
+    await loadProducts();
     loadAudit();
 })();

@@ -5,12 +5,38 @@
  * البت خادمي (central_approval_decide)؛ الحرجة قد تعود step_up_required.
  * لا موافقة بنقرة من بريد، ولا رمز في أي رابط، ولا قرار سلطة في الواجهة.
  */
-import { supabase, bootOwnerPage, esc, when, stateBlock, errorBlock, loadingBlock, friendlyError } from '/assets/js/owner/owner-page.js';
+import { supabase, bootOwnerPage, esc, when, stateBlock, errorBlock, loadingBlock, friendlyError, openModal } from '/assets/js/owner/owner-page.js';
 import { announce } from '/assets/js/owner/owner-workspace.js';
 
 const $ = (id) => document.getElementById(id);
 /* فخ announce: العنصر أولًا دائمًا — لا تستدعِ announce('text') أبدًا. */
 const say = (text, tone = 'info') => announce($('pageToast'), text, tone);
+/** نافذة منبثقة إلزامية لكل خطأ ولكل نجاح مؤكد — لا خطأ صامت ولا رسالة داخلية فقط.
+ * النص مُطهَّر: لا رموز ولا أسرار ولا تتبع مكدس يصل إلى الشاشة. */
+const sanitise = (v) => String(v ?? '')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[محجوب]')
+    .replace(/\b(Bearer|apikey|api_key|access_token|refresh_token|password|secret|token)\b\s*[:=]?\s*\S+/gi, '$1=[محجوب]')
+    .replace(/\s+at\s+\S+\s*\([^)]*\)/g, '')
+    .slice(0, 700).trim();
+function popup(title, message, tone = 'error') {
+    const modal = openModal({
+        title,
+        html: `<p class="state-block state-block--compact ${tone === 'error' ? 'state-block--error' : ''}" role="alert">${esc(sanitise(message))}</p>
+            <button type="button" class="btn btn-primary" data-gov-popup-close>حسنًا</button>`
+    });
+    modal.body.querySelector('[data-gov-popup-close]').addEventListener('click', modal.close);
+    return modal;
+}
+const fail = (message, title = 'حدث خطأ — لم تُنفَّذ العملية') => { say(sanitise(message), 'error'); popup(title, message, 'error'); };
+const succeed = (message, title = 'تم بنجاح') => { say(sanitise(message), 'success'); popup(title, message, 'success'); };
+/* أي استثناء غير ملتقط في تدفق الحوكمة يظهر في نافذة، لا في وحدة التحكم فقط. */
+window.addEventListener('unhandledrejection', (e) => {
+    fail(`خطأ غير متوقع: ${sanitise(e.reason?.message || e.reason || 'غير معروف')}`);
+});
+window.addEventListener('error', (e) => {
+    if (e.message) fail(`خطأ غير متوقع: ${sanitise(e.message)}`);
+});
+
 
 const ERRORS = {
     step_up_required: 'هذه عملية حرجة تتطلب تحققًا بخطوتين: فعّل جلسة التحرير من الشريط العلوي ثم أعد البت. لم يُبتّ في الطلب.',
@@ -30,8 +56,11 @@ async function rpc(name, args) {
     }
     if (res.error) {
         const raw = `${res.error.message || ''} ${res.error.hint || ''} ${res.error.code || ''}`;
-        if (raw.includes('step_up_required')) return { ok: false, code: 'step_up_required', message: ERRORS.step_up_required };
-        return { ok: false, code: res.error.code || '', message: friendlyError(res.error) };
+        if (raw.includes('step_up_required') || raw.includes('requires fresh step-up')) {
+            return { ok: false, code: 'step_up_required', message: ERRORS.step_up_required };
+        }
+        const detail = sanitise(res.error.message || friendlyError(res.error));
+        return { ok: false, code: res.error.code || '', message: `رفض الخادم العملية.${detail ? ` تفاصيل الخادم: ${detail}` : ''}` };
     }
     const data = res.data;
     if (data && data.ok === false) {
@@ -97,8 +126,9 @@ async function loadQueue() {
     const box = $('govQueue');
     box.innerHTML = loadingBlock();
     const out = await rpc('central_approval_queue');
-    if (!out.ok) { box.innerHTML = errorBlock(out.message); return; }
-    requests = Array.isArray(out.data.requests) ? out.data.requests : [];
+    if (!out.ok) { box.innerHTML = errorBlock(out.message); fail(`تعذّرت قراءة طلبات الموافقة: ${out.message}`); return; }
+    requests = Array.isArray(out.data) ? out.data
+        : (Array.isArray(out.data.requests) ? out.data.requests : []);
     if (!requests.length) {
         box.innerHTML = stateBlock({ title: 'لا طلبات معلقة', text: 'حين يطلب مفوَّض تنفيذ عملية خاضعة للموافقة ستظهر هنا، وتصلك إشعارات داخل اللوحة وبالبريد برابط للوحة فقط.' });
         return;
@@ -107,9 +137,9 @@ async function loadQueue() {
         const expired = r.expires_at && new Date(r.expires_at).getTime() <= Date.now();
         return `<article class="owner-perm-group" data-request="${esc(r.id)}">
             <h3 class="owner-perm-group-title">${esc(r.product_id || '—')} · <span class="owner-mono" dir="ltr">${esc(r.operation_key || '—')}</span></h3>
-            <p>الطالب: ${esc(r.requester_email || '—')}
-                <span class="owner-cell-muted">الموضوع: ${esc(typeof r.subject === 'object' ? JSON.stringify(r.subject) : (r.subject ?? '—'))}</span>
-                <span class="owner-cell-muted">النطاق: ${esc(scopeText(r.scope))}</span>
+            <p>الطالب: ${esc(r.requester_email || r.requester_id || '—')}
+                <span class="owner-cell-muted">الموضوع: ${esc([r.subject_user_id, r.subject_company_id, r.subject_channel_id, r.subject_landlord_id].filter(Boolean).join(' · ') || '—')}</span>
+                <span class="owner-cell-muted">النطاق: ${esc(scopeText(r.scope_jsonb || r.scope))}</span>
                 <span class="owner-cell-muted">السبب: ${esc(r.reason || '—')}</span>
                 <span class="owner-cell-muted">أُنشئ ${esc(when(r.created_at))} · ينتهي ${esc(when(r.expires_at))}</span>
                 <span class="owner-cell-muted" data-countdown="${esc(r.expires_at || '')}">${esc(remaining(r.expires_at))}</span>
@@ -131,7 +161,7 @@ async function decide(btn) {
     const decision = btn.dataset.decide;
     const note = document.querySelector(`textarea[data-note="${CSS.escape(id)}"]`)?.value.trim() || '';
     if (decision === 'denied' && !note) {
-        say('ملاحظة الرفض إلزامية — اكتب سبب الرفض قبل البت.', 'error');
+        fail('ملاحظة الرفض إلزامية — اكتب سبب الرفض قبل البت.');
         document.querySelector(`textarea[data-note="${CSS.escape(id)}"]`)?.focus();
         return;
     }
@@ -142,13 +172,13 @@ async function decide(btn) {
     });
     if (!out.ok) {
         siblings.forEach(b => { b.disabled = false; });
-        say(out.message, 'error');
+        fail(out.message, 'تعذّر البت في الطلب — لم يتغيّر شيء');
         if (out.code === 'expired' || out.code.startsWith('already_') || out.code === 'not_found') loadQueue();
         return;
     }
-    say(decision === 'approved'
-        ? 'وُوفق على الطلب. التنفيذ مربوط ببصمة الحمولة وأحادي الاستخدام خادميًا.'
-        : 'رُفض الطلب وسُجّل السبب في التدقيق.', 'success');
+    succeed(decision === 'approved'
+        ? 'وُوفق على الطلب بنجاح. التنفيذ مربوط ببصمة الحمولة وأحادي الاستخدام خادميًا.'
+        : 'رُفض الطلب بنجاح وسُجّل السبب في التدقيق.');
     loadQueue();
 }
 

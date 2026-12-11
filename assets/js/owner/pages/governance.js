@@ -11,6 +11,32 @@ import { announce } from '/assets/js/owner/owner-workspace.js';
 const $ = (id) => document.getElementById(id);
 /* فخ announce: العنصر أولًا دائمًا — لا تستدعِ announce('text') أبدًا. */
 const say = (text, tone = 'info') => announce($('pageToast'), text, tone);
+/** نافذة منبثقة إلزامية لكل خطأ ولكل نجاح مؤكد — لا خطأ صامت ولا رسالة داخلية فقط.
+ * النص مُطهَّر: لا رموز ولا أسرار ولا تتبع مكدس يصل إلى الشاشة. */
+const sanitise = (v) => String(v ?? '')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[محجوب]')
+    .replace(/\b(Bearer|apikey|api_key|access_token|refresh_token|password|secret|token)\b\s*[:=]?\s*\S+/gi, '$1=[محجوب]')
+    .replace(/\s+at\s+\S+\s*\([^)]*\)/g, '')
+    .slice(0, 700).trim();
+function popup(title, message, tone = 'error') {
+    const modal = openModal({
+        title,
+        html: `<p class="state-block state-block--compact ${tone === 'error' ? 'state-block--error' : ''}" role="alert">${esc(sanitise(message))}</p>
+            <button type="button" class="btn btn-primary" data-gov-popup-close>حسنًا</button>`
+    });
+    modal.body.querySelector('[data-gov-popup-close]').addEventListener('click', modal.close);
+    return modal;
+}
+const fail = (message, title = 'حدث خطأ — لم تُنفَّذ العملية') => { say(sanitise(message), 'error'); popup(title, message, 'error'); };
+const succeed = (message, title = 'تم بنجاح') => { say(sanitise(message), 'success'); popup(title, message, 'success'); };
+/* أي استثناء غير ملتقط في تدفق الحوكمة يظهر في نافذة، لا في وحدة التحكم فقط. */
+window.addEventListener('unhandledrejection', (e) => {
+    fail(`خطأ غير متوقع: ${sanitise(e.reason?.message || e.reason || 'غير معروف')}`);
+});
+window.addEventListener('error', (e) => {
+    if (e.message) fail(`خطأ غير متوقع: ${sanitise(e.message)}`);
+});
+
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SENSITIVITY = { low: 'منخفضة', medium: 'متوسطة', high: 'عالية', critical: 'حرجة', forbidden: 'محظورة' };
@@ -39,8 +65,36 @@ async function rpc(name, args) {
     }
     if (res.error) {
         const raw = `${res.error.message || ''} ${res.error.hint || ''} ${res.error.code || ''}`;
-        if (raw.includes('step_up_required')) return { ok: false, code: 'step_up_required', message: ERRORS.step_up_required };
-        return { ok: false, code: res.error.code || '', message: friendlyError(res.error) };
+        if (raw.includes('step_up_required') || raw.includes('requires fresh step-up')) {
+            return { ok: false, code: 'step_up_required', message: ERRORS.step_up_required };
+        }
+        const known = [
+            [/approval_mode may only be/, 'وضع الموافقة المرسل غير مقبول من الخادم.'],
+            [/self-grant is forbidden/, ERRORS.self_grant],
+            [/owner never receives delegations/, 'مالك المنصة لا يتلقى تفويضات.'],
+            [/grantee not found/, 'المستخدم الممنوح غير موجود.'],
+            [/unknown product/, 'المنتج المختار غير معروف لدى الخادم.'],
+            [/no delegations/, 'هذا المنتج موقوف أو بلا نموذج صلاحيات خاص — لا تُنشأ له تفويضات.'],
+            [/at least one operation/, 'اختر عملية واحدة على الأقل.'],
+            [/reason is required/, ERRORS.reason_required],
+            [/ends_at is required/, 'تاريخ الانتهاء إلزامي لغير الدائم.'],
+            [/ends_at must be after/, 'تاريخ الانتهاء يجب أن يكون بعد البداية.'],
+            [/does not belong to product/, 'إحدى العمليات المختارة لا تنتمي إلى المنتج المختار.'],
+            [/forbidden operation/, 'إحدى العمليات محظورة ولا تُمنح أبدًا.'],
+            [/is disabled/, 'إحدى العمليات معطّلة في الكتالوج ولا تُمنح.'],
+            [/identity_invalid/, 'جلستك غير صالحة لهذه العملية — سجّل الدخول مجددًا في واجهة مالك المنصة.'],
+            [/only the platform owner/, 'إنشاء التفويض لمالك المنصة وحده حاليًا.'],
+            [/approver\/alternate cannot be the grantee/, 'الموافِق أو البديل لا يجوز أن يكون هو الممنوح.'],
+            [/renewal duration cannot exceed/, 'مدة التجديد لا يجوز أن تتجاوز مدة التفويض الأصلي — أنشئ تفويضًا جديدًا.'],
+            [/renewal end must extend/, 'تاريخ انتهاء التجديد يجب أن يتجاوز الانتهاء الحالي.'],
+            [/cannot be renewed/, 'حالة هذا التفويض لا تسمح بالتجديد.'],
+            [/invalid input syntax for type uuid/, 'أحد المعرّفات المُدخلة ليس UUID صحيحًا.']
+        ].find(([re]) => re.test(raw));
+        const detail = sanitise(res.error.message || friendlyError(res.error));
+        return {
+            ok: false, code: res.error.code || '',
+            message: `${known ? known[1] : 'رفض الخادم العملية.'}${detail ? ` تفاصيل الخادم: ${detail}` : ''}`
+        };
     }
     const data = res.data;
     if (data && data.ok === false) {
@@ -70,6 +124,7 @@ function remaining(endsAt, isPermanent) {
 }
 
 let catalog = [];        // منتجات central_catalog كما عادت من الخادم
+let catalogOperations = []; // عمليات central_catalog: مصفوفة شقيقة للمنتجات، لا داخل كل منتج
 let delegations = [];    // آخر قائمة معروضة (لإجراءات الصفوف)
 let chosenGrantee = null; // { id, email } من البحث؛ حقل UUID اليدوي يغلبه إن مُلئ
 
@@ -79,10 +134,11 @@ async function loadCatalog() {
     const out = await rpc('central_catalog');
     if (!out.ok) {
         $('govOperations').innerHTML = errorBlock(out.message);
-        say(`تعذّرت قراءة كتالوج المنتجات: ${out.message}`, 'error');
+        fail(`تعذّرت قراءة كتالوج المنتجات: ${out.message}`);
         return;
     }
     catalog = Array.isArray(out.data.products) ? out.data.products : [];
+    catalogOperations = Array.isArray(out.data.operations) ? out.data.operations : [];
     const filter = $('govFilterProduct');
     const current = filter.value;
     filter.innerHTML = '<option value="">كل المنتجات</option>' + catalog.map(p =>
@@ -104,7 +160,7 @@ function renderOperations() {
     }
     $('govProductMeta').textContent =
         `الحالة: ${product.status || '—'} · وضع الإنفاذ: ${product.enforcement_mode || '—'}`;
-    const ops = Array.isArray(product.operations) ? product.operations : [];
+    const ops = catalogOperations.filter(o => o.product_id === product.product_id);
     if (!ops.length) {
         box.innerHTML = stateBlock({ text: 'لا عمليات مسجلة لهذا المنتج في الكتالوج.' });
         return;
@@ -155,8 +211,9 @@ async function loadDelegations() {
         p_status: $('govFilterStatus').value || null,
         p_product: $('govFilterProduct').value || null
     });
-    if (!out.ok) { box.innerHTML = errorBlock(out.message); return; }
-    delegations = Array.isArray(out.data.delegations) ? out.data.delegations : [];
+    if (!out.ok) { box.innerHTML = errorBlock(out.message); fail(`تعذّرت قراءة قائمة التفويضات: ${out.message}`); return; }
+    delegations = Array.isArray(out.data) ? out.data
+        : (Array.isArray(out.data.delegations) ? out.data.delegations : []);
     let rows = delegations;
     if ($('govFilterExpiring').checked) {
         const horizon = Date.now() + 7 * 24 * 3600 * 1000;
@@ -176,10 +233,10 @@ async function loadDelegations() {
             <td>${esc(when(d.starts_at))} ← ${d.is_permanent ? 'دائم' : esc(when(d.ends_at))}
                 <span class="owner-cell-muted" data-countdown="${esc(d.ends_at || '')}" data-permanent="${d.is_permanent ? '1' : ''}">${esc(remaining(d.ends_at, d.is_permanent))}</span></td>
             <td>${esc(STATUS[d.status] || d.status || '—')}</td>
-            <td>${esc(scopeText(d.scope))}
+            <td>${esc(scopeText(d.scope_jsonb || d.scope))}
                 <span class="owner-cell-muted">${esc(d.reason || '')}</span></td>
-            <td>${esc(d.delegator_email || '—')}
-                <span class="owner-cell-muted">الموافِق: ${esc(d.approver_email || '—')}</span></td>
+            <td>${esc(d.delegator_email || d.delegator_id || '—')}
+                <span class="owner-cell-muted">الموافِق: ${esc(d.approver_email || d.approver_user_id || '—')}</span></td>
             <td>${rowActions(d)}</td>
         </tr>`,
         { empty: 'لا تفويضات مطابقة للفلاتر.' }
@@ -203,14 +260,14 @@ function actionModal(d, action) {
     modal.body.querySelector('#govActionCancel').addEventListener('click', modal.close);
     modal.body.querySelector('#govActionConfirm').addEventListener('click', async (e) => {
         const reason = modal.body.querySelector('#govActionReason').value.trim();
-        if (!reason) { say('السبب إلزامي.', 'error'); return; }
+        if (!reason) { fail('السبب إلزامي.'); return; }
         let out;
         e.target.disabled = true;
         if (action === 'renew') {
             const ends = modal.body.querySelector('#govRenewEnds').value;
             if (!ends || new Date(ends).getTime() <= Date.now()) {
                 e.target.disabled = false;
-                say('اختر تاريخ انتهاء جديدًا في المستقبل.', 'error');
+                fail('اختر تاريخ انتهاء جديدًا في المستقبل.');
                 return;
             }
             out = await rpc('central_delegation_renew', {
@@ -220,9 +277,9 @@ function actionModal(d, action) {
             out = await rpc(`central_delegation_${action}`, { p_delegation_id: d.id, p_reason: reason });
         }
         e.target.disabled = false;
-        if (!out.ok) { say(out.message, 'error'); return; }
+        if (!out.ok) { fail(out.message); return; }
         modal.close();
-        say(`تم ${titles[action]}. القاعدة تفرض الحالة الجديدة من الطلب التالي.`, 'success');
+        succeed(`تم ${titles[action]} بنجاح. القاعدة تفرض الحالة الجديدة من الطلب التالي.`);
         loadDelegations();
     });
 }
@@ -230,12 +287,13 @@ function actionModal(d, action) {
 async function searchUsers() {
     const q = $('govUserSearch').value.trim();
     const box = $('govUserResults');
-    if (!q) { say('اكتب بريدًا أو اسمًا للبحث، أو أدخل UUID مباشرة.', 'error'); return; }
+    if (!q) { fail('اكتب بريدًا أو اسمًا للبحث، أو أدخل UUID مباشرة.'); return; }
     box.innerHTML = loadingBlock();
     const out = await rpc('central_users_search', { p_q: q });
     if (!out.ok) {
         /* تدهور رشيق: غياب RPC البحث لا يعطّل الإنشاء — UUID يدوي. */
         box.innerHTML = stateBlock({ text: 'بحث المستخدمين غير متاح الآن — أدخل معرّف المستخدم (UUID) في الحقل التالي.' });
+        fail(`تعذّر بحث المستخدمين: ${out.message} يمكنك إدخال معرّف المستخدم (UUID) مباشرة.`);
         $('govGranteeUuid').focus();
         return;
     }
@@ -256,17 +314,17 @@ async function createDelegation(e) {
     e.preventDefault();
     const manualUuid = $('govGranteeUuid').value.trim();
     const grantee = manualUuid || chosenGrantee?.id || '';
-    if (!UUID_RE.test(grantee)) { say('اختر مستخدمًا من البحث أو أدخل UUID صحيحًا للممنوح.', 'error'); return; }
+    if (!UUID_RE.test(grantee)) { fail('اختر مستخدمًا من البحث أو أدخل UUID صحيحًا للممنوح.'); return; }
     const product = $('govProduct').value;
-    if (!product) { say('اختر منتجًا.', 'error'); return; }
+    if (!product) { fail('اختر منتجًا.'); return; }
     const operations = [...document.querySelectorAll('input[name="govOperation"]:checked')].map(i => i.value);
-    if (!operations.length) { say('اختر عملية واحدة على الأقل — لا حزمة «كل شيء».', 'error'); return; }
+    if (!operations.length) { fail('اختر عملية واحدة على الأقل — لا حزمة «كل شيء».'); return; }
     const reason = $('govReason').value.trim();
-    if (!reason) { say('سبب المنح إلزامي.', 'error'); $('govReason').focus(); return; }
+    if (!reason) { fail('سبب المنح إلزامي.'); $('govReason').focus(); return; }
     const approver = $('govApproverUuid').value.trim();
     const alternate = $('govAlternateUuid').value.trim();
-    if (approver && !UUID_RE.test(approver)) { say('معرّف الموافِق ليس UUID صحيحًا.', 'error'); return; }
-    if (alternate && !UUID_RE.test(alternate)) { say('معرّف الموافِق البديل ليس UUID صحيحًا.', 'error'); return; }
+    if (approver && !UUID_RE.test(approver)) { fail('معرّف الموافِق ليس UUID صحيحًا.'); return; }
+    if (alternate && !UUID_RE.test(alternate)) { fail('معرّف الموافِق البديل ليس UUID صحيحًا.'); return; }
 
     const duration = document.querySelector('input[name="govDuration"]:checked')?.value || '1d';
     const isPermanent = duration === 'permanent';
@@ -279,7 +337,7 @@ async function createDelegation(e) {
         const s = $('govStartsAt').value;
         const en = $('govEndsAt').value;
         if (!s || !en || new Date(en) <= new Date(s)) {
-            say('في المدة المخصصة: النهاية يجب أن تكون بعد البداية.', 'error');
+            fail('في المدة المخصصة: النهاية يجب أن تكون بعد البداية.');
             return;
         }
         startsAt = new Date(s);
@@ -295,6 +353,16 @@ async function createDelegation(e) {
         const v = $(id).value.trim();
         if (v) scope[key] = v;
     }
+
+    for (const [key, label] of [['company_id', 'الشركة'], ['landlord_id', 'مالك العقار']]) {
+        if (scope[key] && !UUID_RE.test(scope[key])) {
+            fail(`معرّف نطاق ${label} ليس UUID صحيحًا — اتركه فارغًا ليشمل النطاق كله أو أدخل UUID صحيحًا.`);
+            return;
+        }
+    }
+    /* الخادم يقبل direct/approval_required/null فقط: «افتراضي كل عملية» = null. */
+    const approvalModeRaw = $('govApprovalMode').value;
+    const approvalMode = ['direct', 'approval_required'].includes(approvalModeRaw) ? approvalModeRaw : null;
 
     const btn = $('govCreateBtn');
     btn.disabled = true;
@@ -313,18 +381,19 @@ async function createDelegation(e) {
         p_approver_user_id: approver || null,
         p_alternate_approver_user_id: alternate || null,
         p_can_redelegate: $('govCanRedelegate').checked,
-        p_approval_mode: $('govApprovalMode').value
+        p_max_redelegation_depth: $('govCanRedelegate').checked ? 1 : 0,
+        p_approval_mode: approvalMode
     });
     btn.disabled = false;
-    if (!out.ok) { say(out.message, 'error'); return; }
-    say('أُنشئ التفويض. الفرض خادمي من الطلب التالي، وكل استخدام يُدقَّق.', 'success');
+    if (!out.ok) { fail(out.message, 'تعذّر إنشاء التفويض — لم يُنشأ شيء'); return; }
+    succeed(`أُنشئ التفويض بنجاح${out.data.delegation_id ? ` (المعرّف: ${out.data.delegation_id})` : ''}${out.data.status ? ` — الحالة: ${STATUS[out.data.status] || out.data.status}` : ''}. الفرض خادمي من الطلب التالي، وكل استخدام يُدقَّق.`, 'أُنشئ التفويض');
     $('govWizard').reset();
     chosenGrantee = null;
     $('govGranteeChosen').textContent = '';
     $('govUserResults').innerHTML = '';
     syncDurationUi();
     renderOperations();
-    loadDelegations();
+    await loadDelegations();
 }
 
 function syncDurationUi() {
