@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <script src="/error-tracker.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>سجل نشاط الحوكمة - لوحة المالك - منصة مدعوم</title>
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
+    <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-workspace.css">
+    <link rel="stylesheet" href="/assets/css/portal-notifications.css">
+    <link rel="stylesheet" href="/assets/css/owner-pages.css">
+    <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <link rel="stylesheet" href="/assets/css/step-up.css">
+    <link rel="stylesheet" href="/assets/css/owner-security.css">
+    <script>
+        /* نفس سكربت ما قبل الرسم في لوحة المالك — الثيم وحالة الطي قبل أول رسم. */
+        (function () {
+            var root = document.documentElement;
+            try {
+                var theme = localStorage.getItem('theme-preference')
+                    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                root.setAttribute('data-theme', theme);
+                if (localStorage.getItem('mad3oom-sidebar-collapsed') === '1') {
+                    root.setAttribute('data-sidebar', 'collapsed');
+                }
+            } catch (e) {
+                root.setAttribute('data-theme', 'dark');
+            }
+            root.classList.add('no-transition');
+            window.addEventListener('DOMContentLoaded', function () {
+                requestAnimationFrame(function () { root.classList.remove('no-transition'); });
+            });
+        })();
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="/theme-manager.js" defer></script>
+    <script src="/language-manager.js"></script>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+    <link rel="stylesheet" href="/chat-widget.css">
+    <link rel="stylesheet" href="/assets/css/muse-bubble.css">
+</head>
+<body class="customer-shell owner-shell dash-layout" data-owner-page="governance-audit">
+    <div id="sidebar-container"></div>
+
+    <main class="admin-main" id="ownerMain">
+        <!-- بوابة العرض: سبب المنع بدل صفحة فارغة. القرار الحقيقي في القاعدة؛ هذه رسالة. -->
+        <section class="panel" id="ownerGate" hidden>
+            <div class="state-block" id="ownerGateBody"></div>
+        </section>
+
+        <div id="ownerContent" hidden>
+            <header class="owner-banner owner-page-banner">
+                <div class="owner-banner-main">
+                    <span class="owner-level-tag">لوحة المالك · سلطة المنصة</span>
+                    <h1 class="owner-title">سجل نشاط الحوكمة</h1>
+                    <p class="owner-meta">سجل التدقيق المركزي لصلاحيات المنتجات: كل منح وسحب وموافقة وتنفيذ، بفاعله وموضوعه وقراره وسببه.</p>
+                </div>
+                <div class="owner-banner-side">
+                    <a class="btn btn-outline btn-sm owner-crumb" href="/owner-dashboard.html#overview">لوحة المالك</a>
+                    <a class="btn btn-outline btn-sm" href="/owner/governance.html">حوكمة صلاحيات المنتجات</a>
+                    <a class="btn btn-outline btn-sm" href="/owner/governance-approvals.html">موافقات الحوكمة</a>
+                    <button type="button" class="btn btn-outline btn-sm" id="govRefresh">تحديث</button>
+                </div>
+            </header>
+            <p class="ows-toast" id="pageToast" role="status" aria-live="polite" hidden></p>
+            <div class="owner-page-stack">
+                <section class="panel" aria-labelledby="govAuditHeading">
+                    <div class="panel-header"><div>
+                        <h2 class="panel-title" id="govAuditHeading">سجل نشاط الحوكمة</h2>
+                        <p class="panel-subtitle">منح وسحب وتعديل وطلبات موافقة وعمليات منفذة عبر التفويضات — سجل إلحاقي للقراءة فقط، لا يُعدَّل ولا يُحذف من هنا.</p>
+                    </div></div>
+                    <form class="toolbar owner-filters" id="govAuditFilters" role="search" novalidate>
+                        <label>المنتج
+                            <select class="form-control owner-filter-select" id="govAuditProduct">
+                                <option value="">كل المنتجات</option>
+                            </select>
+                        </label>
+                        <label>نوع الحدث
+                            <input type="search" class="form-control owner-filter-search" id="govAuditEvent" dir="ltr" autocomplete="off" maxlength="80" placeholder="delegation.created">
+                        </label>
+                        <label>عدد الصفوف
+                            <select class="form-control owner-filter-select" id="govAuditLimit">
+                                <option value="25" selected>25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </label>
+                        <button type="submit" class="btn btn-outline btn-sm">تطبيق</button>
+                    </form>
+                    <div id="govAuditList"><div class="skeleton skeleton-card"></div></div>
+                    <div id="govAuditPager"></div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="/assets/js/owner/pages/governance-audit.js"></script>
+    <script type="module" src="/chat-widget.js"></script>
+    <script type="module" src="/assets/js/muse-bubble.js"></script>
+</body>
+</html>

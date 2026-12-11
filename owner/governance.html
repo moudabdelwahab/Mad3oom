@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <script src="/error-tracker.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>حوكمة صلاحيات المنتجات - لوحة المالك - منصة مدعوم</title>
+    <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
+    <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/owner-workspace.css">
+    <link rel="stylesheet" href="/assets/css/portal-notifications.css">
+    <link rel="stylesheet" href="/assets/css/owner-pages.css">
+    <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <link rel="stylesheet" href="/assets/css/step-up.css">
+    <link rel="stylesheet" href="/assets/css/owner-security.css">
+    <script>
+        /* نفس سكربت ما قبل الرسم في لوحة المالك — الثيم وحالة الطي قبل أول رسم. */
+        (function () {
+            var root = document.documentElement;
+            try {
+                var theme = localStorage.getItem('theme-preference')
+                    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                root.setAttribute('data-theme', theme);
+                if (localStorage.getItem('mad3oom-sidebar-collapsed') === '1') {
+                    root.setAttribute('data-sidebar', 'collapsed');
+                }
+            } catch (e) {
+                root.setAttribute('data-theme', 'dark');
+            }
+            root.classList.add('no-transition');
+            window.addEventListener('DOMContentLoaded', function () {
+                requestAnimationFrame(function () { root.classList.remove('no-transition'); });
+            });
+        })();
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="/theme-manager.js" defer></script>
+    <script src="/language-manager.js"></script>
+    <link rel="stylesheet" href="/assets/responsive-global.css">
+    <script src="/assets/responsive-global.js" defer></script>
+    <link rel="stylesheet" href="/chat-widget.css">
+    <link rel="stylesheet" href="/assets/css/muse-bubble.css">
+</head>
+<body class="customer-shell owner-shell dash-layout" data-owner-page="governance">
+    <div id="sidebar-container"></div>
+
+    <main class="admin-main" id="ownerMain">
+        <!-- بوابة العرض: سبب المنع بدل صفحة فارغة. القرار الحقيقي في القاعدة؛ هذه رسالة. -->
+        <section class="panel" id="ownerGate" hidden>
+            <div class="state-block" id="ownerGateBody"></div>
+        </section>
+
+        <div id="ownerContent" hidden>
+            <header class="owner-banner owner-page-banner">
+                <div class="owner-banner-main">
+                    <span class="owner-level-tag">لوحة المالك · سلطة المنصة</span>
+                    <h1 class="owner-title">حوكمة صلاحيات المنتجات</h1>
+                    <p class="owner-meta">التفويضات الشخصية على منتجات مدعوم: من يدير ماذا، بأي عمليات، على أي نطاق، وحتى متى — بموافقة مسبقة حيث تلزم، وسحب فوري، وسجل تدقيق كامل.</p>
+                </div>
+                <div class="owner-banner-side">
+                    <a class="btn btn-outline btn-sm owner-crumb" href="/owner-dashboard.html#overview">لوحة المالك</a>
+                    <a class="btn btn-outline btn-sm" href="/owner/governance-approvals.html">موافقات الحوكمة</a>
+                    <a class="btn btn-outline btn-sm" href="/owner/governance-audit.html">سجل النشاط</a>
+                    <a class="btn btn-outline btn-sm" href="/owner/permissions.html">الصلاحيات</a>
+                    <button type="button" class="btn btn-outline btn-sm" id="govRefresh">تحديث</button>
+                </div>
+            </header>
+            <p class="ows-toast" id="pageToast" role="status" aria-live="polite" hidden></p>
+            <div class="owner-page-stack">
+                <section class="panel" aria-labelledby="govListHeading">
+                    <div class="panel-header"><div>
+                        <h2 class="panel-title" id="govListHeading">التفويضات</h2>
+                        <p class="panel-subtitle">من مُنح ماذا، على أي منتج ونطاق، وحتى متى. الواجهة تعرض وتطلب فقط — كل قرار سلطة يحدث خادميًا في القاعدة، والسحب فوري من الطلب التالي.</p>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="govNewToggle" aria-expanded="false" aria-controls="govWizardPanel">تفويض جديد</button></div>
+                    <form class="toolbar owner-filters" id="govFilters" role="search" novalidate>
+                        <label>المنتج
+                            <select class="form-control owner-filter-select" id="govFilterProduct">
+                                <option value="">كل المنتجات</option>
+                            </select>
+                        </label>
+                        <label>الحالة
+                            <select class="form-control owner-filter-select" id="govFilterStatus">
+                                <option value="">كل الحالات</option>
+                                <option value="active">سارٍ</option>
+                                <option value="scheduled">مجدول</option>
+                                <option value="suspended">موقوف مؤقتًا</option>
+                                <option value="expired">منتهٍ</option>
+                                <option value="revoked">مسحوب</option>
+                            </select>
+                        </label>
+                        <label><input type="checkbox" id="govFilterExpiring"> ينتهي خلال 7 أيام</label>
+                    </form>
+                    <div id="govList"><div class="skeleton skeleton-card"></div></div>
+                </section>
+
+                <section class="panel" id="govWizardPanel" aria-labelledby="govWizardHeading" hidden>
+                    <div class="panel-header"><div>
+                        <h2 class="panel-title" id="govWizardHeading">إنشاء تفويض جديد</h2>
+                        <p class="panel-subtitle">عمليات مختارة فرديًا — لا حزمة «كل شيء». العمليات المعطّلة أو المحظورة لا تُختار، والدائم يتطلب قرارًا صريحًا وتحققًا بخطوتين.</p>
+                    </div></div>
+                    <form id="govWizard" novalidate>
+                        <fieldset>
+                            <legend>1. المستخدم الممنوح</legend>
+                            <label>بحث بالبريد أو الاسم
+                                <input type="search" class="form-control" id="govUserSearch" autocomplete="off" maxlength="120" placeholder="اكتب ثم اضغط بحث">
+                            </label>
+                            <button type="button" class="btn btn-outline btn-sm" id="govUserSearchBtn">بحث</button>
+                            <div id="govUserResults" aria-live="polite"></div>
+                            <label>أو معرّف المستخدم (UUID) مباشرة
+                                <input type="text" class="form-control" id="govGranteeUuid" dir="ltr" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                            </label>
+                            <p class="owner-cell-muted" id="govGranteeChosen" aria-live="polite"></p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>2. المنتج</legend>
+                            <label>المنتج
+                                <select class="form-control" id="govProduct" required></select>
+                            </label>
+                            <p class="owner-cell-muted" id="govProductMeta"></p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>3. العمليات المطلوبة</legend>
+                            <div id="govOperations"><div class="skeleton skeleton-card"></div></div>
+                        </fieldset>
+                        <fieldset>
+                            <legend>4. مدة التفويض</legend>
+                            <label><input type="radio" name="govDuration" value="1h"> ساعة</label>
+                            <label><input type="radio" name="govDuration" value="1d" checked> يوم</label>
+                            <label><input type="radio" name="govDuration" value="1w"> أسبوع</label>
+                            <label><input type="radio" name="govDuration" value="1m"> شهر</label>
+                            <label><input type="radio" name="govDuration" value="custom"> مخصصة (بداية ونهاية)</label>
+                            <label><input type="radio" name="govDuration" value="permanent"> دائمة</label>
+                            <div id="govCustomWindow" hidden>
+                                <label>البداية <input type="datetime-local" class="form-control" id="govStartsAt"></label>
+                                <label>النهاية <input type="datetime-local" class="form-control" id="govEndsAt"></label>
+                            </div>
+                            <p class="state-block state-block--compact state-block--error" id="govPermanentWarn" hidden>
+                                تفويض دائم بلا تاريخ انتهاء: قرار صريح منك، ويتطلب تحققًا بخطوتين (جلسة تحرير سارية). يبقى قابلًا للسحب الفوري في أي وقت، لكنه لا ينتهي وحده أبدًا.
+                            </p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>5. سياسة الموافقة</legend>
+                            <label>وضع الموافقة
+                                <select class="form-control" id="govApprovalMode">
+                                    <option value="per_operation" selected>افتراضي كل عملية (كما في الكتالوج)</option>
+                                    <option value="direct">مباشر — بلا موافقة مسبقة</option>
+                                    <option value="approval_required">موافقة مطلوبة قبل التنفيذ</option>
+                                </select>
+                            </label>
+                            <p class="owner-cell-muted">العمليات الحرجة والمحظورة تبقى خاضعة لسياستها الإلزامية خادميًا مهما اخترت هنا.</p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>6. المخولون بالموافقة (اختياري)</legend>
+                            <label>الموافِق (UUID)
+                                <input type="text" class="form-control" id="govApproverUuid" dir="ltr" autocomplete="off" spellcheck="false">
+                            </label>
+                            <label>الموافِق البديل الصريح (UUID)
+                                <input type="text" class="form-control" id="govAlternateUuid" dir="ltr" autocomplete="off" spellcheck="false">
+                            </label>
+                            <p class="owner-cell-muted">بلا تحديد: أنت الموافِق الافتراضي، ولا تحويل تلقائي لبديل.</p>
+                        </fieldset>
+                        <fieldset>
+                            <legend>7. النطاق وإعادة التفويض</legend>
+                            <label>شركة (company_id) <input type="text" class="form-control" id="govScopeCompany" dir="ltr" autocomplete="off" spellcheck="false"></label>
+                            <label>قناة (channel_id) <input type="text" class="form-control" id="govScopeChannel" dir="ltr" autocomplete="off" spellcheck="false"></label>
+                            <label>مالك عقار (landlord_id) <input type="text" class="form-control" id="govScopeLandlord" dir="ltr" autocomplete="off" spellcheck="false"></label>
+                            <label>اتصال (connection_id) <input type="text" class="form-control" id="govScopeConnection" dir="ltr" autocomplete="off" spellcheck="false"></label>
+                            <p class="owner-cell-muted">اترك الحقل فارغًا ليشمل النطاق كله ضمن المنتج. النطاق يُتحقق منه ويُكنسن خادميًا — لا يُوثق بما ترسله الواجهة.</p>
+                            <label><input type="checkbox" id="govCanRedelegate"> السماح للممنوح بإعادة التفويض لغيره (الافتراضي: لا)</label>
+                        </fieldset>
+                        <fieldset>
+                            <legend>8. سبب المنح (إلزامي)</legend>
+                            <label>السبب
+                                <textarea class="form-control" id="govReason" rows="3" maxlength="1000" required placeholder="لماذا يُمنح هذا التفويض؟ يُسجَّل في سجل التدقيق"></textarea>
+                            </label>
+                        </fieldset>
+                        <button type="submit" class="btn btn-primary" id="govCreateBtn">إنشاء التفويض</button>
+                        <button type="button" class="btn btn-outline" id="govWizardCancel">إلغاء</button>
+                    </form>
+                </section>
+
+                <section class="panel" aria-labelledby="govRulesHeading">
+                    <div class="panel-header"><div>
+                        <h2 class="panel-title" id="govRulesHeading">قواعد ثابتة</h2>
+                    </div></div>
+                    <ul class="company-list owner-sec-rules">
+                        <li><strong>لا قرار سلطة في الواجهة:</strong> كل منح وسحب وموافقة يُفرض في القاعدة عند كل استدعاء؛ إخفاء زر هنا لا يمنح ولا يمنع شيئًا.</li>
+                        <li><strong>السحب فوري:</strong> من الطلب التالي، ولا يُقاطع عملية ذرية جارية في منتصفها.</li>
+                        <li><strong>لا رموز في الروابط:</strong> لا رابط بريد أو واجهة يحمل رمز موافقة أو هوية موثوقة.</li>
+                        <li>صلاحيات الأدوار العامة في <a href="/owner/permissions.html">الصلاحيات</a> — هذه الصفحة للمنح الشخصية على المنتجات، لا لمصفوفة الأدوار.</li>
+                    </ul>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="/assets/js/owner/pages/governance.js"></script>
+    <script type="module" src="/chat-widget.js"></script>
+    <script type="module" src="/assets/js/muse-bubble.js"></script>
+</body>
+</html>
