@@ -42,9 +42,11 @@ test('Phase 1: migration + rollback files exist (repo naming NNN_name.sql)', () 
   // الإدارة المعتمد (fix-dashboards-audit-1، المسار C — خارج Hybrid
   // أيضًا)، فالحدّ الآن 175+. و175 ترحيل محفظة المكافآت و176 ترحيل
   // إدارة مكافآت المالك المعتمدان (fix-dashboards-audit-1، المساران D وE
-  // — خارج Hybrid أيضًا)، فالحدّ الآن 177+.
+  // — خارج Hybrid أيضًا)، فالحدّ الآن 177+. و177–179 ترحيلات الحوكمة
+  // المركزية المعتمدة (Central Access & Governance — خارج Hybrid أيضًا)،
+  // فالحدّ الآن 180+.
   const migs = fs.readdirSync(path.join(ROOT, 'migrations'));
-  assert.ok(!migs.some((m) => /^17[7-9]_/.test(m) || /^18[0-9]_/.test(m)), '177+ migration present');
+  assert.ok(!migs.some((m) => /^18[0-9]_/.test(m)), '180+ migration present');
 });
 
 test('168: relationships table is the single source of truth (§2.2, decision 5)', () => {
