@@ -42,11 +42,12 @@
         /* ---------- Stats ---------- */
         .error-stats-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(5, 1fr);
             gap: 1.1rem;
             margin-bottom: 1.75rem;
         }
-        @media (max-width: 900px) { .error-stats-grid { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 1100px) { .error-stats-grid { grid-template-columns: repeat(3, 1fr); } }
+        @media (max-width: 640px) { .error-stats-grid { grid-template-columns: repeat(2, 1fr); } }
         .estat-card {
             background: var(--color-surface);
             border: 1px solid var(--color-border);
@@ -299,6 +300,32 @@
         @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes toastOut { from { opacity: 1; } to { opacity: 0; transform: translateY(6px); } }
 
+        .error-component {
+            background: var(--color-muted); color: var(--color-text);
+            padding: 0.3rem 0.7rem; border-radius: 2rem;
+            font-size: 0.72rem; font-weight: 800;
+        }
+        .results-summary {
+            color: var(--color-text-secondary); font-weight: 700;
+            font-size: 0.9rem; margin: 0 0 1rem;
+        }
+        .load-more-wrap { text-align: center; margin: 1.5rem 0; }
+        .load-more-wrap [hidden] { display: none !important; }
+        .errors-modal-overlay {
+            position: fixed; inset: 0; z-index: 6000;
+            background: rgba(0, 0, 0, 0.55);
+            display: flex; align-items: center; justify-content: center;
+            padding: 1rem;
+        }
+        .errors-modal {
+            background: var(--color-surface); color: var(--color-text);
+            border-radius: 1rem; max-width: 480px; width: 100%;
+            padding: 1.75rem; box-shadow: var(--shadow-lg);
+        }
+        .errors-modal h2 { margin: 0 0 0.75rem; font-size: 1.25rem; }
+        .errors-modal p { color: var(--color-text-secondary); line-height: 1.7; overflow-wrap: anywhere; }
+        .errors-modal .icon-btn { margin-top: 1rem; }
+
         @media (max-width: 640px) {
             .toast-stack { left: 0.75rem; right: 0.75rem; max-width: none; }
             .filter-actions { margin-right: 0; width: 100%; }
@@ -323,10 +350,10 @@
                     </h1>
                     <p style="color: var(--color-text-secondary); margin-top: 0.4rem; font-size: 1.05rem;">مراقبة وتحليل الأخطاء البرمجية والشبكية في الوقت الفعلي</p>
                 </div>
-                <div id="realtimeStatus" class="realtime-badge">
+                <div id="realtimeStatus" class="realtime-badge" style="background: var(--color-text-secondary);">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0114.08 0"/><path d="M1.42 9a16 16 0 0121.16 0"/><path d="M8.53 16.11a6 6 0 016.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
                     <div class="pulse-dot"></div>
-                    <span>متصل بالبث المباشر</span>
+                    <span>جارٍ الاتصال بالبث المباشر…</span>
                 </div>
             </div>
 
@@ -356,6 +383,15 @@
                     <div class="estat-info">
                         <p class="estat-label">تم حلها</p>
                         <div class="estat-value" id="statResolved">—</div>
+                    </div>
+                </div>
+                <div class="estat-card">
+                    <div class="estat-icon" style="background:#FFF3E0; color:#E65100;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    </div>
+                    <div class="estat-info">
+                        <p class="estat-label">نشطة آخر 24 ساعة</p>
+                        <div class="estat-value" id="statNew24">—</div>
                     </div>
                 </div>
                 <div class="estat-card">
@@ -399,6 +435,39 @@
                         <option value="js">JavaScript / Console</option>
                         <option value="promise">Promises</option>
                         <option value="network">Network / API</option>
+                        <option value="console">Console</option>
+                        <option value="resource">تحميل مورد</option>
+                        <option value="unhandled">غير معالَج</option>
+                    </select>
+                </div>
+
+                <div class="filter-group">
+                    <label>المكوّن</label>
+                    <select id="filterComponent">
+                        <option value="all">كل المكوّنات</option>
+                        <option value="hub-agent-runtime">Agent Hub</option>
+                        <option value="whatsapp-dashboard">لوحة واتساب</option>
+                        <option value="whatsapp-graph">واتساب Graph API</option>
+                        <option value="main-api">API الرئيسية (REST)</option>
+                        <option value="edge-functions">دوال Edge</option>
+                        <option value="auth">المصادقة</option>
+                        <option value="storage">التخزين</option>
+                        <option value="realtime">البث المباشر</option>
+                        <option value="email">البريد</option>
+                        <option value="cdn-assets">ملفات CDN خارجية</option>
+                        <option value="web-pages">صفحات الموقع</option>
+                        <option value="other">أخرى</option>
+                    </select>
+                </div>
+
+                <div class="filter-group">
+                    <label>الفترة</label>
+                    <select id="filterPeriod">
+                        <option value="">كل الوقت</option>
+                        <option value="1">آخر ساعة</option>
+                        <option value="24">آخر 24 ساعة</option>
+                        <option value="168">آخر 7 أيام</option>
+                        <option value="720">آخر 30 يومًا</option>
                     </select>
                 </div>
 
@@ -406,7 +475,7 @@
                     <label>بحث</label>
                     <div class="search-wrap">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="text" id="searchInput" placeholder="بحث في الرسالة، الرابط، أو الـ Stack Trace...">
+                        <input type="text" id="searchInput" placeholder="بحث في الرسالة، المصدر، الرابط، أو الـ Stack Trace...">
                     </div>
                 </div>
 
@@ -414,10 +483,10 @@
                     <label>&nbsp;</label>
                     <label class="group-toggle">
                         <span class="switch">
-                            <input type="checkbox" id="groupToggle">
+                            <input type="checkbox" id="groupToggle" checked>
                             <span class="switch-track"></span>
                         </span>
-                        تجميع المتشابه
+                        تجميع بالمصدر والرسالة
                     </label>
                 </div>
 
@@ -433,20 +502,29 @@
                 </div>
             </div>
 
+            <p class="results-summary" id="resultsSummary" aria-live="polite"></p>
             <div id="errorsList">
                 <div class="skeleton-card"><div class="skeleton-line w25"></div><div class="skeleton-line w70" style="margin-top:1rem;"></div><div class="skeleton-line w40"></div></div>
                 <div class="skeleton-card"><div class="skeleton-line w25"></div><div class="skeleton-line w70" style="margin-top:1rem;"></div><div class="skeleton-line w40"></div></div>
                 <div class="skeleton-card"><div class="skeleton-line w25"></div><div class="skeleton-line w70" style="margin-top:1rem;"></div><div class="skeleton-line w40"></div></div>
             </div>
+            <div class="load-more-wrap">
+                <button type="button" class="icon-btn" id="loadMoreBtn" hidden>عرض المزيد</button>
+            </div>
         </div>
     </main>
 
     <div class="toast-stack" id="toastStack"></div>
+    <div id="errorsModalRoot"></div>
 
     <script type="module">
         import { initSidebar } from '/assets/js/admin/sidebar.js';
         import { errorService } from '/error-service.js';
         import { checkAdminAuth } from '/assets/js/admin/auth.js';
+        import {
+            componentLabel, classifyComponent, sourceLabel, sourceKey, groupErrors,
+            safeHref, redactSecrets, formatCairo, timeAgoAr, ERROR_TYPE_LABELS
+        } from '/assets/js/site-errors-model.js';
 
         // حارس دخول الأدمن: بلا جلسة أدمن لا تُعرض أي أخطاء — checkAdminAuth
         // يحوّل للدخول أو يرسم لوحة الرفض، والرمي هنا يوقف بقية الوحدة
@@ -454,9 +532,15 @@
         const adminUser = await checkAdminAuth();
         if (!adminUser) throw new Error('Admin access required — errors page load stopped after guard.');
 
-        let currentErrors = [];
+        const PAGE_SIZE = 50;
+        let currentItems = [];       // مجموعات (أو صفوف خام عند إيقاف التجميع)
+        let totalGroups = 0;
+        let totalRows = 0;
+        let offset = 0;
+        let loading = false;
+        let partialFallback = false; // RPC التجميع غائب: تجميع جزئي مُعلَن
         let stackAllOpen = false;
-        const stats = { total: 0, new: 0, resolved: 0, archived: 0 };
+        const stats = { total: null, new: null, resolved: null, archived: null, new_24h: null };
 
         const ICONS = {
             js: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
@@ -483,24 +567,14 @@
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
         }
 
         /**
-         * رمز آمن لاستعماله داخل سمة class.
-         *
-         * لماذا قائمة بيضاء لا مجرد هروب: `status` و`type` يأتيان من صفٍّ في
-         * site_errors، والجدول **مفتوح للإدراج من anon** بالتصميم (متتبّع
-         * الأخطاء يبلّغ قبل تسجيل الدخول). وكانت `status` تُدرَج هنا بلا هروب
-         * داخل قيمة سمة، فكان مجهول يكتب
-         *     status = 'x"><img src=x onerror=...>'
-         * فيُنفَّذ سكربته داخل جلسة الأدمن على أصل التطبيق — أي سرقة
-         * access_token من localStorage واستيلاء كامل على حساب الإدارة.
-         * (C-06 في FULL_PROJECT_AUDIT.md، مُثبَت على الإنتاج.)
-         *
-         * الهروب وحده كان سيكفي لهذا السياق، لكن القائمة البيضاء لا تنكسر لو
-         * تغيّر السياق يومًا (مثلًا لو نُقلت القيمة إلى سمة بلا علامات اقتباس)،
-         * وهي مطابقة لقيد site_errors_status_check في الترحيل 044.
+         * رمز آمن لاستعماله داخل سمة class: قائمة بيضاء، لأن status/type
+         * يأتيان من جدول مفتوح للإدراج من anon (C-06) — الهروب وحده لا
+         * يكفي لو تغيّر سياق الإدراج.
          */
         function cssToken(value, allowed) {
             return allowed.includes(value) ? value : 'unknown';
@@ -509,18 +583,37 @@
         const ERROR_STATUSES = ['new', 'resolved', 'archived'];
         const ERROR_TYPES = ['js', 'network', 'promise', 'resource', 'console', 'unhandled'];
 
-        function timeAgo(dateStr) {
-            const date = new Date(dateStr);
-            const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-            if (seconds < 60) return 'منذ لحظات';
-            const minutes = Math.floor(seconds / 60);
-            if (minutes < 60) return `منذ ${minutes} ${minutes === 1 ? 'دقيقة' : 'دقائق'}`;
-            const hours = Math.floor(minutes / 60);
-            if (hours < 24) return `منذ ${hours} ${hours === 1 ? 'ساعة' : 'ساعات'}`;
-            const days = Math.floor(hours / 24);
-            if (days < 30) return `منذ ${days} ${days === 1 ? 'يوم' : 'أيام'}`;
-            return date.toLocaleDateString('ar-EG');
+        // -------------------- Modal (أخطاء الإجراءات) --------------------
+        function showModal(title, message) {
+            const root = document.getElementById('errorsModalRoot');
+            root.innerHTML = `
+                <div class="errors-modal-overlay" id="errorsModalOverlay">
+                    <div class="errors-modal" role="dialog" aria-modal="true" aria-labelledby="errorsModalTitle">
+                        <h2 id="errorsModalTitle">${escapeHtml(title)}</h2>
+                        <p>${escapeHtml(redactSecrets(message))}</p>
+                        <button type="button" class="icon-btn primary" id="errorsModalClose">حسنًا</button>
+                    </div>
+                </div>`;
+            const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+            const onKey = (e) => { if (e.key === 'Escape') close(); };
+            document.addEventListener('keydown', onKey);
+            document.getElementById('errorsModalClose').onclick = close;
+            document.getElementById('errorsModalOverlay').addEventListener('click', (e) => {
+                if (e.target.id === 'errorsModalOverlay') close();
+            });
+            document.getElementById('errorsModalClose').focus();
         }
+
+        const friendly = (err) => {
+            const msg = err?.message || String(err || '');
+            if (/42501|غير مصرّح|permission|row-level/i.test(msg)) {
+                return 'القاعدة رفضت العملية: ليست من صلاحيات حسابك في هذا السياق.';
+            }
+            if (/failed to fetch|network/i.test(msg)) {
+                return 'تعذّر الاتصال بالخادم — تحقق من الشبكة ثم أعد المحاولة.';
+            }
+            return msg || 'حدث خطأ غير متوقع.';
+        };
 
         // -------------------- Toasts --------------------
         function showToast(message, type = 'info') {
@@ -539,242 +632,307 @@
 
         // -------------------- Stats --------------------
         function renderStats() {
-            document.getElementById('statTotal').textContent = stats.total;
-            document.getElementById('statNew').textContent = stats.new;
-            document.getElementById('statResolved').textContent = stats.resolved;
-            document.getElementById('statArchived').textContent = stats.archived;
+            const set = (id, v) => {
+                document.getElementById(id).textContent =
+                    v === null || v === undefined ? '—' : Number(v).toLocaleString('ar-EG');
+            };
+            set('statTotal', stats.total);
+            set('statNew', stats.new);
+            set('statResolved', stats.resolved);
+            set('statArchived', stats.archived);
+            set('statNew24', stats.new_24h);
         }
 
         async function loadStats() {
             try {
-                const data = await errorService.getStats();
-                Object.assign(stats, data);
+                Object.assign(stats, await errorService.getStats());
                 renderStats();
             } catch (err) {
-                // Non-critical; leave placeholders
+                // لا صمت: العدّادات تبقى «—» مع سبب ظاهر في الملخص.
+                document.getElementById('resultsSummary').textContent =
+                    'تعذّر تحميل العدّادات الإجمالية: ' + friendly(err);
             }
         }
 
         // -------------------- Loading & rendering --------------------
-        function getActiveStatus() {
-            return document.querySelector('.status-tab.active').dataset.status;
+        const $ = (id) => document.getElementById(id);
+        const getActiveStatus = () =>
+            document.querySelector('.status-tab.active').dataset.status;
+        const isGrouped = () => $('groupToggle').checked;
+
+        function currentFilters() {
+            return {
+                status: getActiveStatus(),
+                type: $('filterType').value,
+                component: $('filterComponent').value,
+                sinceHours: $('filterPeriod').value || null,
+                search: $('searchInput').value.trim()
+            };
         }
 
-        async function loadErrors() {
-            const filters = {
-                type: document.getElementById('filterType').value,
-                status: getActiveStatus(),
-                search: document.getElementById('searchInput').value
-            };
-
+        async function loadErrors({ append = false } = {}) {
+            if (loading) return;
+            loading = true;
+            $('loadMoreBtn').disabled = true;
+            if (!append) offset = 0;
+            const filters = currentFilters();
             try {
-                const { data } = await errorService.fetchErrors(filters);
-                currentErrors = data;
-                renderErrors(currentErrors);
+                if (isGrouped()) {
+                    try {
+                        const res = await errorService.fetchGroups({
+                            ...filters, limit: PAGE_SIZE, offset
+                        });
+                        partialFallback = false;
+                        totalGroups = res.totalGroups;
+                        totalRows = res.totalRows;
+                        currentItems = append ? currentItems.concat(res.groups) : res.groups;
+                        if (res.stats) { Object.assign(stats, res.stats); renderStats(); }
+                    } catch (err) {
+                        if (!/PGRST202|does not exist|not found/i.test(err?.message || err?.code || '')) throw err;
+                        // RPC التجميع لم يُنشر بعد: تجميع جزئي مُعلَن، لا عدّ كاذب.
+                        partialFallback = true;
+                        const { data, count } = await errorService.fetchErrors({
+                            ...filters, limit: 200, offset: 0
+                        });
+                        const rows = (data || []).filter(r =>
+                            filters.component === 'all' || classifyComponent(r) === filters.component);
+                        currentItems = groupErrors(rows);
+                        totalGroups = currentItems.length;
+                        totalRows = count ?? rows.length;
+                    }
+                } else {
+                    partialFallback = false;
+                    const { data, count } = await errorService.fetchErrors({
+                        ...filters, limit: PAGE_SIZE, offset
+                    });
+                    let rows = data || [];
+                    if (filters.component !== 'all') {
+                        rows = rows.filter(r => classifyComponent(r) === filters.component);
+                    }
+                    const items = rows.map(r => ({
+                        ...r,
+                        component_key: classifyComponent(r),
+                        source_key: sourceKey(r),
+                        count: 1,
+                        first_seen: r.created_at,
+                        last_seen: r.created_at,
+                        latest_id: r.id,
+                        latest_user_id: r.user_id
+                    }));
+                    totalRows = count ?? items.length;
+                    totalGroups = totalRows;
+                    currentItems = append ? currentItems.concat(items) : items;
+                }
+                renderErrors();
             } catch (err) {
-                document.getElementById('errorsList').innerHTML = `
+                $('errorsList').innerHTML = `
                     <div class="empty-state error-state">
                         ${ICONS.errorIcon}
-                        <h3>فشل تحميل البيانات</h3>
-                        <p>${escapeHtml(err.message)}</p>
+                        <h3>فشل تحميل الأخطاء</h3>
+                        <p>${escapeHtml(friendly(err))}</p>
                         <button class="icon-btn primary" id="retryBtn" style="margin-top: 1.25rem;">${ICONS.reopen} إعادة المحاولة</button>
                     </div>`;
-                const retryBtn = document.getElementById('retryBtn');
+                $('resultsSummary').textContent = '';
+                const retryBtn = $('retryBtn');
                 if (retryBtn) retryBtn.onclick = () => loadErrors();
+            } finally {
+                loading = false;
+                $('loadMoreBtn').disabled = false;
             }
         }
 
-        function groupErrors(errors) {
-            const map = new Map();
-            errors.forEach(err => {
-                const key = `${err.type}|${err.status}|${err.message}`;
-                if (!map.has(key)) {
-                    map.set(key, { ...err, ids: [err.id], count: 1, occurrences: [err.created_at] });
-                } else {
-                    const group = map.get(key);
-                    group.ids.push(err.id);
-                    group.count++;
-                    group.occurrences.push(err.created_at);
-                    if (new Date(err.created_at) > new Date(group.created_at)) {
-                        group.created_at = err.created_at;
-                        group.stack_trace = err.stack_trace;
-                        group.page_url = err.page_url;
-                    }
+        function renderSummary() {
+            const shown = currentItems.length;
+            const parts = [];
+            if (isGrouped()) {
+                parts.push(`عرض ${shown.toLocaleString('ar-EG')} من ${totalGroups.toLocaleString('ar-EG')} مجموعة`);
+                parts.push(`${totalRows.toLocaleString('ar-EG')} خطأ مطابق للفلاتر`);
+            } else {
+                parts.push(`عرض ${shown.toLocaleString('ar-EG')} من ${totalRows.toLocaleString('ar-EG')} خطأ`);
+                if ($('filterComponent').value !== 'all') {
+                    parts.push('فلتر المكوّن يُطبَّق على الصفحة المحمّلة فقط في العرض غير المجمَّع');
                 }
-            });
-            return Array.from(map.values()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            }
+            if (partialFallback) {
+                parts.push('تنبيه: تجميع جزئي لآخر 200 صف — دالة التجميع الخادمي غير متاحة بعد');
+            }
+            $('resultsSummary').textContent = parts.join(' · ');
+            const more = isGrouped() && !partialFallback
+                ? currentItems.length < totalGroups
+                : currentItems.length < totalRows;
+            $('loadMoreBtn').hidden = !more || partialFallback;
         }
 
-        function cardHtml(err, highlight) {
-            const idsCsv = (err.ids || [err.id]).join(',');
-            const cardId = err.ids ? err.ids[0] : err.id;
-            const isGroup = err.count && err.count > 1;
+        function cardHtml(err, idx) {
+            const isGroup = isGrouped() && Number(err.count) > 1;
+            const href = safeHref(err.page_url);
+            const pageLabel = err.page_url
+                ? redactSecrets(String(err.page_url).replace(/[?#].*$/, ''))
+                : '';
+            const userLabel = err.latest_user_id
+                ? `<code>${escapeHtml(err.latest_user_id)}</code>` : 'زائر';
             return `
-                <div class="error-card ${cssToken(err.status, ERROR_STATUSES)} ${highlight ? 'new-error-highlight' : ''}" id="error-${escapeHtml(cardId)}">
+                <div class="error-card ${cssToken(err.status, ERROR_STATUSES)}">
                     <div class="error-header">
                         <div class="error-header-right">
-                            <span class="error-type type-${cssToken(err.type, ERROR_TYPES)}">${ICONS[err.type] || ''}${escapeHtml(err.type)}</span>
-                            ${err.status === 'new' ? `<span class="error-badge-new">جديد</span>` : ''}
-                            ${isGroup ? `<span class="error-count-badge">${ICONS.layers}×${Number(err.count) || 0}</span>` : ''}
+                            <span class="error-type type-${cssToken(err.type, ERROR_TYPES)}">${ICONS[err.type] || ''}${escapeHtml(ERROR_TYPE_LABELS[err.type] || err.type)}</span>
+                            <span class="error-component">${escapeHtml(componentLabel(err.component_key || classifyComponent(err)))}</span>
+                            ${err.status === 'new' ? `<span class="error-badge-new">نشط</span>` : ''}
+                            ${isGroup ? `<span class="error-count-badge">${ICONS.layers}×${Number(err.count).toLocaleString('ar-EG')}</span>` : ''}
                         </div>
-                        <span class="error-timestamp" title="${new Date(err.created_at).toLocaleString('ar-EG')}">
-                            ${ICONS.clock}${timeAgo(err.created_at)}
+                        <span class="error-timestamp" title="${escapeHtml(formatCairo(err.last_seen))}">
+                            ${ICONS.clock}آخر ظهور ${escapeHtml(timeAgoAr(err.last_seen))}
                         </span>
                     </div>
-                    <div class="error-message">${escapeHtml(err.message)}</div>
+                    <div class="error-message">${escapeHtml(redactSecrets(err.message || 'خطأ بدون رسالة'))}</div>
                     <div class="error-meta">
-                        <span>${ICONS.location}<b>الرابط:</b> <a href="${escapeHtml(err.page_url)}" target="_blank" style="color: var(--color-accent); text-decoration: none;">${escapeHtml(err.page_url)}</a></span>
-                        ${err.file_name ? `<span>${ICONS.file}<b>المصدر:</b> ${escapeHtml(err.file_name)}${err.line_number ? `:${Number(err.line_number) || 0}:${Number(err.column_number) || 0}` : ''}</span>` : ''}
-                        <span>${ICONS.user}<b>المستخدم:</b> ${err.user_id ? `<code>${escapeHtml(err.user_id)}</code>` : 'زائر'}</span>
+                        <span>${ICONS.file}<b>المصدر:</b> <code dir="ltr">${escapeHtml(sourceLabel(err.source_key || err))}</code>${err.line_number ? `:${Number(err.line_number) || 0}:${Number(err.column_number) || 0}` : ''}</span>
+                        ${pageLabel ? `<span>${ICONS.location}<b>الصفحة:</b> ${href
+                            ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color: var(--color-accent); text-decoration: none;">${escapeHtml(pageLabel)}</a>`
+                            : escapeHtml(pageLabel)}</span>` : ''}
+                        <span>${ICONS.clock}<b>أول ظهور:</b> ${escapeHtml(formatCairo(err.first_seen))}</span>
+                        <span>${ICONS.clock}<b>آخر ظهور:</b> ${escapeHtml(formatCairo(err.last_seen))}</span>
+                        ${Number(err.user_count) > 1 ? `<span>${ICONS.user}<b>مستخدمون متأثرون:</b> ${Number(err.user_count).toLocaleString('ar-EG')}</span>` : `<span>${ICONS.user}<b>المستخدم:</b> ${userLabel}</span>`}
                     </div>
-                    <div class="stack-trace" id="stack-${cardId}">${escapeHtml(err.stack_trace) || 'لا توجد تفاصيل إضافية (Stack Trace)'}</div>
+                    <div class="stack-trace" id="stack-${idx}">${escapeHtml(redactSecrets(err.stack_trace || '')) || 'لا توجد تفاصيل إضافية (Stack Trace)'}</div>
                     <div class="actions">
-                        <button class="btn-sm btn-toggle-stack" id="toggle-${cardId}" onclick="window.toggleStack('${cardId}')">${ICONS.chevron} عرض التفاصيل</button>
-                        <button class="btn-sm btn-copy" onclick="window.copyError('${cardId}')">${ICONS.copy} نسخ</button>
+                        <button type="button" class="btn-sm btn-toggle-stack" data-action="toggle" data-idx="${idx}">${ICONS.chevron} عرض التفاصيل</button>
+                        <button type="button" class="btn-sm btn-copy" data-action="copy" data-idx="${idx}">${ICONS.copy} نسخ</button>
                         ${err.status === 'new' ? `
-                            <button class="btn-sm btn-resolve" onclick="window.updateStatus('${idsCsv}', 'resolved')">${ICONS.check} تم الحل</button>
-                            <button class="btn-sm btn-archive" onclick="window.updateStatus('${idsCsv}', 'archived')">${ICONS.archive} أرشفة</button>
+                            <button type="button" class="btn-sm btn-resolve" data-action="status" data-idx="${idx}" data-to="resolved">${ICONS.check} تم الحل${isGrouped() ? ' (المجموعة كلها)' : ''}</button>
+                            <button type="button" class="btn-sm btn-archive" data-action="status" data-idx="${idx}" data-to="archived">${ICONS.archive} أرشفة${isGrouped() ? ' (المجموعة كلها)' : ''}</button>
                         ` : `
-                            <button class="btn-sm btn-archive" onclick="window.updateStatus('${idsCsv}', 'new')">${ICONS.reopen} إعادة فتح</button>
+                            <button type="button" class="btn-sm btn-archive" data-action="status" data-idx="${idx}" data-to="new">${ICONS.reopen} إعادة فتح${isGrouped() ? ' (المجموعة كلها)' : ''}</button>
                         `}
                     </div>
                 </div>
             `;
         }
 
-        function renderErrors(errors, isNew = false) {
-            const container = document.getElementById('errorsList');
-            if (!errors || errors.length === 0) {
+        function renderErrors() {
+            const container = $('errorsList');
+            renderSummary();
+            if (!currentItems.length) {
                 const active = getActiveStatus();
-                const friendly = active === 'new';
+                const hasFilters = $('searchInput').value.trim() ||
+                    $('filterType').value !== 'all' ||
+                    $('filterComponent').value !== 'all' ||
+                    $('filterPeriod').value;
+                const friendlyEmpty = active === 'new' && !hasFilters;
                 container.innerHTML = `
                     <div class="empty-state">
-                        ${friendly
+                        ${friendlyEmpty
                             ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>'
                             : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>'}
-                        <h3>${friendly ? 'لا توجد أخطاء نشطة حالياً' : 'لا توجد نتائج'}</h3>
-                        <p>${friendly ? 'الموقع يعمل بدون أي أخطاء مسجّلة في الوقت الحالي.' : 'لا توجد أخطاء تطابق الفلاتر المختارة.'}</p>
+                        <h3>${friendlyEmpty ? 'لا توجد أخطاء نشطة حالياً' : 'لا توجد نتائج مطابقة'}</h3>
+                        <p>${friendlyEmpty
+                            ? 'لا أخطاء مسجّلة بحالة «نشط» — هذا لا يثبت سلامة كل خدمة، راجع صفحة حالة الخدمات.'
+                            : 'لا توجد أخطاء تطابق الفلاتر المختارة. جرّب توسيع الفترة أو إزالة البحث.'}</p>
                     </div>`;
                 return;
             }
-
-            const grouped = document.getElementById('groupToggle').checked ? groupErrors(errors) : errors;
-            const html = grouped.map((err, i) => cardHtml(err, isNew && i === 0)).join('');
-            container.innerHTML = html;
+            container.innerHTML = currentItems.map(cardHtml).join('');
             stackAllOpen = false;
             updateCollapseBtnLabel();
         }
 
         function updateCollapseBtnLabel() {
-            const btn = document.getElementById('collapseAllBtn');
-            btn.innerHTML = stackAllOpen
+            $('collapseAllBtn').innerHTML = stackAllOpen
                 ? `${ICONS.chevron} إخفاء كل التفاصيل`
                 : `${ICONS.chevron} عرض كل التفاصيل`;
         }
 
-        // -------------------- Realtime --------------------
-        function setupRealtime() {
-            errorService.subscribeToErrors(
-                (newError) => {
-                    const statusBadge = document.getElementById('realtimeStatus');
-                    const statusText = statusBadge.querySelector('span');
-                    statusBadge.style.background = 'var(--color-danger)';
-                    statusText.textContent = 'خطأ جديد تم رصده!';
-                    showToast('تم رصد خطأ جديد في الموقع', 'info');
-
-                    stats.total++;
-                    stats[newError.status] = (stats[newError.status] || 0) + 1;
-                    renderStats();
-
-                    const currentType = document.getElementById('filterType').value;
-                    const currentStatus = getActiveStatus();
-
-                    if ((currentType === 'all' || currentType === newError.type) &&
-                        (currentStatus === 'all' || currentStatus === newError.status)) {
-                        currentErrors.unshift(newError);
-                        if (currentErrors.length > 50) currentErrors.pop();
-                        renderErrors(currentErrors, true);
-                    }
-
-                    setTimeout(() => {
-                        statusBadge.style.background = 'var(--color-success)';
-                        statusText.textContent = 'متصل بالبث المباشر';
-                    }, 5000);
-                },
-                (updatedError, oldError) => {
-                    if (oldError && oldError.status && oldError.status !== updatedError.status) {
-                        stats[oldError.status] = Math.max(0, (stats[oldError.status] || 0) - 1);
-                        stats[updatedError.status] = (stats[updatedError.status] || 0) + 1;
-                        renderStats();
-                    }
-
-                    const currentStatus = getActiveStatus();
-                    const currentType = document.getElementById('filterType').value;
-                    const errorIndex = currentErrors.findIndex(e => e.id === updatedError.id);
-
-                    const matchesFilters =
-                        (currentType === 'all' || currentType === updatedError.type) &&
-                        (currentStatus === 'all' || currentStatus === updatedError.status);
-
-                    if (matchesFilters) {
-                        if (errorIndex !== -1) currentErrors[errorIndex] = updatedError;
-                        else currentErrors.unshift(updatedError);
-                    } else if (errorIndex !== -1) {
-                        currentErrors.splice(errorIndex, 1);
-                    }
-
-                    renderErrors(currentErrors);
-                }
-            );
-        }
-
-        // -------------------- Global window handlers --------------------
-        window.toggleStack = (id) => {
-            const el = document.getElementById(`stack-${id}`);
-            const btn = document.getElementById(`toggle-${id}`);
-            if (!el) return;
-            const open = el.style.display === 'block';
-            el.style.display = open ? 'none' : 'block';
-            if (btn) btn.classList.toggle('open', !open);
-        };
-
-        window.copyError = async (id) => {
-            const err = currentErrors.find(e => e.id === id) || {};
-            const text = [
-                `النوع: ${err.type || ''}`,
+        // -------------------- Actions --------------------
+        async function copyError(idx) {
+            const err = currentItems[idx] || {};
+            const text = redactSecrets([
+                `المكوّن: ${componentLabel(err.component_key || classifyComponent(err))}`,
+                `النوع: ${ERROR_TYPE_LABELS[err.type] || err.type || ''}`,
                 `الرسالة: ${err.message || ''}`,
-                `الرابط: ${err.page_url || ''}`,
-                err.file_name ? `المصدر: ${err.file_name}${err.line_number ? `:${Number(err.line_number) || 0}:${Number(err.column_number) || 0}` : ''}` : '',
-                `التوقيت: ${err.created_at ? new Date(err.created_at).toLocaleString('ar-EG') : ''}`,
+                `المصدر: ${sourceLabel(err.source_key || err)}`,
+                err.page_url ? `الصفحة: ${String(err.page_url).replace(/[?#].*$/, '')}` : '',
+                `العدد: ${Number(err.count) || 1}`,
+                `أول ظهور: ${formatCairo(err.first_seen)}`,
+                `آخر ظهور: ${formatCairo(err.last_seen)}`,
                 err.stack_trace ? `\nStack Trace:\n${err.stack_trace}` : ''
-            ].filter(Boolean).join('\n');
-
+            ].filter(Boolean).join('\n'));
             try {
                 await navigator.clipboard.writeText(text);
                 showToast('تم نسخ تفاصيل الخطأ', 'success');
             } catch (e) {
-                showToast('تعذر نسخ التفاصيل', 'error');
+                showModal('تعذّر النسخ', 'لم يسمح المتصفح بالنسخ إلى الحافظة. انسخ التفاصيل يدويًا من البطاقة.');
             }
-        };
+        }
 
-        window.updateStatus = async (idsCsv, status) => {
-            const ids = idsCsv.split(',');
+        async function updateItemStatus(idx, toStatus, btn) {
+            const err = currentItems[idx];
+            if (!err) return;
+            btn.disabled = true;
             try {
-                await Promise.all(ids.map(id => errorService.updateStatus(id, status)));
-                const filterStatus = getActiveStatus();
-                ids.forEach(id => {
-                    const idx = currentErrors.findIndex(e => e.id === id);
-                    if (idx !== -1) {
-                        if (filterStatus !== 'all' && status !== filterStatus) currentErrors.splice(idx, 1);
-                        else currentErrors[idx].status = status;
+                let updated;
+                if (isGrouped() && err.group_key) {
+                    updated = await errorService.updateGroupStatus(err.group_key, err.status, toStatus);
+                } else if (isGrouped() && Array.isArray(err.ids)) {
+                    // احتياطي جزئي: الصفوف المحمّلة فقط، ويُقال ذلك صراحة.
+                    const results = await Promise.allSettled(
+                        err.ids.map(id => errorService.updateStatus(id, toStatus)));
+                    updated = results.filter(r => r.status === 'fulfilled').length;
+                    const failed = results.length - updated;
+                    if (failed) {
+                        showModal('تحديث جزئي',
+                            `حُدِّث ${updated} من ${results.length} صف محمّل، وفشل ${failed}. أعد التحميل للتحقق من الحالة الفعلية.`);
                     }
-                });
-                renderErrors(currentErrors);
-                showToast(ids.length > 1 ? `تم تحديث ${ids.length} أخطاء متطابقة` : 'تم تحديث حالة الخطأ', 'success');
-            } catch (err) {
-                showToast('فشل تحديث الحالة: ' + err.message, 'error');
+                } else {
+                    await errorService.updateStatus(err.latest_id || err.id, toStatus);
+                    updated = 1;
+                }
+                if (!updated) {
+                    showModal('لم يتغيّر شيء',
+                        'القاعدة لم تُحدِّث أي صف — ربما تغيّرت حالة المجموعة من جلسة أخرى. أعد التحميل.');
+                    return;
+                }
+                const label = toStatus === 'resolved' ? 'تم الحل'
+                    : toStatus === 'archived' ? 'أُرشف' : 'أُعيد فتحه';
+                showToast(`${label}: ${Number(updated).toLocaleString('ar-EG')} خطأ`, 'success');
+                await loadErrors();
+                loadStats();
+            } catch (e) {
+                showModal('فشل تحديث حالة الخطأ', friendly(e));
+            } finally {
+                btn.disabled = false;
             }
-        };
+        }
+
+        // -------------------- Realtime --------------------
+        let reloadTimer = null;
+        function scheduleReload() {
+            clearTimeout(reloadTimer);
+            reloadTimer = setTimeout(() => { loadErrors(); loadStats(); }, 1500);
+        }
+
+        function setupRealtime() {
+            const badge = $('realtimeStatus');
+            const text = badge.querySelector('span');
+            errorService.subscribeToErrors(
+                (newError) => {
+                    showToast(`خطأ جديد: ${componentLabel(classifyComponent(newError))}`, 'info');
+                    scheduleReload();
+                },
+                () => scheduleReload(),
+                (status) => {
+                    if (status === 'SUBSCRIBED') {
+                        badge.style.background = 'var(--color-success)';
+                        text.textContent = 'متصل بالبث المباشر';
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        badge.style.background = 'var(--color-danger)';
+                        text.textContent = 'انقطع البث المباشر — حدّث يدويًا';
+                    } else if (status === 'CLOSED') {
+                        badge.style.background = 'var(--color-text-secondary)';
+                        text.textContent = 'البث المباشر مغلق';
+                    }
+                }
+            );
+        }
 
         function debounce(func, wait) {
             let timeout;
@@ -791,7 +949,7 @@
             loadErrors();
             setupRealtime();
 
-            document.getElementById('statusTabs').addEventListener('click', (e) => {
+            $('statusTabs').addEventListener('click', (e) => {
                 const btn = e.target.closest('.status-tab');
                 if (!btn) return;
                 document.querySelectorAll('.status-tab').forEach(t => t.classList.remove('active'));
@@ -799,12 +957,35 @@
                 loadErrors();
             });
 
-            document.getElementById('filterType').addEventListener('change', loadErrors);
-            document.getElementById('searchInput').addEventListener('input', debounce(loadErrors, 500));
-            document.getElementById('refreshBtn').addEventListener('click', () => { loadErrors(); loadStats(); });
-            document.getElementById('groupToggle').addEventListener('change', () => renderErrors(currentErrors));
+            $('filterType').addEventListener('change', () => loadErrors());
+            $('filterComponent').addEventListener('change', () => loadErrors());
+            $('filterPeriod').addEventListener('change', () => loadErrors());
+            $('searchInput').addEventListener('input', debounce(() => loadErrors(), 500));
+            $('refreshBtn').addEventListener('click', () => { loadErrors(); loadStats(); });
+            $('groupToggle').addEventListener('change', () => loadErrors());
+            $('loadMoreBtn').addEventListener('click', () => {
+                offset = currentItems.length;
+                loadErrors({ append: true });
+            });
 
-            document.getElementById('collapseAllBtn').addEventListener('click', () => {
+            $('errorsList').addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-action]');
+                if (!btn) return;
+                const idx = Number(btn.dataset.idx);
+                if (btn.dataset.action === 'toggle') {
+                    const el = document.getElementById(`stack-${idx}`);
+                    if (!el) return;
+                    const open = el.style.display === 'block';
+                    el.style.display = open ? 'none' : 'block';
+                    btn.classList.toggle('open', !open);
+                } else if (btn.dataset.action === 'copy') {
+                    copyError(idx);
+                } else if (btn.dataset.action === 'status') {
+                    updateItemStatus(idx, btn.dataset.to, btn);
+                }
+            });
+
+            $('collapseAllBtn').addEventListener('click', () => {
                 stackAllOpen = !stackAllOpen;
                 document.querySelectorAll('.stack-trace').forEach(el => el.style.display = stackAllOpen ? 'block' : 'none');
                 document.querySelectorAll('.btn-toggle-stack').forEach(btn => btn.classList.toggle('open', stackAllOpen));

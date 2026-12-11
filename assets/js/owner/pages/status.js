@@ -18,9 +18,12 @@
  * فلا يُعرض إطلاقًا؛ التذييل يعرض آخر خطأ (عند وجود إشارة) أو last_checked كآخر تحديث يدوي.
  */
 import {
-    supabase, bootOwnerPage, announce, esc, when, day, num, kpis, stateBlock, errorBlock,
-    loadingBlock, friendlyError
+    supabase, bootOwnerPage, announce, esc, day, num, kpis, stateBlock, errorBlock,
+    loadingBlock, friendlyError, openModal
 } from '/assets/js/owner/owner-page.js';
+import {
+    WATCHED_COMPONENTS, componentLabel, sourceLabel, formatCairo, redactSecrets
+} from '/assets/js/site-errors-model.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (text, tone = 'info') => announce($('pageStatus'), text, tone);
@@ -35,10 +38,12 @@ const STATUS_OPTIONS = [
 const STATUS_LABELS = Object.fromEntries(STATUS_OPTIONS);
 
 let currentFilter = 'all';
-let cache = { services: [], incidents: [], report_summary: [], error_signal: [], recent_errors: [] };
+let cache = { services: [], incidents: [], report_summary: [], error_signal: [], recent_errors: [], component_signal: [], error_totals: null, generated_at: null };
 let unavailable = false;
 /** هل أرجعت الدالة مفاتيح 171؟ غيابهما لا يعني «لا أخطاء» بل «لا بيانات بعد». */
 let hasErrorData = false;
+/** هل أرجعت الدالة component_signal (مراقبة 2026-12-11)؟ */
+let hasComponentData = false;
 
 /** عتبة عرض فقط للشارة العامة: 10 أخطاء كونسول خلال 24 ساعة تستحق تحذيرًا. */
 const HIGH_ERRORS_24H = 10;
@@ -93,6 +98,9 @@ function unavailableBlock() {
 }
 
 async function load() {
+    const refreshBtn = $('statusRefresh');
+    if (refreshBtn) refreshBtn.disabled = true;
+    $('componentsList').innerHTML = loadingBlock();
     $('servicesList').innerHTML = loadingBlock();
     $('customerReportsContainer').innerHTML = loadingBlock();
     $('consoleErrorsContainer').innerHTML = loadingBlock();
@@ -107,6 +115,7 @@ async function load() {
         if (isMissingFunction(error)) {
             unavailable = true;
             $('statusKpis').innerHTML = '';
+            $('componentsList').innerHTML = unavailableBlock();
             $('servicesList').innerHTML = unavailableBlock();
             $('customerReportsContainer').innerHTML = unavailableBlock();
             $('consoleErrorsContainer').innerHTML = unavailableBlock();
@@ -117,10 +126,18 @@ async function load() {
         }
         unavailable = false;
         $('statusKpis').innerHTML = '';
+        $('componentsList').innerHTML = errorBlock(friendlyError(error));
         $('servicesList').innerHTML = errorBlock(friendlyError(error));
         $('customerReportsContainer').innerHTML = errorBlock(friendlyError(error));
         $('consoleErrorsContainer').innerHTML = errorBlock(friendlyError(error));
         $('incidentsContainer').innerHTML = errorBlock(friendlyError(error));
+        // البانر لا يبقى «جارٍ فحص…» للأبد عند فشل الجلب.
+        $('globalIcon').className = 'status-icon-wrapper bg-danger-light';
+        $('globalTitle').textContent = 'تعذّر جلب حالة الخدمات';
+        $('globalDesc').textContent = 'فشل الاتصال بخادم الحالة — الأقسام أدناه توضح السبب، وجرّب «تحديث».';
+        $('statusUpdated').textContent = `آخر محاولة ${formatCairo(new Date().toISOString())}`;
+        if (refreshBtn) refreshBtn.disabled = false;
+        runProbes();
         return;
     }
     unavailable = false;
@@ -130,14 +147,23 @@ async function load() {
         report_summary: Array.isArray(data?.report_summary) ? data.report_summary : [],
         // مفتاحا 171 اختياريان: غيابهما قبل التطبيق = مصفوفتان فارغتان، لا انهيار.
         error_signal: Array.isArray(data?.error_signal) ? data.error_signal : [],
-        recent_errors: Array.isArray(data?.recent_errors) ? data.recent_errors : []
+        recent_errors: Array.isArray(data?.recent_errors) ? data.recent_errors : [],
+        component_signal: Array.isArray(data?.component_signal) ? data.component_signal : [],
+        error_totals: data?.error_totals || null,
+        generated_at: data?.generated_at || null
     };
     hasErrorData = Array.isArray(data?.error_signal) || Array.isArray(data?.recent_errors);
+    hasComponentData = Array.isArray(data?.component_signal);
     signalById.clear();
     for (const e of cache.error_signal) {
         if (e?.service_id) signalById.set(String(e.service_id), e);
     }
+    $('statusUpdated').textContent = cache.generated_at
+        ? `بيانات الخادم حتى ${formatCairo(cache.generated_at)}`
+        : `حُدِّثت الصفحة ${formatCairo(new Date().toISOString())}`;
+    if (refreshBtn) refreshBtn.disabled = false;
     renderAll();
+    runProbes();
 }
 
 function renderKpis() {
@@ -147,7 +173,9 @@ function renderKpis() {
     const maintenance = s.filter(x => x.status === 'maintenance').length;
     const operational = s.filter(x => x.status === 'operational').length;
     // KPI الأخطاء يظهر فقط عند وجود بيانات 171؛ قبلها لا يُعرض صفر مضلّل.
-    const totalErrors24 = cache.error_signal.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0);
+    const totalErrors24 = Number(cache.error_totals?.new_24h)
+        || cache.component_signal.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0)
+        || cache.error_signal.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0);
     $('statusKpis').innerHTML = kpis([
         ['الخدمات', num(s.length), ''],
         ['تعمل', num(operational), operational ? 'kpi--success' : ''],
@@ -163,6 +191,9 @@ function renderGlobal() {
     const s = cache.services;
     const down = s.filter(x => x.status === 'down' || x.status === 'partial_outage').length;
     const degraded = s.filter(x => x.status === 'degraded').length;
+    const maintenance = s.filter(x => x.status === 'maintenance').length;
+    const staleManual = s.some(x => x.last_checked
+        && Date.now() - new Date(x.last_checked).getTime() > STALE_AFTER_MS);
     const icon = $('globalIcon');
     const title = $('globalTitle');
     const desc = $('globalDesc');
@@ -172,25 +203,30 @@ function renderGlobal() {
     // إشارة الأخطاء الحقيقية تتقدّم على الحالة اليدوية: قد تكون كل الحالات «مستقر»
     // بينما الكونسول يسجّل أخطاء فعلية. المنطق اليدوي أدناه بديل عند غياب الإشارة.
     const signals = cache.error_signal;
-    const total24 = signals.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0);
-    const lastHour = signals.filter(e => (Number(e.errors_1h) || 0) > 0);
+    const components = cache.component_signal;
+    const total24 = Number(cache.error_totals?.new_24h)
+        || components.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0)
+        || signals.reduce((a, e) => a + (Number(e.errors_24h) || 0), 0);
+    const lastHour = components.filter(e => (Number(e.errors_1h) || 0) > 0);
+    const lastHourServices = signals.filter(e => (Number(e.errors_1h) || 0) > 0);
     const namesOf = (entries, limit = 3) => {
-        const names = entries.map(e => serviceNameForSignal(e)).filter(Boolean);
+        const names = entries.map(e => e.component_key
+            ? componentLabel(e.component_key) : serviceNameForSignal(e)).filter(Boolean);
         const shown = names.slice(0, limit);
         return shown.join('، ') + (names.length > limit ? ` و${names.length - limit} خدمة أخرى` : '');
     };
-    if (lastHour.length) {
+    if (lastHour.length || lastHourServices.length) {
         icon.className = 'status-icon-wrapper bg-danger-light';
         icon.innerHTML = bad;
-        title.textContent = 'أخطاء كونسول نشطة الآن';
-        desc.textContent = `رُصدت أخطاء كونسول خلال الساعة الأخيرة في: ${namesOf(lastHour)} — راجع قسم «أخطاء الكونسول الأخيرة» أدناه.`;
+        title.textContent = 'أخطاء نشطة خلال الساعة الأخيرة';
+        desc.textContent = `رُصدت أخطاء خلال الساعة الأخيرة في: ${namesOf(lastHour.length ? lastHour : lastHourServices)} — راجع «المكوّنات المراقبة» و«أخطاء الكونسول الأخيرة» أدناه.`;
         return;
     }
     if (total24 >= HIGH_ERRORS_24H) {
         icon.className = 'status-icon-wrapper bg-warning-light';
         icon.innerHTML = warn;
         title.textContent = 'أخطاء كونسول خلال آخر 24 ساعة';
-        desc.textContent = `رُصد ${num(total24)} خطأ كونسول خلال آخر 24 ساعة في: ${namesOf(signals)} — راجع قسم «أخطاء الكونسول الأخيرة» أدناه.`;
+        desc.textContent = `رُصد ${num(total24)} خطأ خلال آخر 24 ساعة في: ${namesOf(components.length ? components : signals)} — راجع «المكوّنات المراقبة» أدناه.`;
         return;
     }
     if (down > 0) {
@@ -203,12 +239,125 @@ function renderGlobal() {
         icon.innerHTML = warn;
         title.textContent = 'أداء بعض الأنظمة متأثر';
         desc.textContent = 'قد تواجه بعض الخدمات بطئاً في الاستجابة، جاري التحسين.';
+    } else if (maintenance > 0) {
+        icon.className = 'status-icon-wrapper bg-warning-light';
+        icon.innerHTML = warn;
+        title.textContent = 'صيانة مجدولة جارية';
+        desc.textContent = `${num(maintenance)} خدمة في حالة صيانة مجدولة بحسب الحالة اليدوية المسجّلة.`;
+    } else if (total24 > 0) {
+        icon.className = 'status-icon-wrapper bg-warning-light';
+        icon.innerHTML = warn;
+        title.textContent = 'أخطاء مرصودة خلال آخر 24 ساعة';
+        desc.textContent = `رُصد ${num(total24)} خطأ خلال آخر 24 ساعة (لا شيء في الساعة الأخيرة) في: ${namesOf(components.length ? components : signals)}.`;
     } else {
         icon.className = 'status-icon-wrapper bg-success-light';
         icon.innerHTML = ok;
-        title.textContent = 'جميع الأنظمة تعمل بشكل مثالي';
-        desc.textContent = 'نراقب الخدمات باستمرار لضمان أفضل تجربة مستخدم.';
+        title.textContent = 'لا أخطاء مرصودة ولا أعطال مسجّلة';
+        desc.textContent = staleManual
+            ? 'الحالة اليدوية لبعض الخدمات قديمة (أكثر من 7 أيام) — غياب الأخطاء المرصودة لا يثبت سلامة كل خدمة.'
+            : 'لا أخطاء كونسول في آخر 24 ساعة وكل الحالات اليدوية مستقرة — هذا لا يثبت سلامة كل خدمة.';
     }
+}
+
+function renderComponents() {
+    const el = $('componentsList');
+    if (!hasComponentData) {
+        el.innerHTML = stateBlock({ text: 'بيانات المكوّنات غير متاحة بعد — تُفعَّل مع ترحيل مراقبة الحالة والأخطاء.' });
+        return;
+    }
+    const byKey = new Map(cache.component_signal.map(e => [e.component_key, e]));
+    const keys = [...WATCHED_COMPONENTS,
+        ...cache.component_signal.map(e => e.component_key)
+            .filter(k => !WATCHED_COMPONENTS.includes(k))];
+    el.innerHTML = keys.map(key => {
+        const sig = byKey.get(key);
+        const e1 = Number(sig?.errors_1h) || 0;
+        const e24 = Number(sig?.errors_24h) || 0;
+        const badge = e1 > 0
+            ? '<span class="status-badge status-danger">أخطاء نشطة (ساعة)</span>'
+            : e24 > 0
+                ? '<span class="status-badge status-pending">أخطاء خلال 24 ساعة</span>'
+                : '<span class="status-badge status-resolved">لا أخطاء مرصودة (24 ساعة)</span>';
+        return `
+        <div class="service-status-card${e24 ? ' service-status-card--error' : ''}">
+            <div class="service-card-header">
+                <span class="service-title">${esc(componentLabel(key))}</span>
+                ${badge}
+            </div>
+            <p style="font-size: 0.95rem; color: var(--color-text-secondary); line-height: 1.5;">
+                ${e24
+                    ? `${esc(num(e24))} خطأ في ${esc(num(sig.groups_24h))} مجموعة خلال 24 ساعة${e1 ? ` · ${esc(num(e1))} في الساعة الأخيرة` : ''}`
+                    : 'لم يرصد متتبّع الأخطاء أي خطأ نشط لهذا المكوّن خلال آخر 24 ساعة.'}
+            </p>
+            ${sig?.latest_message ? `<p style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; overflow-wrap: anywhere;">${esc(truncate(redactSecrets(sig.latest_message), 140))}</p>` : ''}
+            <div class="service-card-footer">
+                <span>${sig?.latest_at ? 'آخر خطأ ' + esc(formatCairo(sig.latest_at)) : '—'}</span>
+                <span dir="ltr">${sig?.latest_source_key ? esc(sourceLabel(sig.latest_source_key)) : ''}</span>
+            </div>
+            ${key === 'hub-agent-runtime' ? '<p style="font-size: 0.85rem; color: var(--color-text-secondary); margin: 0.6rem 0 0;">Agent Hub متوقف مؤقتًا: لا فحص مباشر ولا تشغيل — الإشارة من الأخطاء المرصودة فقط.</p>' : ''}
+        </div>`;
+    }).join('');
+}
+
+/** فحص مباشر من متصفح المالك، بمهلة، وبلا تسجيل فشله كخطأ موقع. */
+async function probeOne(label, run) {
+    const started = performance.now();
+    try {
+        const detail = await run();
+        return { label, ok: true, ms: Math.round(performance.now() - started), detail };
+    } catch (err) {
+        return { label, ok: false, ms: Math.round(performance.now() - started),
+                 detail: friendlyError(err) || 'فشل الفحص' };
+    }
+}
+
+function withTimeout(promise, ms = 6000) {
+    return Promise.race([promise, new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('انتهت مهلة الفحص (6 ثوانٍ)')), ms))]);
+}
+
+async function runProbes() {
+    const el = $('probesList');
+    if (!el) return;
+    el.innerHTML = loadingBlock();
+    const base = supabase.supabaseUrl || '';
+    const results = await Promise.all([
+        probeOne('API الرئيسية (REST)', async () => {
+            const { error, count } = await withTimeout(supabase
+                .from('services').select('id', { count: 'exact', head: true }));
+            if (error) throw error;
+            return `استجابت القاعدة (${num(count)} خدمة مسجّلة)`;
+        }),
+        probeOne('المصادقة', async () => {
+            if (!base) throw new Error('عنوان Supabase غير معروف في الصفحة');
+            const res = await withTimeout(fetch(`${base}/auth/v1/health?__status_probe=1`, {
+                headers: supabase.supabaseKey ? { apikey: supabase.supabaseKey } : {},
+                cache: 'no-store'
+            }));
+            if (!res.ok) throw new Error(`ردّت خدمة المصادقة بـ HTTP ${res.status}`);
+            return 'خدمة المصادقة تستجيب';
+        }),
+        probeOne('لوحة واتساب (wa.mad3oom.com)', async () => {
+            // no-cors: الرد معتم، لكن نجاح الطلب يثبت الوصول للخادم.
+            await withTimeout(fetch('https://wa.mad3oom.com/dashboard.html?__status_probe=1', {
+                mode: 'no-cors', cache: 'no-store'
+            }));
+            return 'الخادم قابل للوصول من متصفحك (لا يثبت سلامة تسجيل الدخول)';
+        })
+    ]);
+    const checkedAt = formatCairo(new Date().toISOString());
+    el.innerHTML = results.map(r => `
+        <div class="service-status-card${r.ok ? '' : ' service-status-card--error'}">
+            <div class="service-card-header">
+                <span class="service-title">${esc(r.label)}</span>
+                <span class="status-badge ${r.ok ? 'status-resolved' : 'status-danger'}">${r.ok ? 'يستجيب' : 'فشل الفحص'}</span>
+            </div>
+            <p style="font-size: 0.95rem; color: var(--color-text-secondary); line-height: 1.5; overflow-wrap: anywhere;">${esc(redactSecrets(r.detail))}</p>
+            <div class="service-card-footer">
+                <span>زمن الاستجابة ${esc(num(r.ms))} مللي ثانية</span>
+                <span>${esc(checkedAt)}</span>
+            </div>
+        </div>`).join('');
 }
 
 function renderServices() {
@@ -240,8 +389,8 @@ function renderServices() {
             ${sig ? `
             <div style="background: rgba(217, 83, 79, 0.08); border: 1px solid rgba(217, 83, 79, 0.35); border-radius: 0.75rem; padding: 0.75rem 1rem; margin: 0.75rem 0;">
                 <span class="status-badge status-danger">⚠️ ${esc(num(sig.errors_24h))} خطأ خلال 24 ساعة${(Number(sig.errors_1h) || 0) > 0 ? ` · ${esc(num(sig.errors_1h))} في الساعة الأخيرة` : ''}</span>
-                ${sig.latest_message ? `<p style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0.6rem 0 0; overflow-wrap: anywhere;">${esc(truncate(sig.latest_message, 140))}</p>` : ''}
-                ${sig.latest_at ? `<p style="font-size: 0.85rem; color: var(--color-text-secondary); font-weight: 600; margin: 0.4rem 0 0;">آخر خطأ ${esc(when(sig.latest_at))}</p>` : ''}
+                ${sig.latest_message ? `<p style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0.6rem 0 0; overflow-wrap: anywhere;">${esc(truncate(redactSecrets(sig.latest_message), 140))}</p>` : ''}
+                ${sig.latest_at ? `<p style="font-size: 0.85rem; color: var(--color-text-secondary); font-weight: 600; margin: 0.4rem 0 0;">آخر خطأ ${esc(formatCairo(sig.latest_at))}</p>` : ''}
             </div>` : ''}
             <label class="visually-hidden" for="svc-${esc(s.id)}">تغيير حالة ${esc(s.name)}</label>
             <select class="form-control service-status-select" id="svc-${esc(s.id)}" data-service="${esc(s.id)}" data-previous="${esc(s.status)}">
@@ -262,12 +411,12 @@ function renderServices() {
  * وإن تجاوز 7 أيام يُوسم «بيانات قديمة».
  */
 function footerTime(s, sig) {
-    if (sig?.latest_at) return `⚠️ آخر خطأ ${esc(when(sig.latest_at))}`;
+    if (sig?.latest_at) return `⚠️ آخر خطأ ${esc(formatCairo(sig.latest_at))}`;
     if (s.last_checked) {
         const stale = Date.now() - new Date(s.last_checked).getTime() > STALE_AFTER_MS;
         return stale
             ? `بيانات قديمة منذ ${esc(day(s.last_checked))}`
-            : `آخر تحديث يدوي ${esc(when(s.last_checked))}`;
+            : `آخر تحديث يدوي ${esc(formatCairo(s.last_checked))}`;
     }
     return '—';
 }
@@ -291,7 +440,7 @@ function renderReports() {
                 <span class="status-badge status-danger">${esc(num(row.report_count))} عميل متأثر</span>
             </div>
             <p style="font-size: 0.9rem; color: var(--color-text-secondary); margin-bottom: 1rem;">
-                أول بلاغ ${esc(when(row.first_reported))} · آخر بلاغ ${esc(when(row.last_reported))}
+                أول بلاغ ${esc(formatCairo(row.first_reported))} · آخر بلاغ ${esc(formatCairo(row.last_reported))}
             </p>
             <ul style="margin: 0; padding-inline-start: 1.25rem; color: var(--color-text-secondary); font-size: 0.9rem;">
                 ${reporters.slice(0, 10).map(r => `
@@ -321,19 +470,19 @@ function renderConsoleErrors() {
     el.innerHTML = rows.map(e => {
         const serviceName = serviceNameForKey(e.service_key);
         const meta = [
-            serviceName ? `الخدمة: ${serviceName}` : '',
+            e.component_key ? `المكوّن: ${componentLabel(e.component_key)}` : (serviceName ? `الخدمة: ${serviceName}` : ''),
             e.type ? `النوع: ${e.type}` : '',
-            e.first_seen ? `أول ظهور ${when(e.first_seen)}` : '',
-            e.last_seen ? `آخر ظهور ${when(e.last_seen)}` : ''
+            e.first_seen ? `أول ظهور ${formatCairo(e.first_seen)}` : '',
+            e.last_seen ? `آخر ظهور ${formatCairo(e.last_seen)}` : ''
         ].filter(Boolean).join(' · ');
         const source = [
-            e.file_name ? `📄 ${e.file_name}` : '',
-            e.page_url ? truncate(e.page_url, 80) : ''
+            e.source_key ? sourceLabel(e.source_key) : (e.file_name ? sourceLabel(e) : ''),
+            e.page_url ? truncate(String(e.page_url).replace(/[?#].*$/, ''), 80) : ''
         ].filter(Boolean).join(' — ');
         return `
         <div class="incident-entry active">
             <div class="incident-entry-header">
-                <span style="font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere;">${esc(truncate(e.message || 'خطأ بدون رسالة', 160))}</span>
+                <span style="font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere;">${esc(truncate(redactSecrets(e.message || 'خطأ بدون رسالة'), 160))}</span>
                 <span class="status-badge status-danger">${esc(num(e.count))} مرة</span>
             </div>
             ${meta ? `<p style="font-size: 0.9rem; color: var(--color-text-secondary); margin-bottom: 0.5rem;">${esc(meta)}</p>` : ''}
@@ -359,13 +508,14 @@ function renderIncidents() {
                 </span>
             </div>
             <p style="font-size: 1rem; color: var(--color-text-secondary); margin-bottom: 1rem; line-height: 1.6;">${esc(inc.description || '')}</p>
-            <div style="font-size: 0.85rem; color: #999; font-weight: 600;">🗓️ ${esc(when(inc.created_at))}</div>
+            <div style="font-size: 0.85rem; color: #999; font-weight: 600;">🗓️ ${esc(formatCairo(inc.created_at))}</div>
         </div>`).join('');
 }
 
 function renderAll() {
     renderKpis();
     renderGlobal();
+    renderComponents();
     renderServices();
     renderReports();
     renderConsoleErrors();
@@ -388,6 +538,11 @@ async function setServiceStatus(select) {
     }
     if (error) {
         say(friendlyError(error), 'error');
+        openModal({
+            title: 'تعذّر تحديث حالة الخدمة',
+            html: `<p>${esc(redactSecrets(friendlyError(error)))}</p>
+                   <p>لم تتغيّر الحالة المسجّلة في القاعدة.</p>`
+        });
         if (previous) select.value = previous;
         return;
     }

@@ -197,7 +197,8 @@ export const serviceStatusManager = {
         return {
             operational: services.filter(s => s.status === 'operational').length,
             degraded: services.filter(s => s.status === 'degraded').length,
-            down: services.filter(s => s.status === 'down').length,
+            down: services.filter(s => s.status === 'down' || s.status === 'partial_outage').length,
+            maintenance: services.filter(s => s.status === 'maintenance').length,
             total: services.length
         };
     }

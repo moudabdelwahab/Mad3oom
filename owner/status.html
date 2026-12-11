@@ -151,6 +151,7 @@
                 </div>
             </header>
             <div class="kpi-grid" id="statusKpis" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            <p class="owner-meta" id="statusUpdated" aria-live="polite"></p>
 
             <div class="global-status-banner" id="globalBanner">
                 <div class="status-icon-wrapper bg-success-light" id="globalIcon">
@@ -161,6 +162,22 @@
                     <p id="globalDesc" style="color: var(--color-text-secondary); font-weight: 600; font-size: 1.05rem;">نراقب الخدمات باستمرار لضمان أفضل تجربة مستخدم.</p>
                 </div>
             </div>
+
+            <section class="panel" aria-labelledby="componentsHeading">
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="componentsHeading">المكوّنات المراقبة</h2>
+                    <p class="panel-subtitle">إشارة أخطاء حقيقية آخر 24 ساعة لكل مكوّن — «لا أخطاء مرصودة» لا تعني إثبات سلامة، وAgent Hub متوقف مؤقتًا فلا يُفحص مباشرة.</p>
+                </div></div>
+                <div class="services-container" id="componentsList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            </section>
+
+            <section class="panel" aria-labelledby="probesHeading">
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="probesHeading">فحص مباشر من متصفحك</h2>
+                    <p class="panel-subtitle">قياس فعلي لحظة فتح الصفحة أو التحديث: API الرئيسية، المصادقة، ووصول لوحة واتساب.</p>
+                </div></div>
+                <div class="services-container" id="probesList" aria-live="polite"><div class="skeleton skeleton-card"></div></div>
+            </section>
 
             <section class="panel" aria-labelledby="servicesHeading">
                 <div class="panel-header"><div>

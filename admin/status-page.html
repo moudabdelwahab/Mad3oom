@@ -185,9 +185,17 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
             </div>
             <div>
-                <h2 id="globalTitle" style="font-weight: 800; font-size: 1.5rem; margin-bottom: 0.4rem;">جميع الأنظمة تعمل بشكل مثالي</h2>
-                <p id="globalDesc" style="color: var(--color-text-secondary); font-weight: 600; font-size: 1.05rem;">نراقب الخدمات باستمرار لضمان أفضل تجربة مستخدم.</p>
+                <h2 id="globalTitle" style="font-weight: 800; font-size: 1.5rem; margin-bottom: 0.4rem;">جارٍ فحص حالة النظام…</h2>
+                <p id="globalDesc" style="color: var(--color-text-secondary); font-weight: 600; font-size: 1.05rem;">الحالة اليدوية المسجّلة وإشارة الأخطاء المرصودة آخر 24 ساعة.</p>
             </div>
+        </div>
+
+        <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+            <h2 class="section-title">المكوّنات المراقبة (أخطاء آخر 24 ساعة)</h2>
+            <a class="btn btn-outline btn-sm" href="/admin/errors.html">عرض كل الأخطاء</a>
+        </div>
+        <div class="services-container" id="componentsList" aria-live="polite">
+            <div class="section-card" style="grid-column: 1/-1; text-align: center; padding: 2rem;">جارٍ تحميل إشارة الأخطاء…</div>
         </div>
 
         <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
@@ -233,6 +241,9 @@
         import { serviceStatusManager } from '/service-status.js';
         import { supabase } from '/api-config.js';
         import { checkAdminAuth } from '/assets/js/admin/auth.js';
+        import { errorService } from '/error-service.js';
+        import { WATCHED_COMPONENTS, componentLabel, formatCairo, redactSecrets }
+            from '/assets/js/site-errors-model.js';
 
         // Initialize Admin Sidebar
         initSidebar();
@@ -244,17 +255,46 @@
         if (!adminUser) throw new Error('Admin access required — status-page load stopped after guard.');
 
         let currentFilter = 'all';
+        let lastServices = null;
+        let componentErrors24 = null; // null = لم تُجلب بعد/فشلت
+
+        function showModal(title, message) {
+            const root = document.getElementById('statusModalRoot');
+            root.innerHTML = `
+                <div style="position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:1rem;" id="statusModalOverlay">
+                    <div role="dialog" aria-modal="true" style="background:var(--color-surface);color:var(--color-text);border-radius:1rem;max-width:480px;width:100%;padding:1.75rem;">
+                        <h2 style="margin:0 0 .75rem;font-size:1.25rem;">${esc(title)}</h2>
+                        <p style="color:var(--color-text-secondary);line-height:1.7;overflow-wrap:anywhere;">${esc(redactSecrets(message))}</p>
+                        <button type="button" class="btn btn-primary btn-sm" id="statusModalClose">حسنًا</button>
+                    </div>
+                </div>`;
+            const close = () => { root.innerHTML = ''; };
+            document.getElementById('statusModalClose').onclick = close;
+            document.getElementById('statusModalOverlay').addEventListener('click', (e) => {
+                if (e.target.id === 'statusModalOverlay') close();
+            });
+        }
 
         async function refreshStatus() {
             try {
                 const services = await serviceStatusManager.fetchServices();
                 const incidents = await serviceStatusManager.fetchIncidents();
                 
+                lastServices = services;
                 renderServices(services);
                 renderIncidents(incidents);
                 updateGlobalUI(services);
             } catch (err) {
-                console.error('Error refreshing status:', err);
+                document.getElementById('servicesList').innerHTML = `
+                    <div class="section-card" style="grid-column: 1/-1; text-align: center; padding: 3rem;">
+                        <p style="color: var(--color-danger); font-weight: 700;">تعذّر جلب حالة الخدمات</p>
+                        <p style="color: var(--color-text-secondary);">${esc(redactSecrets(err.message || 'خطأ غير متوقع'))}</p>
+                        <button type="button" class="btn btn-primary btn-sm" id="statusRetry">إعادة المحاولة</button>
+                    </div>`;
+                document.getElementById('globalIcon').className = 'status-icon-wrapper bg-danger-light';
+                document.getElementById('globalTitle').textContent = 'تعذّر جلب حالة الخدمات';
+                document.getElementById('globalDesc').textContent = 'فشل الاتصال بخادم الحالة — جرّب إعادة المحاولة.';
+                document.getElementById('statusRetry').onclick = () => refreshStatus();
             }
         }
 
@@ -294,8 +334,8 @@
                     </select>
 
                     <div class="service-card-footer">
-                        <span>⏱️ ${s.response_time ? esc(String(s.response_time)) + 'ms' : '--'}</span>
-                        <span>${s.status_changed_at ? 'منذ ' + esc(new Date(s.status_changed_at).toLocaleDateString('ar-EG')) : ''}</span>
+                        <span>${s.last_checked ? 'آخر تحديث يدوي ' + esc(formatCairo(s.last_checked)) : 'لا تحديث يدوي مسجّل'}</span>
+                        <span>${s.status_changed_at ? 'منذ ' + esc(formatCairo(s.status_changed_at)) : ''}</span>
                     </div>
                 </div>
             `).join('');
@@ -303,19 +343,22 @@
 
         function renderIncidents(incidents) {
             const container = document.getElementById('incidentsContainer');
-            if (!incidents || incidents.length === 0) return;
+            if (!incidents || incidents.length === 0) {
+                container.innerHTML = '<div class="section-card" style="text-align: center; padding: 3rem;"><p style="color: var(--color-text-secondary); font-weight: 600;">لا توجد حوادث مسجلة حالياً</p></div>';
+                return;
+            }
 
             container.innerHTML = incidents.map(inc => `
                 <div class="incident-entry ${inc.status === 'resolved' ? 'resolved' : 'active'}">
                     <div class="incident-entry-header">
-                        <span style="font-weight: 800; font-size: 1.1rem; color: var(--color-heading);">${inc.title}</span>
+                        <span style="font-weight: 800; font-size: 1.1rem; color: var(--color-heading);">${esc(inc.title)}</span>
                         <span class="status-badge status-${inc.status === 'resolved' ? 'resolved' : 'danger'}">
                             ${inc.status === 'resolved' ? 'تم الحل' : 'نشط'}
                         </span>
                     </div>
-                    <p style="font-size: 1rem; color: var(--color-text-secondary); margin-bottom: 1rem; line-height: 1.6;">${inc.description}</p>
+                    <p style="font-size: 1rem; color: var(--color-text-secondary); margin-bottom: 1rem; line-height: 1.6;">${esc(inc.description || '')}</p>
                     <div style="font-size: 0.85rem; color: #999; font-weight: 600;">
-                        🗓️ ${new Date(inc.created_at).toLocaleString('ar-EG')}
+                        🗓️ ${esc(formatCairo(inc.created_at))}
                     </div>
                 </div>
             `).join('');
@@ -332,6 +375,16 @@
                 icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
                 title.textContent = 'انقطاع في بعض الخدمات';
                 desc.textContent = 'نعمل حالياً على إصلاح المشاكل التقنية واستعادة استقرار النظام.';
+            } else if (componentErrors24 > 0) {
+                icon.className = 'status-icon-wrapper bg-warning-light';
+                icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg>';
+                title.textContent = 'أخطاء مرصودة خلال آخر 24 ساعة';
+                desc.textContent = `رُصد ${componentErrors24} خطأ نشط خلال آخر 24 ساعة — راجع المكوّنات المراقبة وصفحة الأخطاء.`;
+            } else if (services.some(s => s.status === 'maintenance')) {
+                icon.className = 'status-icon-wrapper bg-warning-light';
+                icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg>';
+                title.textContent = 'صيانة مجدولة جارية';
+                desc.textContent = 'خدمة أو أكثر في حالة صيانة مجدولة بحسب الحالة اليدوية المسجّلة.';
             } else if (summary.degraded > 0) {
                 icon.className = 'status-icon-wrapper bg-warning-light';
                 icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg>';
@@ -340,8 +393,12 @@
             } else {
                 icon.className = 'status-icon-wrapper bg-success-light';
                 icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>';
-                title.textContent = 'جميع الأنظمة تعمل بشكل مثالي';
-                desc.textContent = 'نراقب الخدمات باستمرار لضمان أفضل تجربة مستخدم.';
+                title.textContent = componentErrors24 === 0
+                    ? 'لا أخطاء مرصودة ولا أعطال مسجّلة'
+                    : 'الحالات اليدوية مستقرة';
+                desc.textContent = componentErrors24 === null
+                    ? 'تعذّر جلب إشارة الأخطاء — الحالة المعروضة يدوية فقط ولا تثبت سلامة كل خدمة.'
+                    : 'غياب الأخطاء المرصودة لا يثبت سلامة كل خدمة.';
             }
         }
 
@@ -385,7 +442,7 @@
                 await refreshStatus();
             } catch (err) {
                 console.error('Error updating service status:', err);
-                alert('تعذّر تحديث حالة الخدمة: ' + (err.message || 'خطأ غير متوقع'));
+                showModal('تعذّر تحديث حالة الخدمة', (err.message || 'خطأ غير متوقع') + ' — لم تتغيّر الحالة المسجّلة.');
                 if (previous) select.value = previous;
             } finally {
                 select.disabled = false;
@@ -419,8 +476,8 @@
                             <span class="status-badge status-danger">${row.report_count} عميل متأثر</span>
                         </div>
                         <p style="font-size: 0.9rem; color: var(--color-text-secondary); margin-bottom: 1rem;">
-                            أول بلاغ ${esc(new Date(row.first_reported).toLocaleString('ar-EG'))}
-                            · آخر بلاغ ${esc(new Date(row.last_reported).toLocaleString('ar-EG'))}
+                            أول بلاغ ${esc(formatCairo(row.first_reported))}
+                            · آخر بلاغ ${esc(formatCairo(row.last_reported))}
                         </p>
                         <ul style="margin: 0; padding-inline-start: 1.25rem; color: var(--color-text-secondary); font-size: 0.9rem;">
                             ${reporters.slice(0, 10).map(r => `
@@ -451,13 +508,59 @@
             });
         });
 
+        async function refreshComponents() {
+            const el = document.getElementById('componentsList');
+            try {
+                const res = await errorService.fetchGroups({
+                    status: 'new', sinceHours: 24, limit: 100, offset: 0
+                });
+                const byKey = new Map();
+                for (const g of res.groups) {
+                    const cur = byKey.get(g.component_key) || { count: 0, groups: 0, last: null };
+                    cur.count += Number(g.count) || 0;
+                    cur.groups += 1;
+                    if (!cur.last || new Date(g.last_seen) > new Date(cur.last)) cur.last = g.last_seen;
+                    byKey.set(g.component_key, cur);
+                }
+                componentErrors24 = res.totalRows;
+                const keys = [...WATCHED_COMPONENTS,
+                    ...[...byKey.keys()].filter(k => !WATCHED_COMPONENTS.includes(k))];
+                el.innerHTML = keys.map(key => {
+                    const sig = byKey.get(key);
+                    return `
+                    <div class="service-status-card">
+                        <div class="service-card-header">
+                            <span class="service-title">${esc(componentLabel(key))}</span>
+                            <span class="status-badge ${sig ? 'status-danger' : 'status-resolved'}">${sig ? 'أخطاء خلال 24 ساعة' : 'لا أخطاء مرصودة (24 ساعة)'}</span>
+                        </div>
+                        <p style="font-size: 0.95rem; color: var(--color-text-secondary); line-height: 1.5;">
+                            ${sig ? `${sig.count} خطأ في ${sig.groups} مجموعة · آخر ظهور ${esc(formatCairo(sig.last))}`
+                                  : 'لم يرصد متتبّع الأخطاء خطأ نشطًا لهذا المكوّن خلال آخر 24 ساعة.'}
+                        </p>
+                    </div>`;
+                }).join('') + (res.totalGroups > res.groups.length
+                    ? '<p style="grid-column: 1/-1; color: var(--color-text-secondary); font-weight: 600;">تنبيه: مجموعات أكثر من المعروضة — العدّ لكل مكوّن جزئي، والإجمالي في صفحة الأخطاء.</p>' : '');
+            } catch (err) {
+                componentErrors24 = null;
+                el.innerHTML = `
+                    <div class="section-card" style="grid-column: 1/-1; text-align: center; padding: 2rem;">
+                        <p style="color: var(--color-danger); font-weight: 700;">تعذّر جلب إشارة أخطاء المكوّنات</p>
+                        <p style="color: var(--color-text-secondary);">${esc(redactSecrets(err.message || 'خطأ غير متوقع'))}</p>
+                    </div>`;
+            }
+            // البانر يعتمد على الإشارة: أعد حسابه إن كانت الخدمات محمّلة.
+            if (lastServices) updateGlobalUI(lastServices);
+        }
+
         // Initial fetch
         refreshStatus();
+        refreshComponents();
         refreshCustomerReports();
 
         // Listen for real-time changes
         serviceStatusManager.subscribeToServiceUpdates(() => refreshStatus());
     </script>
+    <div id="statusModalRoot"></div>
     <script type="module" src="/chat-widget.js"></script>
     <script type="module" src="/assets/js/muse-bubble.js"></script>
 </body>

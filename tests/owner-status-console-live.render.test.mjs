@@ -183,7 +183,7 @@ test('171: بطاقة الخدمة ذات الأخطاء تتصدّر بإطار
 test('171: الشارة العامة خطر «أخطاء كونسول نشطة الآن» عند أخطاء في الساعة الأخيرة', { skip: !chromiumPath }, async () => {
     const { page, context, errors } = await openPage(browser, baseUrl, 'status', fixtures171());
     await page.waitForSelector('#servicesList .service-status-card');
-    assert.match(await page.textContent('#globalTitle'), /أخطاء كونسول نشطة الآن/);
+    assert.match(await page.textContent('#globalTitle'), /أخطاء نشطة خلال الساعة الأخيرة/);
     assert.match(await page.textContent('#globalDesc'), /المصادقة/);
     assert.equal(await page.evaluate(() => document.getElementById('globalIcon').className.includes('bg-danger-light')), true);
     assert.deepEqual(errors, []);
@@ -262,7 +262,7 @@ test('171: حمولة قبل 171 (بلا مفتاحي الأخطاء) تُعرض
     assert.match(await page.textContent('#consoleErrorsContainer'), /بيانات أخطاء الكونسول غير متاحة بعد/);
     assert.doesNotMatch(await page.textContent('#statusKpis'), /أخطاء كونسول/);
     // الشارة العامة تعود للمنطق اليدوي: كل الخدمات مستقرة.
-    assert.match(await page.textContent('#globalTitle'), /جميع الأنظمة تعمل بشكل مثالي/);
+    assert.match(await page.textContent('#globalTitle'), /لا أخطاء مرصودة ولا أعطال مسجّلة/);
     assert.equal(await page.locator('#servicesList .service-status-card').count(), 2);
     assert.equal(await noHorizontalScroll(page), true);
     assert.deepEqual(errors, []);
@@ -278,7 +278,7 @@ test('171: بمفاتيح 171 فارغة تظهر حالة «لا توجد أخ�
     const { page, context, errors } = await openPage(browser, baseUrl, 'status', fx);
     await page.waitForSelector('#servicesList .service-status-card');
     assert.match(await page.textContent('#consoleErrorsContainer'), /لا توجد أخطاء كونسول خلال آخر 24 ساعة/);
-    assert.match(await page.textContent('#globalTitle'), /جميع الأنظمة تعمل بشكل مثالي/);
+    assert.match(await page.textContent('#globalTitle'), /لا أخطاء مرصودة ولا أعطال مسجّلة/);
     assert.match(await page.textContent('#statusKpis'), /أخطاء كونسول \(24 ساعة\)/);
     assert.deepEqual(errors, []);
     await context.close();
