@@ -29,6 +29,11 @@ export const COMPANY_PAGES = Object.freeze({
     workspace:       { label: 'مساحة العمل' },
     continuity:      { label: 'الاستمرارية' },
     support:         { label: 'فتح تذكرة ومساعدة' },
+    // أقسام المحتوى (أمر محمود 2026-12-11): مجتمع مدعوم وقاعدة المعرفة
+    // والمدونة أقسام أصلية داخل اللوحة — متاحة لكل الأدوار افتراضيًا.
+    community:       { label: 'مجتمع مدعوم' },
+    knowledge:       { label: 'قاعدة المعرفة' },
+    blog:            { label: 'المدونة' },
     users:           { label: 'المستخدمون' },
     members:         { label: 'أعضاء الفريق' },
     customers:       { label: 'عملاء الشركة' },
@@ -74,6 +79,11 @@ export const COMPANY_GROUPS = Object.freeze([
         key: 'support', label: 'الدعم والتذاكر',
         description: 'مساحة عمل تجمع مسارَي التذاكر وصندوق الرسائل، وتذاكرك مع فريق مدعوم، وطلبات عملاء شركتك، واستمرارية المتابعة، وفتح تذكرة جديدة.',
         pages: ['workspace', 'tickets', 'customerTickets', 'inbox', 'continuity', 'support']
+    },
+    {
+        key: 'content', label: 'المحتوى',
+        description: 'مجتمع مدعوم وقاعدة المعرفة والمدونة — محتوى مدعوم يُقرأ داخل لوحة شركتك، بلا مغادرة اللوحة.',
+        pages: ['community', 'knowledge', 'blog']
     },
     {
         key: 'team', label: 'الفريق والصلاحيات',

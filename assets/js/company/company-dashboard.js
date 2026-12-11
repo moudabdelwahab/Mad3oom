@@ -66,6 +66,11 @@ import { initCompanyWorkspace, loadCompanyWorkspace } from '/assets/js/company/c
 import { initCompanyContinuity, loadCompanyContinuity } from '/assets/js/company/company-continuity.js';
 import { initCompanyCustomerHistory, loadCompanyCustomerHistory } from '/assets/js/company/company-customer-history.js';
 import { initCompanyTeamPerformance, loadCompanyTeamPerformance } from '/assets/js/company/company-team-performance.js';
+// أقسام المحتوى (أمر محمود 2026-12-11): مجتمع مدعوم وقاعدة المعرفة والمدونة
+// أقسام أصلية داخل اللوحة — قراءة فوق الوحدات المشتركة، بلا تنقّل خارجها.
+import { initCompanyCommunity, loadCompanyCommunity } from '/assets/js/company/company-community.js';
+import { initCompanyKnowledge, loadCompanyKnowledge } from '/assets/js/company/company-knowledge.js';
+import { initCompanyBlog, loadCompanyBlog } from '/assets/js/company/company-blog.js';
 import {
     COMPANY_ROUTES, routeFromHash, isUnknownHash, pageAvailable, breadcrumbFor, pageHeadFor, COMPANY_PAGES
 } from '/assets/js/company/company-routes.js';
@@ -226,6 +231,9 @@ async function init() {
     initCompanyIntegrations({ members: () => companyMembers });
     initCompanyStore({ getViewerRole: () => viewerRole, oauthCompletion });
     initCompanySupport({ onCreated: onTicketCreated });
+    initCompanyCommunity();
+    initCompanyKnowledge();
+    initCompanyBlog();
     initCompanyNotifications({
         onNavigate: showSection,
         onOpenTicket: openTicketInItsStream
@@ -330,6 +338,11 @@ const LOADERS = {
     customerHistory: () => loadCompanyCustomerHistory().then(ok => { if (!ok) loadedOnce.delete('customerHistory'); }),
     teamPerformance: () => loadCompanyTeamPerformance().then(ok => { if (!ok) loadedOnce.delete('teamPerformance'); }),
     support: () => loadCompanySupport(),
+    // أقسام المحتوى: بنمط فشل المرحلة ب — الفشل يمسح القسم من loadedOnce
+    // فيُعاد تحميله عند فتحه مجددًا.
+    community: () => loadCompanyCommunity().then(ok => { if (!ok) loadedOnce.delete('community'); }),
+    knowledge: () => loadCompanyKnowledge().then(ok => { if (!ok) loadedOnce.delete('knowledge'); }),
+    blog: () => loadCompanyBlog().then(ok => { if (!ok) loadedOnce.delete('blog'); }),
     users: () => loadUsersPage(),
     members: () => ensureMembers(),
     customers: () => loadCustomersPage(),

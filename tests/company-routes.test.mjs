@@ -39,12 +39,12 @@ test('كل صفحة في مجال واحد بالضبط، ولها اسم وحا
     assert.equal(COMPANY_ROUTES.length, Object.keys(COMPANY_PAGES).length);
 });
 
-test('المجالات الأحد عشر كما في هيكل المعلومات (المتجر لحسابات المتاجر وحدها، والموارد البشرية للشركات المستحقة وحدها)', () => {
+test('المجالات الاثنا عشر كما في هيكل المعلومات (المتجر لحسابات المتاجر وحدها، والموارد البشرية للشركات المستحقة وحدها)', () => {
     assert.deepEqual(COMPANY_GROUPS.map(g => g.label), [
-        'الرئيسية', 'المتجر', 'الدعم والتذاكر', 'الفريق والصلاحيات', 'الموارد البشرية', 'الاشتراك والفوترة',
+        'الرئيسية', 'المتجر', 'الدعم والتذاكر', 'المحتوى', 'الفريق والصلاحيات', 'الموارد البشرية', 'الاشتراك والفوترة',
         'التكاملات وواجهة API', 'التقارير والنشاط', 'الإشعارات', 'حساب الشركة', 'حسابي والأمان'
     ]);
-    assert.equal(COMPANY_GROUPS.length, 11);
+    assert.equal(COMPANY_GROUPS.length, 12);
     assert.deepEqual(groupOf('hrEmployees').pages, ['hrOverview', 'hrEmployees', 'hrDepartments', 'hrImport', 'hrLeave']);
     // بيانات الشركة منفصلة عن الحساب الشخصي
     assert.notEqual(groupOf('company').key, groupOf('profile').key);
@@ -95,7 +95,8 @@ test('الإتاحة حسب الدور: صفحات المدير لا تظهر ل
     // صفحات الجميع
     for (const page of ['overview', 'tickets', 'customerTickets', 'support', 'members', 'entitlements',
                         'refundPolicy', 'usage', 'integrations', 'reports', 'activity', 'notifications', 'company',
-                        'profile', 'security', 'workspace', 'continuity', 'customerHistory']) {
+                        'profile', 'security', 'workspace', 'continuity', 'customerHistory',
+                        'community', 'knowledge', 'blog']) {
         assert.equal(pageAvailable(page, { viewerRole: 'agent' }), true, page);
     }
     assert.equal(pageAvailable('nope', { viewerRole: 'admin' }), false);
@@ -111,6 +112,21 @@ test('الأقسام الخمسة من لوحة الإدارة: مكانها ف�
     for (const page of ['workspace', 'continuity', 'customerHistory', 'teamPerformance']) {
         assert.equal(routeFromHash(`#${page}`), page);
     }
+});
+
+test('أقسام المحتوى: مجالها بعد الدعم، ومسارها وشقيقاتها، وروابطها', () => {
+    // أمر محمود 2026-12-11: مجتمع مدعوم وقاعدة المعرفة والمدونة أقسام
+    // أصلية داخل اللوحة في مجال «المحتوى» بعد «الدعم والتذاكر».
+    for (const page of ['community', 'knowledge', 'blog']) {
+        assert.equal(groupOf(page).key, 'content', `${page} خارج مجال المحتوى`);
+        assert.equal(routeFromHash(`#${page}`), page);
+    }
+    assert.deepEqual(breadcrumbFor('community'), ['لوحة الشركة', 'المحتوى', 'مجتمع مدعوم']);
+    assert.deepEqual(breadcrumbFor('knowledge'), ['لوحة الشركة', 'المحتوى', 'قاعدة المعرفة']);
+    assert.deepEqual(breadcrumbFor('blog'), ['لوحة الشركة', 'المحتوى', 'المدونة']);
+    // للجميع: موظف الدعم يرى الشقيقات الثلاث في رأس المجال
+    assert.deepEqual(siblingsOf('community', { viewerRole: 'agent' }), ['community', 'knowledge', 'blog']);
+    assert.deepEqual(siblingsOf('blog', { viewerRole: 'admin' }), ['community', 'knowledge', 'blog']);
 });
 
 test('صندوق الرسائل لا يظهر إلا حين ترد القاعدة بصندوق', () => {

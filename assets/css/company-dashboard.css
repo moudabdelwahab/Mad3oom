@@ -1545,3 +1545,16 @@ body.company-app .view-tab-close:hover { color: var(--danger, #b42318); }
     body.company-app .company-workspace-split.is-row { flex-direction: column; }
     body.company-app .company-workspace-split.is-row > .company-workspace-divider { cursor: row-resize; }
 }
+
+/* ── أقسام المحتوى: متن مقال المدونة والمعرفة داخل اللوحة ─────────────── */
+body.company-app .company-blog-body { line-height: 1.9; overflow-wrap: anywhere; }
+body.company-app .company-blog-body .blog-heading,
+body.company-app .article-heading { margin: 1.2em 0 .5em; font-size: 1.15rem; }
+body.company-app .company-blog-body p { margin: 0 0 1em; }
+body.company-app .company-blog-body .blog-list { margin: 0 0 1em; padding-inline-start: 1.4em; }
+body.company-app .company-blog-body .blog-quote { margin: 0 0 1em; padding: .5em 1em; border-inline-start: 3px solid var(--color-border); color: var(--color-text-secondary, inherit); }
+body.company-app .company-blog-body .blog-code { overflow-x: auto; padding: .75em 1em; border: 1px solid var(--color-border); border-radius: 8px; direction: ltr; text-align: left; }
+body.company-app .company-blog-body .blog-code-inline { padding: 0 .3em; border-radius: 4px; background: var(--color-surface-muted, rgba(127,127,127,.15)); }
+body.company-app .company-blog-body .blog-figure { margin: 0 0 1em; }
+body.company-app .company-blog-body .blog-figure img { max-width: 100%; height: auto; border-radius: 8px; }
+body.company-app .company-blog-body .blog-rule { border: 0; border-top: 1px solid var(--color-border); margin: 1.5em 0; }

@@ -30,6 +30,9 @@ const COMPANY_SURFACE = [
     'assets/js/company/company-workspace.js',
     'assets/js/company/company-workspace-model.js',
     'assets/js/company/company-support.js',
+    'assets/js/company/company-community.js',
+    'assets/js/company/company-knowledge.js',
+    'assets/js/company/company-blog.js',
     'assets/js/company/company-notifications.js',
     'assets/js/company/company-account.js',
     'assets/js/company/company-data.js',
@@ -127,6 +130,13 @@ const FUNCTION_INVENTORY = [
     { name: 'أداء الفريق',      section: 'teamPerformance' },
     { name: 'مركز الدعم',       section: 'support' },
     { name: 'مقالات المساعدة',  section: 'support' },
+    // أقسام المحتوى (أمر محمود 2026-12-11): قرار استبعاد «مجتمع مدعوم»
+    // السابق («مساحة مستخدمين أفراد») انعكس — صارت أقسامًا أصلية داخل
+    // اللوحة مع قاعدة المعرفة والمدونة. «مقالات المساعدة» تبقى في support
+    // لأن قسم الدعم ما زال يعرض المقالات داخله.
+    { name: 'مجتمع مدعوم',      section: 'community' },
+    { name: 'قاعدة المعرفة',    section: 'knowledge' },
+    { name: 'المدونة',          section: 'blog' },
     { name: 'حالة النظام',      section: 'support' },
     { name: 'الإشعارات',        section: 'notifications' },
     { name: 'الملف الشخصي',     section: 'profile' },
@@ -142,7 +152,6 @@ const FUNCTION_INVENTORY = [
     { name: 'الاستهلاك والحدود', section: 'usage' },
     { name: 'المكافآت والنقاط',  dropped: 'برنامج ولاء فردي لا معنى له لكيان شركة' },
     { name: 'الشارات',           dropped: 'إنجازات فردية' },
-    { name: 'مجتمع مدعوم',       dropped: 'مساحة مستخدمين أفراد' },
     { name: 'خارطة الطريق',      dropped: 'محتوى منتج عام، ليس وظيفة حساب' },
     { name: 'المحادثة الفورية',  dropped: 'قناة دعم فردية — دعم الشركة عبر التذاكر بأثر موثّق' }
 ];
@@ -187,7 +196,8 @@ test('كل قسم معلَن له حاوية في الصفحة ومُحمِّل 
     for (const section of ['overview', 'tickets', 'customerTickets', 'inbox', 'workspace', 'support', 'notifications',
                            'users', 'members', 'customers', 'permissions', 'accessLog', 'usage', 'company',
                            'api', 'integrations', 'reports', 'activity', 'profile', 'security',
-                           'continuity', 'customerHistory', 'teamPerformance']) {
+                           'continuity', 'customerHistory', 'teamPerformance',
+                           'community', 'knowledge', 'blog']) {
         assert.match(js, new RegExp(`${section}:\\s*\\(\\)\\s*=>`),
             `القسم ${section} بلا مُحمِّل — سيفتح فارغًا`);
     }
@@ -256,7 +266,11 @@ test('أقسام الشركة تُبنى فوق الوحدات المشتركة�
         // والمشترك الموجود — بلا نسخ لمنطق الإدارة أو التقارير
         'assets/js/company/company-continuity.js': ['company-data.js', 'company-continuity-model.js', 'fetchContinuityList'],
         'assets/js/company/company-customer-history.js': ['company-data.js', 'company-customer-history-model.js', 'byCustomer', 'transferRowInfo'],
-        'assets/js/company/company-team-performance.js': ['company-data.js', 'company-team-performance-model.js', 'sortRows', 'formatHours']
+        'assets/js/company/company-team-performance.js': ['company-data.js', 'company-team-performance-model.js', 'sortRows', 'formatHours'],
+        // أقسام المحتوى فوق الوحدات المشتركة القائمة — بلا نسخ لمنطقها
+        'assets/js/company/company-knowledge.js': ['help-data.js', 'fetchArticles', 'searchArticles', 'fetchArticle', 'fetchCategories'],
+        'assets/js/company/company-blog.js': ['blog-data.js', 'blog-model.js', 'fetchFeed', 'fetchPost'],
+        'assets/js/company/company-community.js': ['/api-config.js', 'increment_thread_views']
     };
 
     for (const [file, imports] of Object.entries(shared)) {

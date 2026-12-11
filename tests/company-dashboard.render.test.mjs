@@ -457,7 +457,8 @@ test('الأقسام الخمسة: أداء الفريق للمدير والمش
     const { page, context } = await openCompanyDashboard(browser, baseUrl,
         fixtures(agentPayload, { rpc: { my_account_kind: 'company_employee' } }));
 
-    for (const tab of ['workspace', 'continuity', 'customerHistory']) {
+    // أقسام المحتوى (مجتمع مدعوم/قاعدة المعرفة/المدونة) للجميع كذلك
+    for (const tab of ['workspace', 'continuity', 'customerHistory', 'community', 'knowledge', 'blog']) {
         assert.equal(await page.locator(`.sidebar-item[data-tab="${tab}"]`).isHidden(), false, `قسم ${tab} مخفي عن موظف الدعم`);
     }
     assert.equal(await page.locator('.sidebar-item[data-tab="teamPerformance"]').isHidden(), true, 'أداء الفريق ظاهر لموظف الدعم');
