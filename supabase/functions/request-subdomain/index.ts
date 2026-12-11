@@ -1,21 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const RESERVED = new Set([
-  "www", "api", "mail", "ftp", "admin", "app", "ns1", "ns2",
-  "mad3oom", "support", "help", "blog", "status", "cdn", "assets",
-  // تطبيقا Pi للمنصة نفسها (mainnet.mad3oom.com)
-  "mainnet", "testnet",
-]);
-
-const NAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-// ── Root domain ──────────────────────────────────────────────────────────────
-// Default is mad3oom.com. CLOUDFLARE_ZONE_ID must point at the mad3oom.com
-// zone, since the DNS record is created in that zone under this root.
-// SUBDOMAIN_ROOT_DOMAIN overrides it without a redeploy.
-// See docs/DOMAIN-MIGRATION.md.
-const ROOT_DOMAIN = Deno.env.get("SUBDOMAIN_ROOT_DOMAIN") ?? "mad3oom.com";
+import {
+  SUBDOMAIN_ROOT_DOMAIN as ROOT_DOMAIN,
+  validateSubdomainName,
+} from "../_shared/subdomain-root.js";
 
 function corsHeaders() {
   return {
@@ -30,18 +19,6 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders() });
 }
 
-function validateName(name: string): string | null {
-  if (!name || name.length < 2 || name.length > 63) {
-    return "الاسم يجب أن يكون بين 2 و 63 حرف";
-  }
-  if (!NAME_REGEX.test(name)) {
-    return "الاسم يجب أن يحتوي على حروف إنجليزية صغيرة وأرقام وشرطات فقط، ولا يبدأ أو ينتهي بشرطة";
-  }
-  if (RESERVED.has(name)) {
-    return "هذا الاسم محجوز، اختر اسمًا آخر";
-  }
-  return null;
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -75,7 +52,7 @@ Deno.serve(async (req: Request) => {
 
   const rawName = (payload.name ?? "").trim().toLowerCase();
 
-  const validationError = validateName(rawName);
+  const validationError = validateSubdomainName(rawName);
   if (validationError) {
     return jsonResponse({ error: validationError }, 400);
   }

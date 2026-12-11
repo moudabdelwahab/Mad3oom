@@ -346,13 +346,17 @@ test('the OAuth issuer and the metadata endpoints move together', () => {
   assert.match(disc, /service_documentation: issuer/);
 });
 
-test('the subdomain root domain is env-driven and defaults to mad3oom.com', () => {
+test('the subdomain root domain is md3.in from the shared module', () => {
+  // قرار محمود 2026-12-11: company.md3.in — لا متغير بيئة يعيد الجذر.
+  assert.match(read('supabase/functions/_shared/subdomain-root.js'),
+    /SUBDOMAIN_ROOT_DOMAIN = "md3\.in"/);
   for (const f of ['supabase/functions/create-subdomain/index.ts',
-                   'supabase/functions/request-subdomain/index.ts']) {
+                   'supabase/functions/request-subdomain/index.ts',
+                   'supabase/functions/manage-subdomain/index.ts']) {
     const src = read(f);
-    assert.match(src, /Deno\.env\.get\("SUBDOMAIN_ROOT_DOMAIN"\) \?\? "mad3oom\.com"/, f);
-    assert.doesNotMatch(codeOnly(src), /mad3oom\.online/,
-      `${f} still has a hard-coded .online literal in code`);
+    assert.match(src, /_shared\/subdomain-root\.js/, f);
+    assert.doesNotMatch(codeOnly(src), /mad3oom\.(online|com)/,
+      `${f} still has a hard-coded tenant root literal in code`);
   }
 });
 

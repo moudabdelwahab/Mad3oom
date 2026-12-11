@@ -1,16 +1,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { callerHas } from "../_shared/caller-authority.js";
+import {
+  SUBDOMAIN_ROOT_DOMAIN as ROOT_DOMAIN,
+  validateSubdomainName,
+  cloudflareZoneIdForDomain,
+} from "../_shared/subdomain-root.js";
 
-const ROOT_DOMAIN = "mad3oom.online";
 const VERCEL_CNAME_TARGET = "cname.vercel-dns.com";
-
-const RESERVED = new Set([
-  "www", "api", "mail", "ftp", "admin", "app", "ns1", "ns2",
-  "mad3oom", "support", "help", "blog", "status", "cdn", "assets",
-]);
-
-const NAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 function corsHeaders() {
   return {
@@ -25,18 +22,6 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders() });
 }
 
-function validateName(name: string): string | null {
-  if (!name || name.length < 2 || name.length > 63) {
-    return "الاسم يجب أن يكون بين 2 و 63 حرف";
-  }
-  if (!NAME_REGEX.test(name)) {
-    return "الاسم يجب أن يحتوي على حروف إنجليزية صغيرة وأرقام وشرطات فقط، ولا يبدأ أو ينتهي بشرطة";
-  }
-  if (RESERVED.has(name)) {
-    return "هذا الاسم محجوز، اختر اسمًا آخر";
-  }
-  return null;
-}
 
 async function createCloudflareRecord(
   cfToken: string,
@@ -209,7 +194,7 @@ Deno.serve(async (req: Request) => {
   if (action === "check_availability") {
     const rawName = (payload.name ?? "").trim().toLowerCase();
 
-    const validationError = validateName(rawName);
+    const validationError = validateSubdomainName(rawName);
     if (validationError) {
       return jsonResponse({ success: true, available: false, reason: validationError });
     }
@@ -376,13 +361,13 @@ Deno.serve(async (req: Request) => {
       reqRow.user_id,
       "تم رفض طلب النطاق الفرعي",
       finalNote
-        ? `تم رفض طلبك لإنشاء النطاق الفرعي ${reqRow.requested_name}.mad3oom.online. السبب: ${finalNote}`
-        : `تم رفض طلبك لإنشاء النطاق الفرعي ${reqRow.requested_name}.mad3oom.online.`
+        ? `تم رفض طلبك لإنشاء النطاق الفرعي ${reqRow.requested_name}.${ROOT_DOMAIN}. السبب: ${finalNote}`
+        : `تم رفض طلبك لإنشاء النطاق الفرعي ${reqRow.requested_name}.${ROOT_DOMAIN}.`
     );
 
     await logActivity(supabase, {
       subdomainId: null,
-      subdomainName: `${reqRow.requested_name}.mad3oom.online`,
+      subdomainName: `${reqRow.requested_name}.${ROOT_DOMAIN}`,
       action: "request_rejected",
       performedBy: callerData.user.id,
       performedByEmail: callerData.user.email ?? null,
@@ -416,7 +401,13 @@ Deno.serve(async (req: Request) => {
     }
 
     const approveCfToken = Deno.env.get("CLOUDFLARE_API_TOKEN")!;
-    const approveCfZoneId = Deno.env.get("CLOUDFLARE_ZONE_ID")!;
+    const approveCfZoneId = cloudflareZoneIdForDomain(
+      `${reqRow.requested_name}.${ROOT_DOMAIN}`,
+      (k) => Deno.env.get(k),
+    );
+    if (!approveCfZoneId) {
+      return jsonResponse({ error: "إعداد منطقة DNS لنطاق md3.in غير مكتمل، تواصل مع إدارة المنصة" }, 500);
+    }
     const approveVercelToken = Deno.env.get("VERCEL_API_TOKEN")!;
     const approveVercelProjectId = Deno.env.get("VERCEL_PROJECT_ID")!;
     const approveVercelTeamId = Deno.env.get("VERCEL_TEAM_ID");
@@ -425,7 +416,7 @@ Deno.serve(async (req: Request) => {
     const fullDomain = `${rawName}.${ROOT_DOMAIN}`;
 
     // تأكد مرة أخيرة إن الاسم لسه متاح وقت القبول الفعلي
-    const validationError = validateName(rawName);
+    const validationError = validateSubdomainName(rawName);
     if (validationError) {
       return jsonResponse({ error: validationError }, 400);
     }
@@ -539,7 +530,10 @@ Deno.serve(async (req: Request) => {
   }
 
   const cfToken = Deno.env.get("CLOUDFLARE_API_TOKEN")!;
-  const cfZoneId = Deno.env.get("CLOUDFLARE_ZONE_ID")!;
+  // منطقة النطاق الحالي نفسه (قد يكون قديمًا على .online)، ومنطقة الإنشاء
+  // الجديد على md3.in — لا تُخلط المنطقتان عند إعادة التسمية.
+  const cfZoneId = cloudflareZoneIdForDomain(existingRow.full_domain, (k) => Deno.env.get(k));
+  const newCfZoneId = cloudflareZoneIdForDomain(`x.${ROOT_DOMAIN}`, (k) => Deno.env.get(k));
   const vercelToken = Deno.env.get("VERCEL_API_TOKEN")!;
   const vercelProjectId = Deno.env.get("VERCEL_PROJECT_ID")!;
   const vercelTeamId = Deno.env.get("VERCEL_TEAM_ID");
@@ -692,7 +686,7 @@ Deno.serve(async (req: Request) => {
   if (action === "rename") {
     const newRawName = (payload.new_name ?? "").trim().toLowerCase();
 
-    const validationError = validateName(newRawName);
+    const validationError = validateSubdomainName(newRawName);
     if (validationError) {
       return jsonResponse({ error: validationError }, 400);
     }
@@ -712,10 +706,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const newFullDomain = `${newRawName}.${ROOT_DOMAIN}`;
+    if (!newCfZoneId) {
+      return jsonResponse({ error: "إعداد منطقة DNS لنطاق md3.in غير مكتمل، تواصل مع إدارة المنصة" }, 500);
+    }
 
     try {
       // 1) remove old DNS record + vercel domain (if currently active)
-      if (existingRow.cloudflare_record_id) {
+      // منطقة النطاق القديم قد لا تكون متاحة بعد الآن (.online) — عندها
+      // يُتخطى حذف DNS ويُزال نطاق Vercel فقط.
+      if (existingRow.cloudflare_record_id && cfZoneId) {
         await deleteCloudflareRecord(cfToken, cfZoneId, existingRow.cloudflare_record_id);
       }
       if (existingRow.vercel_added) {
@@ -723,13 +722,13 @@ Deno.serve(async (req: Request) => {
       }
 
       // 2) create new DNS record
-      const cfResult = await createCloudflareRecord(cfToken, cfZoneId, newRawName);
+      const cfResult = await createCloudflareRecord(cfToken, newCfZoneId, newRawName);
       if (!cfResult.ok) throw new Error(cfResult.error);
 
       // 3) add new vercel domain
       const vercelResult = await addVercelDomain(vercelToken, vercelProjectId, vercelTeamId, newFullDomain);
       if (!vercelResult.ok) {
-        await deleteCloudflareRecord(cfToken, cfZoneId, cfResult.recordId);
+        await deleteCloudflareRecord(cfToken, newCfZoneId, cfResult.recordId);
         throw new Error(vercelResult.error);
       }
 

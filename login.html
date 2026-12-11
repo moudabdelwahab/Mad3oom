@@ -1481,15 +1481,20 @@
   });
 
   const ROOT_DOMAIN      = 'mad3oom.com';
+  // نطاقات الشركات الفرعية على md3.in: company.md3.in (قرار 2026-12-11).
+  const TENANT_ROOT      = 'md3.in';
   const hostname         = window.location.hostname;
-  // نطاقات المنصة نفسها ليست نطاقات عملاء: www، وmainnet (تطبيق Pi Mainnet).
-  const PLATFORM_HOSTS   = ['www.' + ROOT_DOMAIN, 'mainnet.' + ROOT_DOMAIN];
-  const isSubdomain      = hostname.endsWith('.' + ROOT_DOMAIN) && !PLATFORM_HOSTS.includes(hostname);
-  const currentSubdomain = isSubdomain ? hostname.replace('.' + ROOT_DOMAIN, '') : null;
+  // خدمات المنصة نفسها على md3.in ليست نطاقات عملاء.
+  const PLATFORM_LABELS  = ['www', 'acc', 'aqar', 'emp', 'muajjer', 'social', 'stage', 'wa', 'sie'];
+  const tenantLabel      = hostname.endsWith('.' + TENANT_ROOT)
+    ? hostname.slice(0, -(TENANT_ROOT.length + 1))
+    : null;
+  const isSubdomain      = !!tenantLabel && !tenantLabel.includes('.') && !PLATFORM_LABELS.includes(tenantLabel);
+  const currentSubdomain = isSubdomain ? tenantLabel : null;
 
   if (currentSubdomain) {
     const banner = document.getElementById('subdomainBanner');
-    document.getElementById('subdomainBannerText').textContent = `${currentSubdomain}.${ROOT_DOMAIN}`;
+    document.getElementById('subdomainBannerText').textContent = `${currentSubdomain}.${TENANT_ROOT}`;
     banner.classList.add('show');
   }
 
@@ -1645,7 +1650,7 @@
         await supabase.auth.signOut();
         _handlingAuthManually = false;
         const hint = check.hint ? `\n${check.hint}` : '';
-        showToast(`هذا النطاق (${currentSubdomain}.${ROOT_DOMAIN}) ليس مرتبطاً بحسابك.${hint}`);
+        showToast(`هذا النطاق (${currentSubdomain}.${TENANT_ROOT}) ليس مرتبطاً بحسابك.${hint}`);
         return;
       }
     }
@@ -1750,7 +1755,7 @@
         _handlingAuthManually = false;
         if (check.status === 403) {
           const hint = check.hint ? `\n${check.hint}` : '';
-          showToast(`⚠️ فضلاً سجّل الدخول بالحساب المالك لـ ${currentSubdomain}.${ROOT_DOMAIN}${hint}`);
+          showToast(`⚠️ فضلاً سجّل الدخول بالحساب المالك لـ ${currentSubdomain}.${TENANT_ROOT}${hint}`);
         } else if (check.status === 404) {
           showToast('هذا النطاق الفرعي غير موجود أو تم حذفه');
         } else {

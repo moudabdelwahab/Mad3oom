@@ -1,23 +1,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { callerHas } from "../_shared/caller-authority.js";
+import {
+  SUBDOMAIN_ROOT_DOMAIN as ROOT_DOMAIN,
+  validateSubdomainName,
+  cloudflareZoneIdForDomain,
+} from "../_shared/subdomain-root.js";
 
-// ── Root domain ──────────────────────────────────────────────────────────────
-// Default is mad3oom.com. CLOUDFLARE_ZONE_ID must point at the mad3oom.com
-// zone, since the DNS record is created in that zone under this root.
-// SUBDOMAIN_ROOT_DOMAIN overrides it without a redeploy.
-// See docs/DOMAIN-MIGRATION.md.
-const ROOT_DOMAIN = Deno.env.get("SUBDOMAIN_ROOT_DOMAIN") ?? "mad3oom.com";
 const VERCEL_CNAME_TARGET = "cname.vercel-dns.com";
-
-const RESERVED = new Set([
-  "www", "api", "mail", "ftp", "admin", "app", "ns1", "ns2",
-  "mad3oom", "support", "help", "blog", "status", "cdn", "assets",
-  // تطبيقا Pi للمنصة نفسها (mainnet.mad3oom.com)
-  "mainnet", "testnet",
-]);
-
-const NAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 function corsHeaders() {
   return {
@@ -105,19 +95,19 @@ Deno.serve(async (req: Request) => {
   if (!rawName) {
     return jsonResponse({ error: "اسم الجهة مطلوب" }, 400);
   }
-  if (rawName.length < 2 || rawName.length > 63) {
-    return jsonResponse({ error: "الاسم يجب أن يكون بين 2 و 63 حرف" }, 400);
-  }
-  if (!NAME_REGEX.test(rawName)) {
-    return jsonResponse({
-      error: "الاسم يجب أن يحتوي على حروف إنجليزية صغيرة وأرقام وشرطات فقط، ولا يبدأ أو ينتهي بشرطة",
-    }, 400);
-  }
-  if (RESERVED.has(rawName)) {
-    return jsonResponse({ error: "هذا الاسم محجوز، اختر اسمًا آخر" }, 400);
+  const validationError = validateSubdomainName(rawName);
+  if (validationError) {
+    return jsonResponse({ error: validationError }, 400);
   }
 
   const fullDomain = `${rawName}.${ROOT_DOMAIN}`;
+
+  // فشل مغلق قبل أي كتابة: منطقة md3.in في Cloudflare يجب أن تكون مضبوطة
+  // صراحةً، وإلا قد يُنشأ سجل DNS في منطقة نطاق آخر.
+  const cfZoneId = cloudflareZoneIdForDomain(fullDomain, (k) => Deno.env.get(k));
+  if (!cfZoneId) {
+    return jsonResponse({ error: "إعداد منطقة DNS لنطاق md3.in غير مكتمل، تواصل مع إدارة المنصة" }, 500);
+  }
   const requesterIp =
     req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
     req.headers.get("cf-connecting-ip") ||
@@ -160,7 +150,6 @@ Deno.serve(async (req: Request) => {
   try {
     // ---- Step 1: Cloudflare DNS record ----
     const cfToken = Deno.env.get("CLOUDFLARE_API_TOKEN")!;
-    const cfZoneId = Deno.env.get("CLOUDFLARE_ZONE_ID")!;
 
     const cfRes = await fetch(
       `https://api.cloudflare.com/client/v4/zones/${cfZoneId}/dns_records`,
