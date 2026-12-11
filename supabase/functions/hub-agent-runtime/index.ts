@@ -40,8 +40,12 @@ import { executeHermes as executeHermesAdapter } from "./hermes-adapter.js";
 
 const CORS_HEADERS: Record<string, string> = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-scheduler-secret",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-scheduler-secret, x-request-id",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    // تخزين مؤقت لرد preflight يومًا كاملًا: يقلّل طلبات OPTIONS التي قد
+    // تفشل شبكيًا قبل وصول POST أصلًا (حادثتا 2026-12-11). المتصفحات قد
+    // تقيّد القيمة بسقفها الخاص — لا ضرر.
+    "Access-Control-Max-Age": "86400",
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -70,7 +74,7 @@ async function resolveCaller(req: Request, body: Record<string, any>): Promise<C
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
     if (!token) return null;
     if (SERVICE_ROLE_KEY && token === SERVICE_ROLE_KEY) {
-        return { internal: true, userId: body.user_id || null, isAdmin: true };
+        return { internal: true, userId: null, isAdmin: false }; // D-11 system actor
     }
     const userClient = createClient(SUPABASE_URL, ANON_KEY, {
         global: { headers: { Authorization: authHeader } },
@@ -316,7 +320,7 @@ Deno.serve(async (req: Request) => {
             }
             const result = await handleHubRuntime({
                 adminClient,
-                caller: caller ? { userId: caller.userId, isAdmin: caller.isAdmin } : { userId: null, isAdmin: true },
+                caller: caller ? { userId: caller.userId, isAdmin: caller.isAdmin } : { userId: null, isAdmin: false }, // D-11 scheduler not admin
                 isScheduler: true,
                 nowMs: () => Date.now(),
                 random: Math.random,

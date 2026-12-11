@@ -3051,25 +3051,79 @@ function serverTaskAgentOptions() {
     return opts;
 }
 
+/** إجراءات قراءة خالصة: إعادة محاولتها بعد فشل شبكي آمنة (بلا أثر جانبي). */
+const HUB_READ_ACTIONS = new Set([
+    "list_tasks", "get_task", "list_executions", "list_messages",
+    "list_approvals", "hermes_status", "mimo_status", "list_activity",
+    "memory_list", "memory_get", "memory_search", "memory_list_permissions",
+    "memory_check_access", "list_tools", "check_tool", "get_usage",
+    "list_budgets", "list_integrations",
+]);
+function isHubReadAction(action) { return HUB_READ_ACTIONS.has(String(action || "")); }
+/** مهلة العميل لكل إجراء: التنفيذ قد ينادي مزوّدًا حتى 120 ثانية على الخادم. */
+function hubRuntimeTimeoutMs(action) {
+    if (action === "execute" || action === "run_strategy") return 170000;
+    if (isHubReadAction(action)) return 30000;
+    return 60000;
+}
 async function callHubRuntime(body) {
-    let session = null;
-    try { session = (await supabase.auth.getSession()).data?.session || null; } catch (e) { session = null; }
-    if (!session?.access_token) return { data: null, error: "لا جلسة دخول — سجّل الدخول أولاً." };
-    let res;
-    try {
-        res = await fetch(HUB_RUNTIME_URL(), {
-            method: "POST",
-            headers: { "Content-Type": "application/json", apikey: supabase.supabaseKey, Authorization: `Bearer ${session.access_token}` },
-            body: JSON.stringify(body),
-        });
-    } catch (e) {
-        return { data: null, error: "تعذّر الوصول إلى الخادم: " + (e?.message || "خطأ في الشبكة.") };
+    const action = String(body?.action || "");
+    const readOnly = isHubReadAction(action);
+    // محاولتان للقراءة (فشل شبكي عابر لا يُسقط القسم)، وواحدة للكتابة
+    // حتى لا يتكرر إنشاء/تنفيذ/إرسال. 401 وحده يُعاد بعد تجديد الجلسة
+    // لأن الطلب لم يُنفَّذ أصلًا عند رفض المصادقة.
+    const maxAttempts = readOnly ? 3 : 1;
+    let refreshed = false;
+    let lastNetworkError = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        let session = null;
+        try { session = (await supabase.auth.getSession()).data?.session || null; } catch (e) { session = null; }
+        if (!session?.access_token) return { data: null, error: "لا جلسة دخول — سجّل الدخول أولاً." };
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), hubRuntimeTimeoutMs(action)) : null;
+        let res;
+        try {
+            res = await fetch(HUB_RUNTIME_URL(), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json", apikey: supabase.supabaseKey,
+                    Authorization: `Bearer ${session.access_token}`,
+                    "x-request-id": (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `ui-${Date.now()}-${attempt}`),
+                },
+                body: JSON.stringify(body),
+                ...(controller ? { signal: controller.signal } : {}),
+            });
+        } catch (e) {
+            lastNetworkError = e;
+            if (attempt < maxAttempts) {
+                await new Promise((r) => setTimeout(r, 800 * attempt));
+                continue;
+            }
+            const timedOut = e?.name === "AbortError";
+            return { data: null, error: timedOut
+                ? `انتهت مهلة الاتصال بالخادم (${Math.round(hubRuntimeTimeoutMs(action) / 1000)} ثانية) — أعد المحاولة.`
+                : "تعذّر الوصول إلى الخادم: " + (e?.message || "خطأ في الشبكة.") };
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+        let data = null;
+        try { data = await res.json(); } catch (e) { data = null; }
+        if (res.status === 401 && !refreshed && (attempt < maxAttempts || !readOnly)) {
+            refreshed = true;
+            try {
+                const { data: refreshedData } = await supabase.auth.refreshSession();
+                if (refreshedData?.session?.access_token) {
+                    // إعادة واحدة بجلسة مجدَّدة — حتى للكتابة، فالطلب رُفض قبل التنفيذ.
+                    if (!readOnly) { /* تُنفَّذ الحلقة مرة إضافية عبر attempt-- */ attempt--; }
+                    continue;
+                }
+            } catch (e) { /* يسقط إلى خطأ 401 أدناه بصراحة */ }
+        }
+        if (!res.ok) return { data, error: (data && typeof data.error === "string" && data.error) || `خطأ من الخادم (${res.status}).` };
+        if (data && typeof data.error === "string" && data.error) return { data, error: data.error };
+        return { data, error: null };
     }
-    let data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-    if (!res.ok) return { data, error: (data && typeof data.error === "string" && data.error) || `خطأ من الخادم (${res.status}).` };
-    if (data && typeof data.error === "string" && data.error) return { data, error: data.error };
-    return { data, error: null };
+    return { data: null, error: "تعذّر الوصول إلى الخادم: " + (lastNetworkError?.message || "خطأ في الشبكة.") };
 }
 /** رسالة خطأ الخادم كما هي — بلا تفسيرات عن هجرات، فكل الهجرات مطبَّقة حيًا. */
 function runtimeErrorNote(error) {
