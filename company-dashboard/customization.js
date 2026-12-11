@@ -12,7 +12,7 @@
  *  - المعاينة iframe معزول بلا سكربتات (sandbox بلا allow-scripts)
  *    ونموذج دخول ثابت معطّل الإرسال.
  *
- * الشعار: bucket ‏subdomain-logos الحالي سياسة الإدخال فيه is_admin()
+ * الشعار: bucket company-customization بسياسات أعضاء الشركة (183).
  * فقط (migrations/117) — رفع عضو شركة سيرفضه الخادم اليوم. لذلك:
  * نحاول الرفع بمسار الشركة {company_id}/{uuid}.{ext} (نقطي فقط،
  * SVG ممنوع)، وعند الرفض نعلن ذلك عربيًا ونبقي إدخال معرّف أصل
@@ -747,9 +747,9 @@ async function deleteDraft() {
     await refresh();
 }
 
-/* رفع الشعار: نقطي فقط ≤2MB. سياسة bucket الحالية is_admin() فقط
-   (117) — رفض الخادم متوقّع لعضو الشركة ويُعلن عربيًا، ويبقى
-   إدخال معرّف أصل مسجّل هو المسار العامل اليوم. */
+/* رفع الشعار: نقطي فقط ≤2MB إلى bucket company-customization بمسار
+   {company_id}/ (سياسات 183: أعضاء الشركة فقط)، ثم تسجيل الأصل عبر
+   RPC يتحقق من وجود الملف ويرجع asset_id يُربط بالمسودة فورًا. */
 async function onLogoFile(file) {
     if (!file) return;
     const ext = LOGO_TYPES[file.type];
@@ -767,21 +767,34 @@ async function onLogoFile(file) {
     previewLogoUrl = URL.createObjectURL(file);
     $('czLogoPreview').hidden = false;
     $('czLogoPreviewImg').src = previewLogoUrl;
-    $('czLogoPreviewText').textContent = 'معاينة محلية — جارٍ محاولة الرفع…';
+    $('czLogoPreviewText').textContent = 'معاينة محلية — جارٍ الرفع…';
     renderPreview();
 
     const path = `${companyId}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabase.storage.from('subdomain-logos')
+    const { error } = await supabase.storage.from('company-customization')
         .upload(path, file, { contentType: file.type, upsert: false });
     if (error) {
         console.error('[Customization] logo upload:', error.message);
         $('czLogoPreviewText').textContent = 'المعاينة محلية فقط — لم يُرفع الشعار.';
-        say('رفض الخادم رفع الشعار: مخزن الشعارات الحالي لا يقبل رفع أعضاء الشركات بعد. '
-            + 'المعاينة تعمل محليًا، ولحفظ شعار في المسودة أدخل معرّف أصل مسجّل لشركتك.', 'error');
+        say('تعذّر رفع الشعار إلى مخزن شركتك. تحقق من اتصالك وحاول مرة أخرى.', 'error');
         return;
     }
-    $('czLogoPreviewText').textContent = 'رُفع الملف إلى مخزن الشعارات بمسار شركتك.';
-    say('رُفع ملف الشعار. ربطه بالمسودة يحتاج معرّف الأصل المسجّل من الخادم — أدخله في حقل المعرّف ثم احفظ.', 'success');
+    try {
+        const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        const sha256 = [...new Uint8Array(digest)]
+            .map((b) => b.toString(16).padStart(2, '0')).join('');
+        const registered = await rpc('customization_asset_register', {
+            p_company_id: companyId, p_kind: 'logo', p_storage_path: path,
+            p_mime_type: file.type, p_byte_size: file.size, p_sha256: sha256
+        }, 'رُفع الملف لكن تعذّر تسجيله أصلًا للشركة. حاول مرة أخرى.');
+        const assetId = pick(registered, 'asset_id', 'id');
+        if (assetId) $('czLogoAssetId').value = assetId;
+        $('czLogoPreviewText').textContent = 'رُفع الشعار وسُجّل لشركتك — احفظ المسودة لربطه.';
+        say('رُفع الشعار وسُجّل. احفظ المسودة ثم أرسلها للمراجعة.', 'success');
+    } catch (e) {
+        $('czLogoPreviewText').textContent = 'رُفع الملف لكن لم يكتمل تسجيله.';
+        say(e.message || 'تعذّر تسجيل الشعار بعد رفعه.', 'error');
+    }
 }
 
 /* ── الإقلاع: شركة المستخدم بنمط اللوحة القائم ─────────────────────── */
