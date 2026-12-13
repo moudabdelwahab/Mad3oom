@@ -1,0 +1,149 @@
+# جرد صفحات تحميل مكوّن الخمول idle-logout
+
+السطر: `<script type="module" src="/assets/js/idle-logout.js"></script>` — يُضاف بعد سطر `/assets/responsive-global.js` في الـhead (سكربتات الرأس المشتركة؛ module مؤجل التنفيذ افتراضيًا). ثلاث صفحات بلا responsive-global (`admin/continuity.html`، `admin/continuity-record.html`، `admin/workspace.html`) أُضيف بعد سطر `/error-tracker.js` في الـhead بنفس الموضع.
+
+الإجمالي: 130 ملف HTML — مشمولة 88، مستبعدة 42 (منها owner/settings.html مؤجلة لعامل زر التجربة).
+
+## مشمولة (لوحة/مسجّلة دخول)
+
+- `admin-chat-dashboard.html`
+- `admin-dashboard.html`
+- `admin-manage-customer-devices.html`
+- `admin-security-settings.html`
+- `admin/account-requests.html`
+- `admin/activity-log.html`
+- `admin/agent.html`
+- `admin/automation.html`
+- `admin/banned.html`
+- `admin/blog.html`
+- `admin/company-requests.html`
+- `admin/continuity-record.html`
+- `admin/continuity.html`
+- `admin/customers.html`
+- `admin/dashboard.html`
+- `admin/employee-mailboxes.html`
+- `admin/errors.html`
+- `admin/inbox.html`
+- `admin/knowledge-base-admin.html`
+- `admin/mailbox.html`
+- `admin/mcp.html`
+- `admin/my-users.html`
+- `admin/notifications.html`
+- `admin/passcodes.html`
+- `admin/rewards.html`
+- `admin/send-email.html`
+- `admin/settings.html`
+- `admin/stats.html`
+- `admin/status-page.html`
+- `admin/subscription-details.html`
+- `admin/subscriptions.html`
+- `admin/suggestions.html`
+- `admin/super-users.html`
+- `admin/team-performance.html`
+- `admin/tickets.html`
+- `admin/users.html`
+- `admin/waitlist.html`
+- `admin/workspace.html`
+- `api-management.html`
+- `automation/index.html`
+- `board.html`
+- `chat-customer.html`
+- `community.html`
+- `company-dashboard/customization.html`
+- `company-dashboard/index.html`
+- `customer-dashboard.html`
+- `customer-history.html`
+- `customer-subscriptions.html`
+- `employee-mailbox.html`
+- `forum.html`
+- `knowledge-base.html`
+- `mcp/mcp.html`
+- `my-subscription.html`
+- `owner-contexts.html`
+- `owner-dashboard.html`
+- `owner/account-requests.html`
+- `owner/accounts.html`
+- `owner/activity.html`
+- `owner/agents.html`
+- `owner/blog.html`
+- `owner/customers.html`
+- `owner/governance-approvals.html`
+- `owner/governance-audit.html`
+- `owner/governance.html`
+- `owner/hr.html`
+- `owner/integrations.html`
+- `owner/muse-activity-log.html`
+- `owner/muse-chat.html`
+- `owner/passcodes.html`
+- `owner/permissions.html`
+- `owner/refunds.html`
+- `owner/requests.html`
+- `owner/rewards.html`
+- `owner/security.html`
+- `owner/stats.html`
+- `owner/status.html`
+- `owner/stores.html`
+- `owner/subscription-details.html`
+- `owner/subscriptions.html`
+- `owner/tickets.html`
+- `owner/trials.html`
+- `portal/index.html`
+- `request-subdomain.html`
+- `rewards.html`
+- `roadmap.html`
+- `subdomains/create-subdomain.html`
+- `subdomains/manage-subdomains.html`
+- `tickets.html`
+
+## مستبعدة مع السبب
+
+- `2fa-verify.html` — خطوة تحقق قبل اكتمال الجلسة
+- `about.html` — عامة تسويقية
+- `account-gate.html` — بوابة تفعيل حساب قبل دخول اللوحة
+- `admin/auth-consent.html` — موافقة ربط تطبيق عابرة
+- `admin/oauth-consent.html` — موافقة OAuth عابرة
+- `api-docs.html` — توثيق مطورين عام
+- `assets/components/company-sidebar.html` — جزء شريط جانبي يُضمَّن
+- `assets/components/customer-sidebar.html` — جزء شريط جانبي يُضمَّن
+- `assets/components/owner-sidebar.html` — جزء شريط جانبي يُضمَّن
+- `assets/components/sidebar.html` — جزء شريط جانبي يُضمَّن
+- `auth/callback/index.html` — معالج عودة OAuth عابر
+- `blog/index.html` — مدونة عامة
+- `blog/post.html` — مقال عام
+- `chat-end.html` — صفحة ما بعد إنهاء المحادثة (تحويل تلقائي بعد 60 ثانية)
+- `comparison.html` — عامة تسويقية
+- `cookies.html` — قانونية عامة
+- `customer-security-settings.html` — جذع تحويل meta refresh إلى لوحة العميل
+- `customer-settings-modal.html` — جزء نافذة إعدادات بلا html/body يُضمَّن في لوحة العميل
+- `data-deletion.html` — إرشادية عامة
+- `developers.html` — توثيق مطورين عام
+- `employee-mailbox-invite.html` — تفعيل بريد من رابط دعوة، عابرة
+- `fixes-report.html` — تقرير ثابت بلا جلسة
+- `footer.html` — جزء تذييل بلا html/body
+- `forgot-password.html` — تدفق استعادة
+- `index.html` — صفحة هبوط عامة
+- `invoice.html` — تحقق عام من فاتورة عبر RPC get_public_invoice بمفتاح anon
+- `knowledgebase.html` — قاعدة معرفة عامة (نصها يخاطب غير المسجل)
+- `leads.html` — نموذج تجريبي ببيانات وهمية وتعليق Swap later، بلا أي تحقق جلسة
+- `login.html` — صفحة الدخول نفسها
+- `modules/profiles/index.html` — بيانات Mock صريحة في data.js، بلا جلسة وغير مربوطة بالتنقل
+- `nkczmzq8sv7cbrav95s9e9p9xd43o0.html` — ملف تحقق ملكية (30 بايت)
+- `owner/security-approval.html` — صفحة موافقة/رفض من رابط بريد، عابرة لا لوحة
+- `owner/settings.html` — مؤجلة: يضيفها عامل زر التجربة مع الزر
+- `payment.html` — تعليمات دفع يدوي، جلب الخطة بمفتاح anon بلا جلسة
+- `portal/invite.html` — قبول دعوة من رابط بريد، عابرة
+- `privacy.html` — قانونية عامة
+- `reset-password.html` — تدفق تعيين كلمة مرور
+- `start.html` — عامة قبل التسجيل
+- `subscriptions.html` — صفحة خطط وأسعار عامة (التحويل للدخول عند الشراء فقط)
+- `telegram-otp.html` — خطوة تحقق قبل اكتمال الجلسة
+- `terms.html` — قانونية عامة
+- `whatsapp-sender.html` — أداة اختبار إرسال بلا أي تحقق جلسة (fetch بلا Authorization)
+
+## ملاحظات حدّية
+- `employee-mailbox.html` مشمولة رغم أن جلستها توكن صندوق بريد مستقل (`mad3oom-mailbox-session` في localStorage) بلا Supabase Auth — على المكوّن التعامل معها وإلا لن يحدث خروج فعلي هناك.
+- `community.html` و`roadmap.html` و`forum.html` مشمولة: تفرض `requireAuth()` فعليًا رغم طابعها المجتمعي.
+- `knowledge-base.html` مشمولة (مركز مساعدة داخل هيكل لوحة العميل بشريطها الجانبي)، بينما `knowledgebase.html` عامة فاستُبعدت.
+- `chat-customer.html` مشمولة: محادثة عميل مسجّل (chat-logic يحوّل لصفحة الدخول عند غياب المستخدم).
+- `subscriptions.html` مستبعدة (أسعار عامة) بينما `customer-subscriptions.html` و`my-subscription.html` مشمولتان.
+- `admin/status-page.html` و`owner/status.html` مشمولتان (داخل لوحتي الإدارة والمالك).

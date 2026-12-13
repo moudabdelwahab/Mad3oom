@@ -34,7 +34,7 @@ import { resolveOtpMode, filterUsableOtpTemplates, resolveDefaultSender, mapGrap
 
 const $ = (id) => document.getElementById(id);
 
-const SETTINGS_TABS = Object.freeze(['registration', 'profile', 'security', 'whatsapp-otp', 'switches', 'platform', 'bot', 'ads',
+const SETTINGS_TABS = Object.freeze(['registration', 'profile', 'security', 'idle', 'whatsapp-otp', 'switches', 'platform', 'bot', 'ads',
     'branding', 'hours', 'distribution', 'retention', 'sla', 'telegram', 'rules', 'roles', 'webhooks', 'advanced', 'users']);
 
 let me = null;
@@ -1576,6 +1576,41 @@ async function advanced() {
     });
 }
 
+/**
+ * زر «تجربة النافذة الآن» في تبويب خمول الجلسة: يعرض نافذة الخمول فورًا
+ * (window.Mad3oomIdleLogout.showNow من assets/js/idle-logout.js المحمَّل في
+ * head الصفحة) دون انتظار ساعتين.
+ *
+ * غياب المكوّن عند النقر له سببان: فشل تحميله أصلًا، أو أن تهيئته تنتظر
+ * DOMContentLoaded. الأنظف: إعادة تحميل ديناميكية واحدة (تنجح إن كان الفشل
+ * عابرًا، ولا تكرر التهيئة إن كان محمَّلًا — المكوّن يحرس نفسه) ثم انتظار
+ * قصير للتهيئة، وبعدها رسالة عربية صريحة بدل صمت أو خطأ خام. الزر يُعطَّل
+ * أثناء المحاولة فلا تتكرر النقرات.
+ */
+function wireIdleLogoutTest() {
+    const btn = $('idleLogoutTestBtn');
+    if (!btn) return;
+    const say = (text, tone) => announce($('idleLogoutTestStatus'), text, tone);
+    btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+            if (typeof window.Mad3oomIdleLogout?.showNow !== 'function') {
+                try { await import('/assets/js/idle-logout.js'); } catch { /* الرسالة أدناه */ }
+                for (let i = 0; i < 20 && typeof window.Mad3oomIdleLogout?.showNow !== 'function'; i++) {
+                    await new Promise(r => setTimeout(r, 100));
+                }
+            }
+            if (typeof window.Mad3oomIdleLogout?.showNow !== 'function') {
+                say('تعذّر تحميل مكوّن خمول الجلسة. حدّث الصفحة وحاول مرة أخرى.', 'error');
+                return;
+            }
+            window.Mad3oomIdleLogout.showNow();
+        } finally {
+            btn.disabled = false;
+        }
+    });
+}
+
 /* ───────────────────────── التشغيل ───────────────────────── */
 
 (async function init() {
@@ -1588,6 +1623,7 @@ async function advanced() {
         b.addEventListener('click', () => showTab(b.dataset.tab)));
     window.addEventListener('hashchange', () => showTab(tabFromHash()));
     showTab(tabFromHash());
+    wireIdleLogoutTest();
 
     const run = () => Promise.allSettled([
         registration(), profile(), security(ctx.status), whatsappOtp(), switches(), waitlist(),

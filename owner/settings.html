@@ -46,6 +46,7 @@
     <script src="/language-manager.js"></script>
     <link rel="stylesheet" href="/assets/responsive-global.css">
     <script src="/assets/responsive-global.js" defer></script>
+    <script type="module" src="/assets/js/idle-logout.js"></script>
     <link rel="stylesheet" href="/chat-widget.css">
     <link rel="stylesheet" href="/assets/css/muse-bubble.css">
 </head>
@@ -75,6 +76,7 @@
                 <button type="button" class="btn btn-outline btn-sm" data-tab="registration">وضع التسجيل</button>
                 <button type="button" class="btn btn-outline btn-sm" data-tab="profile">الملف الشخصي</button>
                 <button type="button" class="btn btn-outline btn-sm" data-tab="security">أمان حساب المالك</button>
+                <button type="button" class="btn btn-outline btn-sm" data-tab="idle">خمول الجلسة</button>
                 <button type="button" class="btn btn-outline btn-sm" data-tab="whatsapp-otp">التحقق عن طريق الرقم</button>
                 <button type="button" class="btn btn-outline btn-sm" data-tab="switches">مفاتيح التفعيل</button>
                 <button type="button" class="btn btn-outline btn-sm" data-tab="platform">التحكم في المنصة</button>
@@ -115,6 +117,18 @@
                     <p class="panel-subtitle">التحقق بخطوتين ونافذة العمليات الحساسة وسياقك الحالي.</p>
                 </div></div>
                 <div id="settingsSecurity"><div class="skeleton skeleton-card"></div></div>
+            </section>
+
+            <section class="panel owner-settings-tab" id="tab-idle" aria-labelledby="idleHeading" hidden>
+                <div class="panel-header"><div>
+                    <h2 class="panel-title" id="idleHeading">خمول الجلسة</h2>
+                    <p class="panel-subtitle">نافذة تحذير تظهر تلقائيًا بعد ساعتين من عدم النشاط في كل اللوحات.</p>
+                </div></div>
+                <p>بعد ساعتين دون أي نشاط تظهر نافذة خمول الجلسة بعدّاد 15 ثانية وزرّي «البقاء» و«تسجيل الخروج»؛ إن لم يُختَر «البقاء» قبل انتهاء العدّاد تُسجَّل الجلسة خروجًا. الزر التالي يعرض النافذة نفسها فورًا للتجربة دون انتظار الساعتين.</p>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="idleLogoutTestBtn">تجربة النافذة الآن</button>
+                </div>
+                <p class="owner-sie-status" id="idleLogoutTestStatus" role="status" aria-live="polite" hidden></p>
             </section>
 
             <section class="panel owner-settings-tab" id="tab-whatsapp-otp" aria-labelledby="otpHeading" hidden>
