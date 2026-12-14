@@ -46,35 +46,16 @@
             }
         }
 
-        .emp-wrap {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 1rem 1rem 3rem;
-        }
-        .emp-header { margin-bottom: 1rem; }
-        .emp-header h1 { margin: 0 0 0.15rem 0; font-size: 1.35em; color: var(--color-heading); }
-        .emp-header p { margin: 0; color: var(--color-text-secondary); font-size: 0.9em; }
-
-        .section-card {
-            background: var(--color-surface);
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            padding: 1.25rem;
-            margin-bottom: 1rem;
-            box-shadow: var(--shadow-sm);
-        }
-        .section-card h2 { margin: 0 0 1rem 0; font-size: 1.1em; color: var(--color-heading); }
 
         /* ── شاشة الدخول (ex.md3.in): شريط هوية أزرق شمالًا فيزيائيًا
            + نموذج أبيض، بأسلوب Outlook وبألوان شعار مدعوم في login
            (#1677FF ← #0F52BA). عرض فقط: كل ID وسلوك JS كما هو،
            والإخفاء بـhidden وحده. direction:ltr على الشاشة يثبّت
            الشريط شمالًا في RTL وLTR معًا، ولوحة النموذج تعيد اتجاه
-           الصفحة. الهيدر يختفي أثناء الدخول بـ:has بلا لمس JS. */
+           الصفحة. بلا لمس JS. */
         .emp-wrap:has(#loginView:not([hidden])) {
             max-width: none; margin: 0; padding: 0;
         }
-        .emp-wrap:has(#loginView:not([hidden])) .emp-header { display: none; }
         body:has(#loginView:not([hidden])) { background: #fff; }
         .emp-login-screen {
             min-height: 100dvh;
@@ -208,621 +189,442 @@
         }
         .btn-block { width: 100%; }
 
-        .emp-account-bar {
+        /* ── هيكل التطبيق بعد الدخول: شريط علوي أزرق + سكة مجلدات +
+           قائمة + قراءة، بارتفاع الشاشة كله وبلا تمرير صفحة.
+           امتداد هوية الدخول (#1677FF ← #0F52BA): التدرج داكن عند
+           الطرفين (#0F52BA، أبيض عليه 7.15:1) وفاتح في المنتصف خلف
+           حقل البحث الأبيض، فالنص الأبيض الصغير (الاسم الفرعي وبريد
+           الحساب) يقع دائمًا على الطرف الأغمق. زر الإنشاء بتدرج
+           #1468D8←#0F52BA (أبيض عليه ≥5.25:1). */
+        .emp-wrap {
+            --mb-rail-bg: #f4f8fc;
+            --mb-list-bg: #ffffff;
+            --mb-reading-bg: #fbfcfe;
+            --mb-hover: rgba(15, 82, 186, 0.05);
+            --mb-selected: rgba(22, 119, 255, 0.13);
+            --mb-unread-bg: rgba(22, 119, 255, 0.055);
+            --mb-badge-bg: #0077cc;
+            --mb-star: #d97706;
+            --mb-star-off: #8a939e;
+        }
+        .emp-wrap:has(#mailboxView:not([hidden])) {
+            max-width: none; margin: 0; padding: 0; height: 100dvh;
+        }
+        body:has(#mailboxView:not([hidden])) { overflow: hidden; }
+        #mailboxView {
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            background: var(--mb-reading-bg);
+        }
+        .mb-sr-only {
+            position: absolute; width: 1px; height: 1px;
+            overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+        }
+
+        /* ── الشريط العلوي ─────────────────────────────────────────────── */
+        .mb-topbar {
+            flex: 0 0 auto;
+            min-height: 52px;
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            flex-wrap: wrap;
-            padding: 0.85rem 1.1rem;
+            gap: 0.75rem;
+            padding: 0.35rem 0.9rem;
+            color: #fff;
+            background: linear-gradient(90deg, #0f52ba 0%, #0f52ba 20%, #1677ff 50%, #0f52ba 80%, #0f52ba 100%);
+            position: relative;
+            z-index: 40;
         }
-        .emp-account-bar .emp-identity { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
-        .emp-account-bar .emp-identity strong { display: block; }
-        .emp-account-bar .emp-identity span { color: var(--color-text-secondary); font-size: 0.9em; word-break: break-all; }
-        .emp-account-bar .btn-sm { min-height: 40px; }
+        .mb-topbar :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+        .mb-brand { display: flex; align-items: center; gap: 0.55rem; flex-shrink: 0; }
+        .mb-brand-logo {
+            width: 34px; height: 34px; object-fit: contain;
+            filter: brightness(0) invert(1);
+        }
+        .mb-brand-name { font-size: 1.28rem; font-weight: 800; line-height: 1; }
+        .mb-brand-sub {
+            font-size: 0.8rem; font-weight: 600;
+            border-inline-start: 1px solid rgba(255, 255, 255, 0.4);
+            padding-inline-start: 0.6rem;
+        }
+        .mb-search { flex: 1 1 auto; display: flex; justify-content: center; min-width: 0; }
+        .mb-search-box { position: relative; width: min(560px, 100%); }
+        .mb-search-box svg {
+            position: absolute; inset-inline-start: 0.7rem; top: 50%;
+            transform: translateY(-50%);
+            width: 16px; height: 16px; color: #5b6470; pointer-events: none;
+        }
+        .mb-search-box #searchInput {
+            width: 100%; height: 38px;
+            padding: 0.45rem 0.8rem;
+            padding-inline-start: 2.35rem;
+            border: 1px solid transparent;
+            border-radius: 0.55rem;
+            background: #fff; color: #111827;
+            font-family: inherit; font-size: 0.92em;
+        }
+        .mb-search-box #searchInput::placeholder { color: #5b6470; }
+        .mb-top-actions { display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+        .mb-top-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+            min-width: 38px; height: 38px; padding: 0 0.55rem;
+            border: 1px solid transparent; border-radius: 0.55rem;
+            background: transparent; color: #fff;
+            font-family: inherit; font-size: 0.85em; font-weight: 700; cursor: pointer;
+        }
+        .mb-top-btn:hover { background: rgba(255, 255, 255, 0.16); }
+        .mb-top-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .mb-top-btn .icon-sun { display: none; }
+        html[data-mailbox-theme="dark"] .mb-top-btn .icon-sun { display: block; }
+        html[data-mailbox-theme="dark"] .mb-top-btn .icon-moon { display: none; }
+        .mb-account {
+            display: flex; align-items: center; gap: 0.55rem;
+            margin-inline-start: 0.35rem; min-width: 0;
+        }
+        .mb-account .mail-avatar {
+            width: 34px; height: 34px; font-size: 0.8em;
+            background: rgba(255, 255, 255, 0.18);
+            border: 1px solid rgba(255, 255, 255, 0.45);
+        }
+        .mb-account-text { min-width: 0; line-height: 1.2; }
+        .mb-account-text strong {
+            display: block; font-size: 0.88em; font-weight: 700;
+            max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .mb-account-text #employeeEmail {
+            display: block; font-size: 0.75em;
+            max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            direction: ltr; unicode-bidi: isolate; text-align: right;
+        }
+        html[dir="ltr"] .mb-account-text #employeeEmail { text-align: left; }
+        #logoutBtn {
+            background: rgba(255, 255, 255, 0.14);
+            border-color: rgba(255, 255, 255, 0.45);
+            margin-inline-start: 0.35rem;
+        }
+        #logoutBtn:hover { background: rgba(255, 255, 255, 0.26); }
+        #logoutBtn svg { width: 16px; height: 16px; }
+        #foldersToggle { display: none; }
 
-        .stat-strip {
+        /* ── شبكة الأعمدة الثلاثة ──────────────────────────────────────── */
+        .mailbox-layout { color: var(--color-text);
+            flex: 1; min-height: 0;
             display: grid;
-            grid-template-columns: repeat(6, 1fr);
-            gap: 0.6rem;
-            margin-bottom: 1rem;
+            grid-template-columns: 248px 360px minmax(0, 1fr);
         }
-        @media (max-width: 1100px) { .stat-strip { grid-template-columns: repeat(3, 1fr); } }
-        @media (max-width: 600px) { .stat-strip { grid-template-columns: repeat(2, 1fr); } }
+        /* الإعدادات/الجلسات: عمود القائمة يختفي فتتسع صفحة القراءة */
+        .mailbox-layout.settings-open,
+        .mailbox-layout.sessions-open { grid-template-columns: 248px minmax(0, 1fr); }
+        .mailbox-layout.settings-open .mail-list-col,
+        .mailbox-layout.sessions-open .mail-list-col { display: none; }
+        @media (max-width: 1280px) {
+            .mailbox-layout { grid-template-columns: 224px 320px minmax(0, 1fr); }
+            .mailbox-layout.settings-open,
+            .mailbox-layout.sessions-open { grid-template-columns: 224px minmax(0, 1fr); }
+        }
+        @media (max-width: 1100px) {
+            .mailbox-layout { grid-template-columns: 208px 300px minmax(0, 1fr); }
+            .mailbox-layout.settings-open,
+            .mailbox-layout.sessions-open { grid-template-columns: 208px minmax(0, 1fr); }
+        }
+        /* أعمدة الشبكة تنكمش دون حدّ أدنى تلقائي — بدونه يتمدد المسار
+           بعرض المحتوى فيفيض الهاتف أفقيًا. */
+        .mail-list-col, .mail-reading-col, .folder-panel { min-width: 0; min-height: 0; }
+
+        /* ── سكة المجلدات ──────────────────────────────────────────────── */
+        .folder-panel {
+            display: flex; flex-direction: column;
+            background: var(--mb-rail-bg);
+            border-inline-end: 1px solid var(--color-border);
+            padding: 0.7rem 0.7rem 0.65rem;
+        }
+        #composeBtn {
+            flex: 0 0 auto;
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+            width: 100%; min-height: 44px;
+            margin-bottom: 0.65rem;
+            border: none; border-radius: 0.65rem;
+            background: linear-gradient(90deg, #1468d8, #0f52ba);
+            color: #fff;
+            font-family: inherit; font-size: 0.98em; font-weight: 800; cursor: pointer;
+            box-shadow: 0 4px 14px rgba(15, 82, 186, 0.28);
+        }
+        #composeBtn:hover { filter: brightness(1.08); }
+        #composeBtn svg { width: 17px; height: 17px; }
+        #folderList { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+        .folder-panel h3 {
+            margin: 0.6rem 0.55rem 0.25rem;
+            font-size: 0.76em; font-weight: 800;
+            color: var(--color-text-secondary);
+        }
+        .folder-panel h3:first-child { margin-top: 0.1rem; }
+        .folder-item {
+            position: relative;
+            display: flex; align-items: center; gap: 0.6rem;
+            width: 100%; min-height: 37px;
+            padding: 0.38rem 0.6rem;
+            border: none; border-radius: 0.55rem;
+            background: transparent; color: var(--color-text);
+            cursor: pointer; font-family: inherit;
+            font-size: 0.92em; font-weight: 600; text-align: start;
+        }
+        .folder-item:hover { background: var(--mb-hover); }
+        .folder-item.active { background: var(--mb-selected); color: var(--mb-info); font-weight: 800; }
+        .folder-item.active::before {
+            content: ''; position: absolute;
+            inset-inline-start: 0; top: 8px; bottom: 8px; width: 3px;
+            border-radius: 999px; background: #1677ff;
+        }
+        .folder-item svg { width: 17px; height: 17px; flex-shrink: 0; color: var(--color-text-secondary); }
+        .folder-item.active svg { color: var(--mb-info); }
+        .folder-item .folder-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .folder-item .badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 20px; height: 20px; padding: 0 0.4rem;
+            border-radius: 999px; font-size: 0.74em; font-weight: 800;
+            background: var(--mb-badge-bg); color: #fff;
+        }
+        .folder-item .badge.muted { background: rgba(91, 100, 112, 0.16); color: var(--color-text-secondary); }
+        .cat-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: var(--cat-color, #3b82f6); }
+        .folder-sep { border: none; border-top: 1px solid var(--color-border); margin: 0.4rem 0.3rem 0; }
+        .folder-scrim { display: none; }
+
+        /* إحصاءات مدمجة أسفل السكة (نفس IDs، شبكة 2×3 صغيرة) */
+        .stat-strip {
+            flex: 0 0 auto;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
+            margin-top: 0.55rem; padding-top: 0.55rem;
+            border-top: 1px solid var(--color-border);
+        }
         .stat-card {
             background: var(--color-surface);
             border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            padding: 0.65rem 0.5rem;
+            border-radius: 0.55rem;
+            padding: 0.34rem 0.45rem;
             text-align: center;
+            display: flex; align-items: baseline; justify-content: center;
+            gap: 0.35rem; flex-wrap: wrap;
         }
-        .stat-card .stat-num { display: block; font-size: 1.3em; font-weight: 800; color: var(--color-heading); line-height: 1.25; }
-        .stat-card .stat-label { font-size: 0.78em; color: var(--color-text-secondary); }
+        .stat-card .stat-num { font-size: 0.98em; font-weight: 800; color: var(--mb-info); line-height: 1.25; }
+        .stat-card .stat-label { font-size: 0.7em; color: var(--color-text-secondary); }
 
-        /* ── بطاقة صندوق البريد: قشرة بلا حدود — اللوحات الثلاث هي البطاقات ── */
-        .mailbox-card {
-            background: transparent;
-            border: none;
-            box-shadow: none;
-            padding: 0;
+        /* ── عمود القائمة: شريط أدوات واحد + فلاتر منسدلة ─────────────── */
+        .mail-list-col {
+            display: flex; flex-direction: column;
+            background: var(--mb-list-bg);
+            border-inline-end: 1px solid var(--color-border);
+            position: relative;
         }
-        .mailbox-toolbar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-            margin-bottom: 0.75rem;
-            flex-wrap: wrap;
-        }
-        .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
-        .btn-icon svg { width: 16px; height: 16px; }
-        #foldersToggle { display: none; }
-
-        /* ── التخطيط: مجلدات | قائمة | تفاصيل — ارتفاع ثابت يملأ الشاشة ── */
-        .mailbox-layout {
-            display: grid;
-            grid-template-columns: 232px minmax(320px, 380px) 1fr;
-            gap: 0.75rem;
-            align-items: stretch;
-            height: calc(100dvh - 19rem);
-            min-height: 540px;
-            max-height: 920px;
-        }
-        @media (max-width: 1280px) {
-            .mailbox-layout { grid-template-columns: 210px minmax(300px, 340px) 1fr; }
-        }
-        @media (max-width: 1023px) {
-            .mailbox-layout { grid-template-columns: 1fr; height: auto; min-height: 0; max-height: none; }
-            .mail-list-wrap { height: calc(100dvh - 21rem); min-height: 420px; }
-            .folder-panel { display: none; }
-            .folder-panel.open { display: block; }
-            #foldersToggle { display: inline-flex; }
-        }
-        @media (max-width: 760px) {
-            .mail-list-wrap { height: calc(100dvh - 19rem); }
-        }
-
-        /* أعمدة الشبكة الثلاثة يجوز أن تنكمش دون حدّ أدنى تلقائي — بدونه
-           يتمدد مسار 1fr بعرض محتوى صف الرسالة فيفيض الهاتف أفقيًا. */
-        .mail-list-col, .mail-detail, .folder-panel { min-width: 0; }
-
-        .folder-panel {
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            background: var(--color-surface);
-            padding: 0.75rem;
-            overflow-y: auto;
-            min-height: 0;
-        }
-        .folder-panel h3 {
-            margin: 0.9rem 0.5rem 0.4rem;
-            font-size: 0.78em;
-            font-weight: 700;
-            color: var(--color-text-secondary);
-        }
-        .folder-panel h3:first-child { margin-top: 0.25rem; }
-        .folder-item {
-            display: flex;
-            align-items: center;
-            gap: 0.6rem;
-            width: 100%;
-            min-height: 44px;
-            padding: 0.6rem 0.7rem;
-            border: none;
-            border-radius: var(--mb-radius-sm);
-            background: transparent;
-            color: var(--color-text);
-            cursor: pointer;
-            font-family: inherit;
-            font-size: 0.92em;
-            font-weight: 600;
-            text-align: right;
-        }
-        .folder-item:hover { background: rgba(0, 0, 0, 0.04); }
-        .folder-item.active { background: var(--mb-accent-soft); color: var(--mb-info); }
-        .folder-item svg { width: 17px; height: 17px; flex-shrink: 0; }
-        .folder-item .folder-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .folder-item .badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 20px;
-            height: 20px;
-            padding: 0 0.4rem;
-            border-radius: 999px;
-            font-size: 0.75em;
-            background: var(--color-accent);
-            color: #fff;
-            font-weight: 700;
-        }
-        .folder-item .badge.muted { background: rgba(91, 100, 112, 0.16); color: var(--color-text-secondary); }
-        .cat-dot {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            flex-shrink: 0;
-            background: var(--cat-color, #3b82f6);
-        }
-        .folder-sep { border: none; border-top: 1px solid var(--color-border); margin: 0.6rem 0; }
-
-        /* ── البحث والفلاتر ─────────────────────────────────────────────── */
-        .mail-search-bar {
-            display: flex;
-            gap: 0.6rem;
-            flex-wrap: wrap;
-            margin-bottom: 0.75rem;
-        }
-        .mail-search-bar .search-input { flex: 1 1 220px; min-width: 180px; }
-        .mail-search-bar input[type="search"],
-        .mail-search-bar input[type="text"],
-        .mail-search-bar input[type="date"],
-        .mail-search-bar select {
-            width: 100%;
-            min-height: 44px;
-            padding: 0.55rem 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-family: inherit;
-            font-size: 0.9em;
-            background: var(--input-bg);
-            color: var(--color-text);
-        }
-        .filter-toggle { position: relative; }
-        .filter-toggle.has-active::after {
-            content: '';
-            position: absolute;
-            top: -4px;
-            inset-inline-start: -4px;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: var(--color-accent);
-            border: 2px solid var(--color-surface);
-        }
-        .filter-row {
-            display: none;
-            gap: 0.75rem;
-            align-items: center;
-            flex-wrap: wrap;
-            margin-bottom: 0.75rem;
-            padding: 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            background: var(--color-surface);
-            font-size: 0.88em;
-        }
-        .filter-row.filters-open { display: flex; }
-        .filter-row label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; min-height: 32px; }
-        .filter-row .filter-sender { flex: 1 1 160px; min-width: 140px; }
-        .filter-row input[type="date"] { width: auto; }
-        .filter-row input[type="text"], .filter-row input[type="date"] {
-            background: var(--input-bg); color: var(--color-text);
-            border: 1px solid var(--color-border); border-radius: var(--mb-radius-sm);
-            min-height: 40px; padding: 0.4rem 0.6rem; font-family: inherit; font-size: 0.9em;
-        }
-
-        /* ── شريط الإجراءات الجماعية: صف واحد قابل للتمرير لا جدار أزرار ── */
-        .bulk-bar {
-            display: none;
-            align-items: center;
-            gap: 0.4rem;
-            flex-wrap: nowrap;
-            overflow-x: auto;
-            padding: 0.5rem 0.6rem;
-            margin-bottom: 0.75rem;
-            border: 1px solid var(--mb-accent-border);
-            border-radius: var(--mb-radius-sm);
-            background: var(--mb-accent-softer);
-            font-size: 0.88em;
-            scrollbar-width: thin;
-        }
-        .bulk-bar.visible { display: flex; }
-        .bulk-bar select {
-            padding: 0.4rem 0.5rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-family: inherit;
-            font-size: 0.9em;
-            background: var(--input-bg);
-            color: var(--color-text);
-        }
-        .bulk-bar .mini-btn { white-space: nowrap; }
-
-        .mail-list-wrap {
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            background: var(--color-surface);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            height: 100%;
-            min-height: 0;
-        }
-        .mail-list-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0.7rem 1rem;
+        .list-toolbar-wrap {
+            flex: 0 0 auto; height: 52px;
+            display: flex; align-items: center; gap: 0.55rem;
+            padding: 0 0.7rem;
             border-bottom: 1px solid var(--color-border);
-            font-size: 0.85em;
-            font-weight: 700;
-            color: var(--color-text-secondary);
-            flex-shrink: 0;
+            position: relative; z-index: 25;
+            background: var(--mb-list-bg);
         }
-        .mail-list-header .list-head-start { display: flex; align-items: center; gap: 0.6rem; }
+        .list-toolbar-wrap .bulk-checkbox { margin: 0; }
+        .list-toolbar-stack { flex: 1; min-width: 0; height: 100%; position: relative; }
+        .list-toolbar { height: 100%; display: flex; align-items: center; gap: 0.45rem; }
+        .list-toolbar-stack:has(.bulk-bar.visible) .list-toolbar { visibility: hidden; }
+        #mailListCount {
+            flex: 1; min-width: 0;
+            font-size: 0.86em; font-weight: 800; color: var(--color-text-secondary);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        #sortSelect {
+            height: 36px; max-width: 118px; padding: 0 0.4rem;
+            border: 1px solid var(--color-border); border-radius: 0.5rem;
+            font-family: inherit; font-size: 0.84em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .filter-toggle { position: relative; display: inline-flex; align-items: center; gap: 0.35rem; height: 36px; }
+        .filter-toggle svg { width: 15px; height: 15px; }
+        .filter-toggle.has-active::after {
+            content: ''; position: absolute; top: -4px; inset-inline-end: -4px;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #1677ff; border: 2px solid var(--mb-list-bg);
+        }
         .mail-list-refresh {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            border: 1px solid var(--color-border);
-            background: transparent;
-            color: var(--color-text-secondary);
-            cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 36px; height: 36px; flex-shrink: 0;
+            border-radius: 50%; border: 1px solid var(--color-border);
+            background: transparent; color: var(--color-text-secondary); cursor: pointer;
         }
-        .mail-list-refresh:hover { color: var(--color-accent); border-color: var(--color-accent); }
+        .mail-list-refresh:hover { color: var(--mb-info); border-color: var(--color-accent); }
         .mail-list-refresh svg { width: 16px; height: 16px; }
         .mail-list-refresh.spinning svg { animation: mb-spin 0.7s linear infinite; }
         @keyframes mb-spin { to { transform: rotate(360deg); } }
 
-        .mail-list { flex: 1; overflow-y: auto; min-height: 0; }
+        /* الشريط الجماعي يحل محل شريط الأدوات في الارتفاع نفسه */
+        .bulk-bar {
+            position: absolute; inset-block: 6px; inset-inline: 0;
+            display: none; align-items: center; gap: 0.4rem;
+            overflow-x: auto; scrollbar-width: thin;
+            padding: 0 0.45rem;
+            border: 1px solid var(--mb-accent-border); border-radius: 0.55rem;
+            background: var(--mb-accent-softer);
+            font-size: 0.88em;
+        }
+        .bulk-bar.visible { display: flex; }
+        #bulkCount { font-size: 0.84em; font-weight: 800; color: var(--mb-info); white-space: nowrap; }
+        .bulk-bar select {
+            height: 34px; padding: 0 0.45rem; flex-shrink: 0;
+            border: 1px solid var(--color-border); border-radius: 0.5rem;
+            font-family: inherit; font-size: 0.88em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .bulk-bar .mini-btn { white-space: nowrap; background: var(--color-surface); flex-shrink: 0; }
+
+        /* الفلاتر: لوحة منسدلة فوق القائمة لا صف يدفعها */
+        .filter-row {
+            position: absolute; top: 58px; inset-inline: 0.6rem; z-index: 30;
+            display: none;
+            grid-template-columns: 1fr 1fr; gap: 0.35rem 0.75rem;
+            padding: 0.85rem;
+            max-height: calc(100% - 70px); overflow-y: auto;
+            border: 1px solid var(--color-border); border-radius: 0.8rem;
+            background: var(--color-surface);
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+            font-size: 0.88em;
+        }
+        .filter-row.filters-open { display: grid; }
+        .filter-row label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; min-height: 36px; }
+        .filter-row > select, .filter-row > input, .filter-row > button,
+        .filter-row > label:has(input[type="date"]) { grid-column: 1 / -1; }
+        .filter-row > label:has(input[type="date"]) { justify-content: space-between; }
+        .filter-row input[type="text"], .filter-row input[type="date"], .filter-row select {
+            height: 40px; padding: 0.45rem 0.6rem;
+            border: 1px solid var(--color-border); border-radius: 0.5rem;
+            font-family: inherit; font-size: 0.92em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .filter-row > select, .filter-row > input[type="text"] { width: 100%; }
+        .filter-row input[type="date"] { width: auto; }
+        .filter-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--color-accent); flex-shrink: 0; }
+
+        .mail-list-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .mail-list { flex: 1; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+        .load-more-wrap { padding: 0.7rem; text-align: center; border-top: 1px solid var(--color-border); flex-shrink: 0; }
+
+        /* ── صفوف الرسائل ──────────────────────────────────────────────── */
         .mail-item {
-            display: flex;
-            gap: 0.7rem;
-            padding: 0.8rem 0.9rem;
+            display: flex; gap: 0.55rem;
+            padding: 0.65rem 0.7rem;
             border-bottom: 1px solid var(--color-border);
-            cursor: pointer;
-            position: relative;
+            cursor: pointer; position: relative;
             transition: background 0.12s ease;
-            min-height: 68px;
         }
         .mail-item:last-child { border-bottom: none; }
-        .mail-item:hover { background: rgba(0, 0, 0, 0.03); }
-        .mail-item.selected { background: var(--mb-accent-soft); }
+        .mail-item:hover { background: var(--mb-hover); }
+        .mail-item.selected { background: var(--mb-selected); }
         .mail-item.selected::before {
-            content: '';
-            position: absolute;
-            inset-inline-start: 0; top: 0; bottom: 0;
-            width: 3px;
-            background: var(--color-accent);
+            content: ''; position: absolute;
+            inset-inline-start: 0; top: 0; bottom: 0; width: 3px;
+            background: #1677ff;
         }
-        .mail-item.unread { background: var(--mb-accent-softer); }
-        .mail-item.unread.selected { background: var(--mb-accent-soft); }
+        .mail-item.unread { background: var(--mb-unread-bg); }
+        .mail-item.unread.selected { background: var(--mb-selected); }
         .mail-item.low-priority { background: rgba(91, 100, 112, 0.045); }
-        .mail-item.low-priority.unread { background: var(--mb-accent-softer); }
+        .mail-item.low-priority.unread { background: var(--mb-unread-bg); }
         .mail-item.spam-row { background: rgba(201, 42, 42, 0.03); }
-        .bulk-checkbox { flex-shrink: 0; margin-top: 0.65rem; width: 20px; height: 20px; cursor: pointer; accent-color: var(--color-accent); }
+        .bulk-checkbox { flex-shrink: 0; margin-top: 0.6rem; width: 19px; height: 19px; cursor: pointer; accent-color: var(--color-accent); }
         .row-star {
-            flex-shrink: 0;
-            width: 40px;
-            height: 40px;
-            padding: 0;
-            border: none;
-            background: transparent;
-            color: #b9bec7;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            flex-shrink: 0; width: 36px; height: 36px; padding: 0; margin-top: 0.1rem;
+            border: none; background: transparent; color: var(--mb-star-off);
+            cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
             border-radius: 50%;
         }
         .row-star svg { width: 18px; height: 18px; }
-        .row-star.starred { color: #f5b301; }
-        .row-star:hover { color: #f5b301; background: rgba(245, 179, 1, 0.1); }
-        .row-quick-reply, .row-archive { color: var(--color-text-secondary); font-size: 1.05em; }
-        .row-quick-reply:hover, .row-archive:hover { color: var(--color-accent); background: var(--mb-accent-softer); }
+        .row-star.starred { color: var(--mb-star); }
+        .row-star:hover { color: var(--mb-star); background: rgba(217, 119, 6, 0.12); }
+        /* أفعال الصف: طبقة عائمة لا تزاحم النص؛ تظهر بالتمرير/التركيز،
+           وعلى اللمس تبقى ظاهرة في ركن الصف. */
+        .row-actions {
+            position: absolute; inset-inline-end: 0.45rem; bottom: 0.45rem;
+            display: flex; gap: 0.2rem;
+            padding: 0.15rem; border-radius: 999px;
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+        }
+        .row-actions .row-star { width: 34px; height: 34px; margin: 0; color: var(--color-text-secondary); }
+        .row-actions .row-star svg { width: 16px; height: 16px; }
+        .row-actions .row-star:hover { color: var(--mb-info); background: var(--mb-accent-softer); }
         @media (hover: hover) {
-            .mail-item .row-quick-reply, .mail-item .row-archive { opacity: 0; }
-            .mail-item:hover .row-quick-reply, .mail-item:hover .row-archive,
-            .mail-item:focus-within .row-quick-reply, .mail-item:focus-within .row-archive { opacity: 1; }
+            .row-actions { opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
+            .mail-item:hover .row-actions,
+            .mail-item:focus-within .row-actions { opacity: 1; pointer-events: auto; }
+        }
+        @media (hover: none) {
+            .mi-bottom { padding-inline-end: 78px; }
         }
         .mail-avatar {
-            flex-shrink: 0;
-            width: 40px;
-            height: 40px;
+            flex-shrink: 0; width: 38px; height: 38px; margin-top: 0.1rem;
             border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            font-size: 0.85em;
-            color: #fff;
-            background: linear-gradient(135deg, var(--color-accent), #5aa9ff);
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; font-size: 0.84em; color: #fff;
+            background: linear-gradient(135deg, #1468d8, #0f52ba);
         }
         .mail-item-body { flex: 1; min-width: 0; }
-        .mi-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            gap: 0.5rem;
-            margin-bottom: 0.15rem;
-        }
+        .mi-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
         .mi-from {
-            color: var(--color-text);
-            font-weight: 600;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            font-size: 0.95em;
-            /* البريد الإنجليزي يُقصّ من النهاية لا البداية (بلا هذا يظهر «...om»). */
-            direction: ltr;
-            text-align: right;
+            color: var(--color-text); font-weight: 600; font-size: 0.94em;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            /* البريد الإنجليزي يُقصّ من النهاية لا البداية. */
+            direction: ltr; unicode-bidi: isolate; text-align: right;
         }
+        html[dir="ltr"] .mi-from { text-align: left; }
         .mail-item.unread .mi-from { font-weight: 800; }
-        .mi-time { flex-shrink: 0; font-size: 0.78em; color: var(--color-text-secondary); }
+        .mi-time { flex-shrink: 0; font-size: 0.77em; color: var(--color-text-secondary); }
         .mi-subject {
-            font-size: 0.88em;
-            color: var(--color-text-secondary);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            margin-bottom: 0.35rem;
+            font-size: 0.89em; font-weight: 600; color: var(--mb-text-strong);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            margin-top: 0.1rem;
         }
-        .mail-item.unread .mi-subject { color: var(--color-text); }
-        .mi-bottom { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-        .unread-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--color-accent);
-            flex-shrink: 0;
+        .mail-item.unread .mi-subject { font-weight: 800; }
+        .mi-snippet {
+            font-size: 0.83em; color: var(--color-text-secondary);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            margin-top: 0.08rem;
         }
+        .mi-bottom { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.35rem; }
+        .mi-bottom:empty { display: none; }
+        .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: #1677ff; flex-shrink: 0; }
+        .row-mark { display: inline-flex; color: var(--mb-info); }
+        .row-mark svg { width: 14px; height: 14px; }
+        .att-mark { display: inline-flex; color: var(--color-text-secondary); }
+        .att-mark svg { width: 14px; height: 14px; }
         .cat-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.3rem;
-            font-size: 0.72em;
-            padding: 0.15rem 0.55rem;
-            border-radius: 999px;
-            font-weight: 700;
-            background: var(--mb-accent-softer);
-            color: var(--mb-info);
+            display: inline-flex; align-items: center; gap: 0.3rem;
+            font-size: 0.72em; padding: 0.14rem 0.55rem; border-radius: 999px; font-weight: 700;
+            background: var(--mb-accent-softer); color: var(--mb-info);
         }
         .cat-chip .cat-dot { width: 7px; height: 7px; }
         .low-pill {
-            display: inline-flex;
-            font-size: 0.72em;
-            padding: 0.15rem 0.55rem;
-            border-radius: 999px;
-            font-weight: 700;
-            background: rgba(91, 100, 112, 0.14);
-            color: var(--color-text-secondary);
+            display: inline-flex; font-size: 0.72em; padding: 0.14rem 0.55rem;
+            border-radius: 999px; font-weight: 700;
+            background: rgba(91, 100, 112, 0.14); color: var(--color-text-secondary);
         }
-
         .status-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.3rem;
-            font-size: 0.72em;
-            padding: 0.15rem 0.55rem;
-            border-radius: 999px;
-            font-weight: 700;
+            display: inline-flex; align-items: center; gap: 0.3rem;
+            font-size: 0.72em; padding: 0.14rem 0.55rem; border-radius: 999px; font-weight: 700;
         }
         .status-pill svg { width: 10px; height: 10px; }
         .status-sent, .status-delivered { background: rgba(30, 126, 52, 0.12); color: var(--mb-ok); }
         .status-received { background: var(--mb-accent-softer); color: var(--mb-info); }
         .status-failed, .status-bounced, .status-complained { background: rgba(201, 42, 42, 0.1); color: var(--mb-bad); }
         .status-delayed { background: rgba(138, 109, 0, 0.12); color: var(--mb-warn); }
-
-        .load-more-wrap { padding: 0.85rem; text-align: center; border-top: 1px solid var(--color-border); flex-shrink: 0; }
-
-        .mail-detail {
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            background: var(--color-surface);
-            height: 100%;
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-            overflow-y: auto;
-        }
-        .mail-detail-empty {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 0.75rem;
-            flex: 1;
-            min-height: 320px;
-            color: var(--color-text-secondary);
-            text-align: center;
-            padding: 2rem;
-        }
-        .mail-detail-empty svg { width: 52px; height: 52px; opacity: 0.35; }
-        .mail-detail-empty p { margin: 0; font-size: 0.95em; }
-        .mail-detail-header { padding: 1.25rem 1.5rem 1rem; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
-        .mail-detail-header h2 { margin: 0 0 0.9rem 0; font-size: 1.2em; line-height: 1.4; }
-        .detail-actions {
-            display: flex;
-            align-items: center;
-            gap: 0.45rem;
-            flex-wrap: wrap;
-        }
-        .detail-action-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-            min-height: 40px;
-            padding: 0.45rem 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            background: transparent;
-            color: var(--color-text);
-            cursor: pointer;
-            font-family: inherit;
-            font-size: 0.85em;
-            font-weight: 600;
-        }
-        .detail-action-btn svg { width: 15px; height: 15px; }
-        .detail-action-btn:hover { border-color: var(--color-accent); }
-        .detail-action-btn.active { background: rgba(245, 179, 1, 0.15); border-color: #f5b301; color: #7a5f00; }
-        .detail-action-btn.active-danger { background: rgba(201, 42, 42, 0.1); border-color: var(--mb-bad); color: var(--mb-bad); }
-        .detail-action-btn.active-muted { background: rgba(91, 100, 112, 0.12); border-color: #8a939e; }
-        .detail-more { display: inline-flex; }
-        .detail-more summary {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-            min-height: 40px;
-            padding: 0.45rem 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            cursor: pointer;
-            font-size: 0.85em;
-            font-weight: 600;
-            list-style: none;
-        }
-        .detail-more summary::-webkit-details-marker { display: none; }
-        .detail-more summary:hover { border-color: var(--color-accent); }
-        .detail-more-body {
-            display: flex;
-            align-items: center;
-            gap: 0.45rem;
-            flex-wrap: wrap;
-            margin-top: 0.6rem;
-            padding: 0.7rem;
-            border: 1px dashed var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            background: var(--mb-bg);
-        }
-        .detail-category-select {
-            min-height: 40px;
-            padding: 0.4rem 0.5rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-family: inherit;
-            font-size: 0.85em;
-            background: var(--input-bg);
-            color: var(--color-text);
-        }
-        .mail-parties { display: flex; align-items: center; gap: 0.85rem; }
-        .mail-detail-avatar {
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            color: #fff;
-            background: linear-gradient(135deg, var(--color-accent), #5aa9ff);
-            flex-shrink: 0;
-        }
-        .mail-party-info { flex: 1; min-width: 0; }
-        .mail-party-info .mp-row {
-            font-size: 0.85em;
-            color: var(--color-text-secondary);
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-            margin-top: 0.15rem;
-        }
-        .mail-party-info .mp-row svg { width: 13px; height: 13px; flex-shrink: 0; }
-        .mail-party-info strong { color: var(--color-text); font-weight: 700; }
-        .mail-detail-meta-right { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
-
-        .mail-body-wrap { padding: 1.25rem 1.5rem; flex: 1; }
-        .thread-msg {
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius);
-            padding: 1rem;
-            margin-bottom: 1rem;
-            background: var(--color-surface);
-        }
-        .thread-msg-out {
-            background: var(--mb-accent-softer);
-            border-color: var(--mb-accent-border);
-        }
-        .mail-body-frame {
-            width: 100%;
-            min-height: 280px;
-            border: 1px solid var(--color-border);
-            background: #fff;
-            border-radius: var(--mb-radius-sm);
-        }
-        .mail-attachments { margin-top: 1.1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
-        .attachment-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            min-height: 40px;
-            padding: 0.5rem 0.85rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-size: 0.85em;
-            cursor: pointer;
-            background: var(--color-bg, transparent);
-            transition: border-color 0.15s ease, color 0.15s ease;
-        }
-        .attachment-chip:hover { border-color: var(--color-accent); color: var(--mb-info); }
-        .attachment-chip svg { width: 15px; height: 15px; flex-shrink: 0; }
-        .attachment-chip .att-download { width: 13px; height: 13px; margin-inline-start: auto; opacity: 0.6; }
-
-        .mail-error-box {
-            display: flex;
-            gap: 0.6rem;
-            align-items: flex-start;
-            background: rgba(201, 42, 42, 0.08);
-            color: var(--mb-bad);
-            padding: 0.85rem 1rem;
-            border-radius: var(--mb-radius-sm);
-            margin-top: 1.1rem;
-            font-size: 0.85em;
-            line-height: 1.5;
-        }
-        .mail-error-box svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 0.1rem; }
-
-        .reply-box {
-            border-top: 1px solid var(--color-border);
-            padding: 1.1rem 1.5rem 1.25rem;
-            background: var(--color-surface);
-            position: sticky;
-            bottom: 0;
-            z-index: 2;
-            margin-top: auto;
-        }
-        .reply-box-label {
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
-            margin-bottom: 0.6rem;
-            font-weight: 700;
-            font-size: 0.92em;
-        }
-        .reply-box-label svg { width: 15px; height: 15px; }
-        .reply-box textarea {
-            width: 100%;
-            padding: 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-family: inherit;
-            background: var(--input-bg);
-            color: var(--color-text);
-            resize: vertical;
-        }
-        .reply-box-actions { display: flex; align-items: center; gap: 0.85rem; margin-top: 0.85rem; flex-wrap: wrap; }
+        .inline-reply-box { margin-inline: 0.7rem; }
 
         .empty-state {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 0.6rem;
-            padding: 3rem 1.5rem;
-            color: var(--color-text-secondary);
-            text-align: center;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 0.6rem; padding: 2.6rem 1.25rem;
+            color: var(--color-text-secondary); text-align: center;
         }
-        .empty-state svg { width: 40px; height: 40px; opacity: 0.3; }
+        .empty-state svg { width: 40px; height: 40px; opacity: 0.35; }
         .empty-state p { margin: 0; font-size: 0.9em; }
-
-        .skeleton-item {
-            padding: 0.9rem 1rem;
-            border-bottom: 1px solid var(--color-border);
-            display: flex;
-            gap: 0.75rem;
-        }
+        .skeleton-item { padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--color-border); display: flex; gap: 0.75rem; }
         .skeleton-item:last-child { border-bottom: none; }
         .sk-circle, .sk-line {
             background: linear-gradient(90deg, rgba(128, 128, 128, 0.12) 25%, rgba(128, 128, 128, 0.22) 37%, rgba(128, 128, 128, 0.12) 63%);
@@ -830,17 +632,278 @@
             animation: sk-shimmer 1.4s ease infinite;
             border-radius: 4px;
         }
-        .sk-circle { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }
+        .sk-circle { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; }
         .sk-line { height: 10px; margin-bottom: 0.5rem; }
         @keyframes sk-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 
-        /* ── الوضع الداكن وحجم الخط (محفوظان لكل صندوق في الإعدادات) ─── */
+        /* ── جزء القراءة ───────────────────────────────────────────────── */
+        .mail-reading-col {
+            overflow-y: auto;
+            background: var(--mb-reading-bg);
+            position: relative;
+            scrollbar-width: thin;
+        }
+        .mail-detail { display: flex; flex-direction: column; min-height: 100%; }
+        .mailbox-layout.settings-open .mail-detail,
+        .mailbox-layout.sessions-open .mail-detail { min-height: 0; }
+        .mail-detail-empty {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 0.8rem; flex: 1; min-height: 320px;
+            color: var(--color-text-secondary); text-align: center; padding: 2rem;
+        }
+        .mail-detail-empty img { width: 88px; height: auto; opacity: 0.22; }
+        .mail-detail-empty p { margin: 0; font-size: 0.98em; font-weight: 600; }
+        .empty-shortcuts { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; font-size: 0.82em; }
+        .empty-shortcuts kbd, .shortcut-row kbd {
+            background: rgba(128, 128, 128, 0.14); border: 1px solid var(--color-border);
+            border-radius: 4px; padding: 0.08rem 0.42rem;
+            font-family: inherit; font-weight: 800;
+        }
+        /* شريط أفعال لاصق أعلى جزء القراءة */
+        .detail-toolbar {
+            position: sticky; top: 0; z-index: 6;
+            display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
+            padding: 0.55rem max(1rem, calc((100% - 860px) / 2));
+            background: var(--color-surface);
+            border-bottom: 1px solid var(--color-border);
+        }
+        .detail-actions { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+        .detail-action-btn {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            min-height: 38px; padding: 0.4rem 0.65rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            background: transparent; color: var(--color-text);
+            cursor: pointer; font-family: inherit; font-size: 0.84em; font-weight: 600;
+        }
+        .detail-action-btn svg { width: 15px; height: 15px; }
+        .detail-action-btn:hover { border-color: var(--color-accent); background: var(--mb-accent-softer); }
+        .detail-action-btn.active { background: rgba(217, 119, 6, 0.14); border-color: var(--mb-star); color: #92400e; }
+        .detail-action-btn.active-danger { background: rgba(201, 42, 42, 0.1); border-color: var(--mb-bad); color: var(--mb-bad); }
+        .detail-action-btn.active-muted { background: rgba(91, 100, 112, 0.12); border-color: #8a939e; }
+        .mail-detail-close { display: none; font-weight: 800; }
+        .mail-detail-close svg { width: 16px; height: 16px; }
+        html[dir="ltr"] .mail-detail-close svg { transform: scaleX(-1); }
+        .detail-more { position: relative; display: inline-flex; }
+        .detail-more summary {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            min-height: 38px; padding: 0.4rem 0.65rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            cursor: pointer; font-size: 0.84em; font-weight: 600; list-style: none; color: var(--color-text);
+        }
+        .detail-more summary::-webkit-details-marker { display: none; }
+        .detail-more summary:hover { border-color: var(--color-accent); background: var(--mb-accent-softer); }
+        .detail-more-body {
+            position: absolute; inset-inline-end: 0; top: calc(100% + 0.4rem); z-index: 20;
+            width: min(430px, calc(100vw - 2rem));
+            display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
+            padding: 0.7rem;
+            border: 1px solid var(--color-border); border-radius: 0.8rem;
+            background: var(--color-surface);
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+        }
+        .detail-category-select {
+            min-height: 38px; padding: 0.4rem 0.5rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            font-family: inherit; font-size: 0.85em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .mail-detail-header {
+            padding: 1rem max(1rem, calc((100% - 860px) / 2)) 0.85rem;
+            border-bottom: 1px solid var(--color-border);
+        }
+        .mail-detail-header h2 { margin: 0 0 0.65rem 0; font-size: 1.18em; line-height: 1.4; color: var(--mb-text-strong); }
+        .mail-parties { display: flex; align-items: center; gap: 0.75rem; }
+        .mail-detail-avatar {
+            width: 40px; height: 40px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; color: #fff; flex-shrink: 0;
+            background: linear-gradient(135deg, #1468d8, #0f52ba);
+        }
+        .mail-party-info { flex: 1; min-width: 0; }
+        .mail-party-info strong {
+            color: var(--color-text); font-weight: 700;
+            direction: ltr; unicode-bidi: isolate;
+            overflow-wrap: anywhere;
+        }
+        .mp-rows { display: flex; gap: 0.3rem 1.1rem; flex-wrap: wrap; margin-top: 0.15rem; }
+        .mail-party-info .mp-row {
+            font-size: 0.84em; color: var(--color-text-secondary);
+            display: inline-flex; align-items: center; gap: 0.35rem;
+        }
+        .mail-party-info .mp-row svg { width: 13px; height: 13px; flex-shrink: 0; }
+        .mail-detail-meta-right { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+        /* ملاحظة داخلية مطوية ما لم توجد */
+        .note-details {
+            margin-top: 0.8rem;
+            border: 1px dashed var(--color-border); border-radius: 0.65rem;
+            padding: 0.5rem 0.75rem;
+            background: var(--mb-accent-softer);
+        }
+        .note-details summary { cursor: pointer; font-size: 0.86em; font-weight: 700; color: var(--color-text-secondary); }
+        .note-details .note-row { display: flex; gap: 0.5rem; margin-top: 0.55rem; }
+        .note-details input[type="text"] {
+            flex: 1; min-width: 0; height: 40px; padding: 0.5rem 0.7rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            font-family: inherit; font-size: 0.9em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .mail-body-wrap {
+            flex: 1; width: 100%;
+            padding: 1.1rem max(1rem, calc((100% - 860px) / 2)) 1.25rem;
+        }
+        .thread-msg {
+            border: 1px solid var(--color-border); border-radius: 0.8rem;
+            padding: 1rem; margin-bottom: 0.9rem;
+            background: var(--color-surface);
+        }
+        .thread-msg-out { background: var(--mb-accent-softer); border-color: var(--mb-accent-border); }
+        .mail-body-frame {
+            width: 100%; min-height: 160px;
+            border: 1px solid var(--color-border); background: #fff;
+            border-radius: 0.55rem;
+        }
+        .mail-attachments { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .attachment-chip {
+            display: inline-flex; align-items: center; gap: 0.5rem;
+            min-height: 40px; padding: 0.5rem 0.85rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            font-size: 0.85em; cursor: pointer; background: var(--color-surface);
+            transition: border-color 0.15s ease, color 0.15s ease;
+        }
+        .attachment-chip:hover { border-color: var(--color-accent); color: var(--mb-info); }
+        .attachment-chip svg { width: 15px; height: 15px; flex-shrink: 0; }
+        .attachment-chip .att-download { width: 13px; height: 13px; margin-inline-start: auto; opacity: 0.6; }
+        .att-preview { max-width: 180px; max-height: 120px; border-radius: 0.55rem; border: 1px solid var(--color-border); object-fit: cover; cursor: pointer; display: block; }
+        .mail-error-box {
+            display: flex; gap: 0.6rem; align-items: flex-start;
+            background: rgba(201, 42, 42, 0.08); color: var(--mb-bad);
+            padding: 0.85rem 1rem; border-radius: 0.55rem;
+            margin-top: 1rem; font-size: 0.85em; line-height: 1.5;
+        }
+        .mail-error-box svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 0.1rem; }
+        .reply-box {
+            position: sticky; bottom: 0; z-index: 6;
+            margin-top: auto;
+            padding: 0.9rem max(1rem, calc((100% - 860px) / 2)) 1rem;
+            background: var(--color-surface);
+            border-top: 1px solid var(--color-border);
+        }
+        .reply-box-label { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.55rem; font-weight: 800; font-size: 0.92em; }
+        .reply-box-label svg { width: 15px; height: 15px; }
+        #quickReplyTemplateSelect {
+            position: absolute; top: 0.75rem; inset-inline-end: max(1rem, calc((100% - 860px) / 2));
+            max-width: 210px;
+        }
+        .reply-box textarea {
+            width: 100%; height: 78px; min-height: 64px; padding: 0.7rem;
+            border: 1px solid var(--color-border); border-radius: 0.65rem;
+            font-family: inherit; font-size: 0.95em;
+            background: var(--input-bg); color: var(--color-text);
+            resize: vertical;
+        }
+        .reply-box-actions { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.8rem; flex-wrap: wrap; }
+        .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
+        .btn-icon svg { width: 16px; height: 16px; }
+
+        /* نماذج الإنشاء/الإعدادات داخل جزء القراءة */
+        .mail-body-wrap .form-group { margin-bottom: 1rem; }
+        .mail-body-wrap .form-group label { display: block; margin-bottom: 0.35rem; font-size: 0.88em; font-weight: 700; }
+        .mail-body-wrap .form-control {
+            width: 100%; padding: 0.65rem 0.8rem;
+            border: 1px solid var(--color-border); border-radius: 0.6rem;
+            font-family: inherit; font-size: 0.95em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .drop-zone {
+            border: 2px dashed var(--color-border); border-radius: 0.65rem;
+            padding: 0.9rem; text-align: center; font-size: 0.88em;
+            color: var(--color-text-secondary); margin-top: 0.75rem;
+        }
+        .drop-zone.drag-over { border-color: var(--color-accent); background: var(--mb-accent-softer); }
+        .compose-att-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+        .field-wrap { position: relative; }
+        .suggest-list {
+            position: absolute; z-index: 20; top: calc(100% + 2px); inset-inline: 0;
+            background: var(--color-surface);
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+            max-height: 180px; overflow-y: auto;
+        }
+        .suggest-list button {
+            display: block; width: 100%; text-align: start;
+            padding: 0.55rem 0.75rem; border: none; background: transparent;
+            color: var(--color-text); font-family: inherit; font-size: 0.88em;
+            cursor: pointer; min-height: 40px;
+            direction: ltr; unicode-bidi: isolate;
+        }
+        .suggest-list button:hover { background: var(--mb-accent-softer); }
+
+        /* ── التصنيفات/القواعد/كلمة المرور: أخت لجزء القراءة،
+           تظهر في عرض الإعدادات فقط ─────────────────────────────────── */
+        #settingsManage {
+            padding: 0 max(1rem, calc((100% - 860px) / 2)) 1.5rem;
+        }
+        .manage-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-bottom: 1rem; }
+        @media (min-width: 1200px) { .manage-grid { grid-template-columns: 1fr 1fr; } }
+        .section-card {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: 0.8rem;
+            padding: 1.1rem;
+            margin-bottom: 1rem;
+        }
+        .manage-grid .section-card { margin-bottom: 0; }
+        .section-card h2 { margin: 0 0 0.85rem 0; font-size: 1.08em; color: var(--mb-text-strong); }
+        .manage-hint { font-size: 0.85em; color: var(--color-text-secondary); margin: 0 0 1rem 0; line-height: 1.55; }
+        .manage-form { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem; }
+        .manage-form .form-group { margin-bottom: 0; flex: 1 1 150px; }
+        .manage-form .form-group label { display: block; margin-bottom: 0.3rem; font-size: 0.85em; font-weight: 700; }
+        /* واجهة القواعد المتقدمة تُحقن في أب زر الإنشاء — سطر كامل */
+        .manage-form > div:not(.form-group) { flex: 1 1 100%; }
+        .manage-form input[type="text"], .manage-form select {
+            width: 100%; height: 40px; padding: 0.5rem 0.65rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            font-family: inherit; font-size: 0.9em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+        .manage-form input[type="color"] {
+            width: 52px; height: 40px; padding: 2px;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            background: var(--input-bg); cursor: pointer;
+        }
+        .manage-list { display: flex; flex-direction: column; }
+        .manage-row {
+            display: flex; align-items: center; gap: 0.6rem;
+            padding: 0.55rem 0.2rem;
+            border-bottom: 1px solid var(--color-border);
+            font-size: 0.92em; min-height: 44px;
+        }
+        .manage-row:last-child { border-bottom: none; }
+        .manage-row .manage-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .manage-row .manage-row-sub { font-size: 0.82em; color: var(--color-text-secondary); }
+        .mini-btn {
+            min-height: 36px; padding: 0.38rem 0.65rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            background: transparent; color: var(--color-text);
+            cursor: pointer; font-family: inherit; font-size: 0.83em; font-weight: 600;
+        }
+        .mini-btn:hover { border-color: var(--color-accent); background: var(--mb-accent-softer); }
+        .mini-btn.danger:hover { border-color: var(--mb-bad); color: var(--mb-bad); background: rgba(201, 42, 42, 0.07); }
+        #changePasswordForm { max-width: 520px; }
+        #changePasswordForm .form-group { margin-bottom: 1rem; }
+        #changePasswordForm .form-group label { display: block; margin-bottom: 0.35rem; font-size: 0.88em; font-weight: 700; }
+        #changePasswordForm .form-control {
+            width: 100%; padding: 0.65rem 0.8rem;
+            border: 1px solid var(--color-border); border-radius: 0.6rem;
+            font-family: inherit; font-size: 0.95em;
+            background: var(--input-bg); color: var(--color-text);
+        }
+
+        /* ── الوضع الداكن ──────────────────────────────────────────────── */
         html[data-mailbox-theme="dark"] {
             --color-surface: #1c2333; --color-border: #2e3a52; --color-text: #e8eaf0;
             --color-heading: #f2f4f8; --color-text-secondary: #9aa3b5;
             --input-bg: #232c40; --color-bg: #141926;
-            /* --color-muted بلا هذا تبقى #EEEEEE الفاتحة فيفسد زر .btn-secondary
-               (خلفية فاتحة + نص فاتح = تباين 1.04:1). #2a3348 مع #e8eaf0 ‏10.48:1. */
             --color-muted: #2a3348;
         }
         html[data-mailbox-theme="dark"] body { background: #141926; }
@@ -856,35 +919,108 @@
             --mb-info: #7cc0ff;
             --mb-bad: #f87171;
             --mb-warn: #facc15;
+            --mb-text-strong: #f2f4f8;
+            --mb-rail-bg: #171f2e;
+            --mb-list-bg: #1a2233;
+            --mb-reading-bg: #141926;
+            --mb-hover: rgba(255, 255, 255, 0.05);
+            --mb-selected: rgba(77, 163, 255, 0.22);
+            --mb-unread-bg: rgba(77, 163, 255, 0.1);
+            --mb-badge-bg: #1468d8;
+            --mb-star: #fbbf24;
+            --mb-star-off: #8a939e;
         }
+        html[data-mailbox-theme="dark"] .mb-topbar {
+            background: linear-gradient(90deg, #082a5e 0%, #082a5e 20%, #0f52ba 50%, #082a5e 80%, #082a5e 100%);
+        }
+        html[data-mailbox-theme="dark"] .mb-search-box #searchInput {
+            background: #232c40; color: #e8eaf0;
+        }
+        html[data-mailbox-theme="dark"] .mb-search-box #searchInput::placeholder { color: #9aa3b5; }
+        html[data-mailbox-theme="dark"] .mb-search-box svg { color: #9aa3b5; }
         html[data-mailbox-theme="dark"] .mail-body-frame { background: #fff; }
-        html[data-mailbox-theme="dark"] .folder-item:hover { background: rgba(255, 255, 255, 0.06); }
-        html[data-mailbox-theme="dark"] .mail-item:hover { background: rgba(255, 255, 255, 0.04); }
-        html[data-mailbox-theme="dark"] .detail-more-body { background: #1c2333; }
+        html[data-mailbox-theme="dark"] .detail-action-btn.active { color: #fcd34d; }
+        html[data-mailbox-theme="dark"] .folder-item .badge.muted { background: rgba(154, 163, 181, 0.18); }
         html[data-mailbox-font="small"] body { font-size: 14px; }
         html[data-mailbox-font="large"] body { font-size: 18px; }
 
-        /* ── عرض منقسم: قائمة + قراءة جنبًا إلى جنب ≥1024px؛ وتحت ذلك
-           التفاصيل طبقة كاملة فوق القائمة عند اختيار رسالة ─────────── */
+        /* ── جوال ≤1023px: عمود واحد، درج مجلدات، تفاصيل طبقة كاملة ───── */
         @media (max-width: 1023px) {
+            .mailbox-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
+            .mailbox-layout.settings-open,
+            .mailbox-layout.sessions-open { grid-template-columns: 1fr; }
+            .mail-list-col { border-inline-end: none; }
+            .mail-reading-col { overflow: visible; }
+            .mailbox-layout.settings-open .mail-reading-col,
+            .mailbox-layout.sessions-open .mail-reading-col { overflow-y: auto; min-height: 0; }
+            #foldersToggle { display: inline-flex; }
+            .folder-panel {
+                position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 70;
+                width: min(300px, 86vw);
+                transform: translateX(105%);
+                transition: transform 0.22s ease;
+                box-shadow: 0 0 44px rgba(15, 23, 42, 0.35);
+            }
+            html[dir="ltr"] .folder-panel { transform: translateX(-105%); }
+            .folder-panel.open { transform: translateX(0); }
+            .folder-scrim {
+                display: block; position: fixed; inset: 0; z-index: 65;
+                background: rgba(15, 23, 42, 0.45);
+            }
+            .folder-scrim[hidden] { display: none; }
             .mail-detail {
                 position: fixed; inset: 0; z-index: 60; display: none;
-                border-radius: 0; height: 100dvh; min-height: 0; max-height: none;
+                height: 100dvh; min-height: 0;
                 overflow-y: auto;
+                background: var(--mb-reading-bg);
                 box-shadow: 0 0 40px rgba(0, 0, 0, 0.35);
             }
             .mail-detail.detail-open { display: flex; }
-            .mail-detail-close { display: inline-flex !important; }
-            .reply-box { position: static; }
+            /* الإعدادات/الجلسات على الجوال: تدفق طبيعي حتى تصل أقسام
+               التصنيفات/القواعد/كلمة المرور أسفل النموذج. */
+            .mailbox-layout.settings-open .mail-detail,
+            .mailbox-layout.sessions-open .mail-detail {
+                position: static; height: auto; display: flex;
+                overflow: visible; box-shadow: none;
+            }
+            .mail-detail-close { display: inline-flex; }
+            .detail-toolbar { padding-inline: 0.7rem; }
+            .mail-detail-header, .mail-body-wrap, .reply-box { padding-inline: 0.9rem; }
+            #settingsManage { padding-inline: 0.9rem; }
+            .mail-item { padding: 0.6rem 0.55rem; gap: 0.45rem; }
+            .mail-avatar { width: 36px; height: 36px; }
+            .row-star { width: 34px; height: 34px; }
+            .bulk-checkbox { width: 18px; height: 18px; }
         }
-        .mail-detail-close { display: none; }
+        @media (max-width: 720px) {
+            .mb-topbar { flex-wrap: wrap; row-gap: 0.45rem; padding-bottom: 0.6rem; }
+            .mb-search { order: 10; flex: 1 1 100%; }
+            .mb-search-box { width: 100%; }
+            .mb-brand-sub { display: none; }
+            #shortcutsHelpBtn { display: none; }
+            #langToggleBtn .mb-btn-label { display: none; }
+            .mb-account-text { display: none; }
+            #foldersToggle .mb-btn-label { display: none; }
+            .mb-brand-logo { width: 30px; height: 30px; }
+            .mb-brand-name { font-size: 1.12rem; }
+        }
+        @media (max-width: 520px) {
+            #logoutBtn .mb-btn-label { display: none; }
+            #sortSelect { max-width: 96px; }
+            #mailListCount { font-size: 0.8em; }
+        }
+        @media (max-width: 420px) {
+            #filtersToggle .mb-btn-label { display: none; }
+            .mb-topbar { gap: 0.45rem; padding-inline: 0.6rem; }
+        }
 
-        /* ── شريط التراجع عن الإرسال (تأجيل 10 ثوانٍ لا استرجاع حقيقي) ─ */
+        /* ── شريط التراجع عن الإرسال ───────────────────────────────────── */
         .undo-bar {
             position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
             z-index: 9998; display: none; align-items: center; gap: 0.75rem;
             background: #1f2937; color: #fff; padding: 0.7rem 1.1rem;
-            border-radius: 999px; box-shadow: var(--shadow-lg); font-size: 0.9em; font-weight: 600;
+            border-radius: 999px; box-shadow: 0 16px 40px rgba(15, 23, 42, 0.3);
+            font-size: 0.9em; font-weight: 600;
             max-width: calc(100vw - 2rem);
         }
         .undo-bar.visible { display: flex; }
@@ -894,127 +1030,49 @@
             min-height: 36px;
         }
         .undo-bar .undo-btn { background: #fff; color: #1f2937; }
-        .undo-bar .send-now-btn { background: var(--color-accent); color: #fff; }
+        .undo-bar .send-now-btn { background: #1468d8; color: #fff; }
 
         /* ── حوارات (اختصارات / تحويل / غفوة) ─────────────────────────── */
         .mb-dialog {
             position: fixed; inset: 0; z-index: 9997; display: none;
             align-items: center; justify-content: center; padding: 1rem;
-            background: rgba(0, 0, 0, 0.45);
+            background: rgba(15, 23, 42, 0.5);
         }
         .mb-dialog.open { display: flex; }
         .mb-dialog-card {
             background: var(--color-surface); border: 1px solid var(--color-border);
             border-radius: 1rem; padding: 1.5rem; max-width: 480px; width: 100%;
-            max-height: 85vh; overflow-y: auto; box-shadow: var(--shadow-lg);
+            max-height: 85vh; overflow-y: auto;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
         }
         .mb-dialog-card h3 { margin: 0 0 1rem 0; }
         .mb-dialog-card .form-group { margin-bottom: 1rem; }
+        .mb-dialog-card .form-group label { display: block; margin-bottom: 0.35rem; font-size: 0.88em; font-weight: 700; }
         .mb-dialog-card select, .mb-dialog-card textarea, .mb-dialog-card input {
-            width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm); font-family: inherit; font-size: 0.9em;
+            width: 100%; padding: 0.55rem 0.75rem;
+            border: 1px solid var(--color-border); border-radius: 0.55rem;
+            font-family: inherit; font-size: 0.9em;
             background: var(--input-bg); color: var(--color-text);
         }
         .mb-dialog-actions { display: flex; gap: 0.6rem; justify-content: flex-start; margin-top: 1rem; }
         .shortcut-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--color-border); font-size: 0.9em; }
         .shortcut-row:last-child { border-bottom: none; }
-        .shortcut-row kbd {
-            background: rgba(128, 128, 128, 0.15); border: 1px solid var(--color-border);
-            border-radius: 4px; padding: 0.1rem 0.45rem; font-family: inherit; font-weight: 700;
-        }
-
-        /* ── سحب رسالة إلى تصنيف + معاينة مرفقات ─────────────────────── */
         .mail-item[draggable="true"] { cursor: grab; }
-        .folder-item.drag-over { background: var(--mb-accent-soft); outline: 2px dashed var(--color-accent); }
-        .att-preview { max-width: 180px; max-height: 120px; border-radius: var(--mb-radius-sm); border: 1px solid var(--color-border); object-fit: cover; cursor: pointer; display: block; }
-        .drop-zone {
-            border: 2px dashed var(--color-border); border-radius: var(--mb-radius-sm);
-            padding: 0.9rem; text-align: center; font-size: 0.88em;
-            color: var(--color-text-secondary); margin-top: 0.75rem;
-        }
-        .drop-zone.drag-over { border-color: var(--color-accent); background: var(--mb-accent-softer); }
-        .compose-att-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
-        .pin-mark { color: #f5b301; font-weight: 800; display: inline-flex; }
-        .pin-mark svg, .note-mark svg { width: 13px; height: 13px; }
-        .note-mark { color: var(--color-accent); font-weight: 800; display: inline-flex; }
-        .suggest-list {
-            position: absolute; z-index: 20; background: var(--color-surface);
-            border: 1px solid var(--color-border); border-radius: var(--mb-radius-sm);
-            box-shadow: var(--shadow-lg); width: 100%; max-height: 180px; overflow-y: auto;
-        }
-        .suggest-list button {
-            display: block; width: 100%; text-align: right; padding: 0.55rem 0.75rem;
-            border: none; background: transparent; color: var(--color-text);
-            font-family: inherit; font-size: 0.88em; cursor: pointer;
-            min-height: 40px;
-        }
-        .suggest-list button:hover { background: var(--mb-accent-softer); }
-        .field-wrap { position: relative; }
-
-        /* ── إدارة التصنيفات والقواعد ───────────────────────────────────── */
-        .manage-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 1rem;
-        }
-        @media (max-width: 760px) { .manage-grid { grid-template-columns: 1fr; } }
-        .manage-form { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem; }
-        .manage-form .form-group { margin-bottom: 0; }
-        .manage-form input[type="text"],
-        .manage-form select {
-            padding: 0.55rem 0.75rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            font-family: inherit;
-            font-size: 0.9em;
-            background: var(--input-bg);
-            color: var(--color-text);
-        }
-        .manage-form input[type="color"] {
-            width: 44px;
-            height: 38px;
-            padding: 2px;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            background: var(--input-bg);
-            cursor: pointer;
-        }
-        .manage-list { display: flex; flex-direction: column; }
-        .manage-row {
-            display: flex;
-            align-items: center;
-            gap: 0.6rem;
-            padding: 0.6rem 0.25rem;
-            border-bottom: 1px solid var(--color-border);
-            font-size: 0.92em;
-            min-height: 44px;
-        }
-        .manage-row:last-child { border-bottom: none; }
-        .manage-row .manage-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .manage-row .manage-row-sub { font-size: 0.82em; color: var(--color-text-secondary); }
-        .mini-btn {
-            padding: 0.4rem 0.65rem;
-            border: 1px solid var(--color-border);
-            border-radius: var(--mb-radius-sm);
-            background: transparent;
-            color: var(--color-text);
-            cursor: pointer;
-            font-family: inherit;
-            font-size: 0.82em;
-            font-weight: 600;
-            min-height: 36px;
-        }
-        .mini-btn:hover { border-color: var(--color-accent); }
-        .mini-btn.danger:hover { border-color: var(--mb-bad); color: var(--mb-bad); }
-        .manage-hint { font-size: 0.85em; color: var(--color-text-secondary); margin: 0 0 1rem 0; }
+        .folder-item.drag-over { background: var(--mb-selected); outline: 2px dashed var(--color-accent); outline-offset: -2px; }
     </style>
     <link rel="stylesheet" href="/assets/responsive-global.css">
     <style>
         @media print {
-            body * { visibility: hidden; }
-            #mailDetail, #mailDetail * { visibility: visible; }
-            #mailDetail { position: absolute; inset: 0; border: none; min-height: auto; }
-            .detail-actions, .reply-box, .mail-detail-close { display: none !important; }
+            body:has(#mailboxView:not([hidden])) { overflow: visible; }
+            .emp-wrap:has(#mailboxView:not([hidden])) { height: auto; }
+            #mailboxView { height: auto; display: block; }
+            .mb-topbar, .folder-panel, .folder-scrim, .mail-list-col,
+            #settingsManage, .detail-toolbar, .reply-box, .undo-bar { display: none !important; }
+            .mailbox-layout { display: block; }
+            .mail-reading-col { overflow: visible; }
+            #mailDetail { position: static; height: auto; min-height: 0; display: block; overflow: visible; box-shadow: none; }
+            .mail-detail-header, .mail-body-wrap { padding-inline: 0; }
+            .thread-msg { break-inside: avoid; }
             .mail-body-frame { min-height: 400px; }
         }
     </style>
@@ -1023,11 +1081,6 @@
 </head>
 <body>
     <div class="emp-wrap">
-        <header class="emp-header">
-            <h1>بريد الموظف</h1>
-            <p>صندوق بريد Mad3oom للموظفين — دخول مستقل ببريد الموظف وكلمة مرور صندوق البريد</p>
-        </header>
-
         <section id="loginView" class="emp-login-screen">
             <aside class="emp-login-brand" aria-hidden="true">
                 <img src="/assets/images/mad3oom-logo-384.png" alt="" class="emp-login-brand-logo">
@@ -1068,255 +1121,282 @@
         </section>
 
         <section id="mailboxView" hidden>
-            <div class="section-card emp-account-bar">
-                <div class="emp-identity">
-                    <div class="mail-avatar" id="employeeAvatar">?</div>
-                    <div>
-                        <strong id="employeeDisplayName"></strong>
-                        <span id="employeeEmail"></span>
+            <header class="mb-topbar">
+                <button class="mb-top-btn" id="foldersToggle" aria-expanded="false" aria-controls="folderPanel" aria-label="المجلدات">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                    <span class="mb-btn-label">المجلدات</span>
+                </button>
+                <div class="mb-brand">
+                    <img src="/assets/images/mad3oom-logo-384.png" alt="" class="mb-brand-logo">
+                    <span class="mb-brand-name">مدعوم</span>
+                    <span class="mb-brand-sub">بريد الموظف</span>
+                </div>
+                <div class="mb-search">
+                    <div class="mb-search-box">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="search" id="searchInput" class="search-input" placeholder="ابحث في الموضوع أو المرسل أو نص الرسالة..." aria-label="بحث في الرسائل">
                     </div>
                 </div>
-                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-                    <button class="btn btn-secondary btn-sm" id="themeToggleBtn" title="الوضع الداكن/الفاتح">🌙 الوضع الداكن</button>
-                    <button class="btn btn-secondary btn-sm" id="langToggleBtn" title="العربية / English">English</button>
-                    <button class="btn btn-secondary btn-sm" id="shortcutsHelpBtn" title="اختصارات لوحة المفاتيح">؟ اختصارات</button>
-                    <button class="btn btn-secondary btn-sm" id="logoutBtn">تسجيل الخروج</button>
-                </div>
-            </div>
-
-            <div class="stat-strip" id="statsStrip">
-                <div class="stat-card"><span class="stat-num" id="statUnread">—</span><span class="stat-label">غير المقروء</span></div>
-                <div class="stat-card"><span class="stat-num" id="statInbox">—</span><span class="stat-label">الوارد</span></div>
-                <div class="stat-card"><span class="stat-num" id="statSent">—</span><span class="stat-label">الصادر</span></div>
-                <div class="stat-card"><span class="stat-num" id="statReceivedToday">—</span><span class="stat-label">وصل اليوم</span></div>
-                <div class="stat-card"><span class="stat-num" id="statRepliedToday">—</span><span class="stat-label">ردود اليوم</span></div>
-                <div class="stat-card"><span class="stat-num" id="statAvgReply">—</span><span class="stat-label">متوسط زمن الرد</span></div>
-            </div>
-
-            <div class="section-card mailbox-card">
-                <div class="mailbox-toolbar">
-                    <div>
-                        <button class="btn btn-secondary btn-icon" id="foldersToggle">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-                            المجلدات
-                        </button>
+                <div class="mb-top-actions">
+                    <button class="mb-top-btn" id="themeToggleBtn" title="الوضع الداكن" aria-label="الوضع الداكن">
+                        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                        <span class="mb-btn-label mb-sr-only">الوضع الداكن</span>
+                    </button>
+                    <button class="mb-top-btn" id="langToggleBtn" title="العربية / English" aria-label="التبديل إلى English">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                        <span class="mb-btn-label">English</span>
+                    </button>
+                    <button class="mb-top-btn" id="shortcutsHelpBtn" title="اختصارات لوحة المفاتيح" aria-label="اختصارات لوحة المفاتيح">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><line x1="6" y1="10" x2="6" y2="10"></line><line x1="10" y1="10" x2="10" y2="10"></line><line x1="14" y1="10" x2="14" y2="10"></line><line x1="18" y1="10" x2="18" y2="10"></line><line x1="7" y1="14" x2="17" y2="14"></line></svg>
+                        <span class="mb-btn-label mb-sr-only">اختصارات</span>
+                    </button>
+                    <div class="mb-account">
+                        <div class="mail-avatar" id="employeeAvatar" aria-hidden="true">?</div>
+                        <div class="mb-account-text">
+                            <strong id="employeeDisplayName"></strong>
+                            <span id="employeeEmail"></span>
+                        </div>
                     </div>
-                    <button class="btn btn-primary btn-icon" id="composeBtn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                        رسالة جديدة
+                    <button class="mb-top-btn" id="logoutBtn" aria-label="تسجيل الخروج" title="تسجيل الخروج">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                        <span class="mb-btn-label">تسجيل الخروج</span>
                     </button>
                 </div>
+            </header>
 
-                <div class="mailbox-layout">
-                    <aside class="folder-panel" id="folderPanel">
+            <div class="mailbox-layout">
+                <aside class="folder-panel" id="folderPanel">
+                    <button class="btn-icon" id="composeBtn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                        <span class="mb-btn-label">رسالة جديدة</span>
+                    </button>
+                    <nav id="folderList" aria-label="مجلدات البريد">
                         <h3>المجلدات</h3>
-                        <nav id="folderList">
-                            <button class="folder-item active" id="tabInbound" data-folder="inbox">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-                                <span class="folder-label">الوارد</span>
-                                <span class="badge" id="inboundBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderStarred" data-folder="starred">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                                <span class="folder-label">المميزة</span>
-                                <span class="badge muted" id="starredBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderLowPriority" data-folder="low_priority">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                                <span class="folder-label">غير هام</span>
-                                <span class="badge muted" id="lowPriorityBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderSpam" data-folder="spam">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
-                                <span class="folder-label">البريد المزعج</span>
-                                <span class="badge" id="spamBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderArchive" data-folder="archive">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
-                                <span class="folder-label">الأرشيف</span>
-                                <span class="badge muted" id="archiveBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="tabOutbound" data-folder="sent">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-                                <span class="folder-label">الصادر</span>
-                            </button>
-                            <button class="folder-item" id="folderSnoozed" data-folder="snoozed">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                                <span class="folder-label">المؤجلة</span>
-                                <span class="badge muted" id="snoozedBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderNeedsReply" data-folder="needs_reply">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
-                                <span class="folder-label">يحتاج رد</span>
-                                <span class="badge muted" id="needsReplyBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderTrash" data-folder="trash">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                                <span class="folder-label">السلة</span>
-                                <span class="badge muted" id="trashBadge" style="display:none;">0</span>
-                            </button>
-                            <button class="folder-item" id="folderDrafts" data-folder="drafts">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                                <span class="folder-label">المسودات</span>
-                                <span class="badge muted" id="draftsBadge" style="display:none;">0</span>
-                            </button>
-                            <hr class="folder-sep">
-                            <h3>المتابعة</h3>
-                            <button class="folder-item" id="folderFollowUps" data-folder="follow_ups">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                                <span class="folder-label">يحتاج متابعة</span>
-                            </button>
-                            <button class="folder-item" id="folderScheduled" data-folder="scheduled">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-                                <span class="folder-label">مجدولة الإرسال</span>
-                            </button>
-                            <hr class="folder-sep">
-                            <h3>الإدارة</h3>
+                        <button class="folder-item active" id="tabInbound" data-folder="inbox" aria-current="page">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+                            <span class="folder-label">الوارد</span>
+                            <span class="badge" id="inboundBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderStarred" data-folder="starred">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                            <span class="folder-label">المميزة</span>
+                            <span class="badge muted" id="starredBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderLowPriority" data-folder="low_priority">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><polyline points="8 12 12 16 16 12"></polyline></svg>
+                            <span class="folder-label">غير هام</span>
+                            <span class="badge muted" id="lowPriorityBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderSpam" data-folder="spam">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+                            <span class="folder-label">البريد المزعج</span>
+                            <span class="badge" id="spamBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderArchive" data-folder="archive">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
+                            <span class="folder-label">الأرشيف</span>
+                            <span class="badge muted" id="archiveBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="tabOutbound" data-folder="sent">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                            <span class="folder-label">الصادر</span>
+                        </button>
+                        <button class="folder-item" id="folderSnoozed" data-folder="snoozed">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                            <span class="folder-label">المؤجلة</span>
+                            <span class="badge muted" id="snoozedBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderNeedsReply" data-folder="needs_reply">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
+                            <span class="folder-label">يحتاج رد</span>
+                            <span class="badge muted" id="needsReplyBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderTrash" data-folder="trash">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            <span class="folder-label">السلة</span>
+                            <span class="badge muted" id="trashBadge" style="display:none;">0</span>
+                        </button>
+                        <button class="folder-item" id="folderDrafts" data-folder="drafts">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                            <span class="folder-label">المسودات</span>
+                            <span class="badge muted" id="draftsBadge" style="display:none;">0</span>
+                        </button>
+                        <hr class="folder-sep">
+                        <h3>المتابعة</h3>
+                        <button class="folder-item" id="folderFollowUps" data-folder="follow_ups">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+                            <span class="folder-label">يحتاج متابعة</span>
+                        </button>
+                        <button class="folder-item" id="folderScheduled" data-folder="scheduled">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                            <span class="folder-label">مجدولة الإرسال</span>
+                        </button>
+                        <hr class="folder-sep">
+                        <h3>الإدارة</h3>
                         <button class="folder-item" id="folderSettings" data-folder="settings">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                             <span class="folder-label">الإعدادات</span>
                         </button>
                         <button class="folder-item" id="folderSessions" data-folder="sessions">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                             <span class="folder-label">الجلسات النشطة</span>
                         </button>
-                        </nav>
-                    </aside>
+                    </nav>
+                    <div class="stat-strip" id="statsStrip" aria-label="إحصاءات الصندوق">
+                        <div class="stat-card"><span class="stat-num" id="statUnread">—</span><span class="stat-label">غير المقروء</span></div>
+                        <div class="stat-card"><span class="stat-num" id="statInbox">—</span><span class="stat-label">الوارد</span></div>
+                        <div class="stat-card"><span class="stat-num" id="statSent">—</span><span class="stat-label">الصادر</span></div>
+                        <div class="stat-card"><span class="stat-num" id="statReceivedToday">—</span><span class="stat-label">وصل اليوم</span></div>
+                        <div class="stat-card"><span class="stat-num" id="statRepliedToday">—</span><span class="stat-label">ردود اليوم</span></div>
+                        <div class="stat-card"><span class="stat-num" id="statAvgReply">—</span><span class="stat-label">متوسط زمن الرد</span></div>
+                    </div>
+                </aside>
+                <div class="folder-scrim" id="folderScrim" hidden></div>
 
-                    <div class="mail-list-col">
-                        <div class="mail-search-bar">
-                            <input type="search" id="searchInput" class="search-input" placeholder="ابحث في الموضوع أو المرسل أو نص الرسالة..." aria-label="بحث في الرسائل">
-                            <select id="sortSelect" aria-label="ترتيب الرسائل">
-                                <option value="newest">الأحدث أولًا</option>
-                                <option value="oldest">الأقدم أولًا</option>
-                            </select>
-                            <button class="mini-btn filter-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filterRow">الفلاتر</button>
-                        </div>
-                        <div class="filter-row" id="filterRow">
-                            <label><input type="checkbox" id="filterUnread"> غير المقروء فقط</label>
-                            <label><input type="checkbox" id="filterStarred"> المميزة فقط</label>
-                            <label><input type="checkbox" id="filterNewReplies"> ردود جديدة فقط</label>
-                            <label><input type="checkbox" id="filterAttachments"> بها مرفق</label>
-                            <label><input type="checkbox" id="filterNeedsReply"> يحتاج رد</label>
-                            <select id="filterCategory" aria-label="تصفية حسب التصنيف" style="padding:0.4rem 0.5rem;border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);font-family:inherit;font-size:0.9em;background:var(--input-bg);color:var(--color-text);">
-                                <option value="">كل التصنيفات</option>
-                            </select>
-                            <select id="savedSearchSelect" aria-label="عمليات بحث محفوظة" style="padding:0.4rem 0.5rem;border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);font-family:inherit;font-size:0.9em;background:var(--input-bg);color:var(--color-text);">
-                                <option value="">بحث محفوظ...</option>
-                            </select>
-                            <button class="mini-btn" id="saveSearchBtn">حفظ هذا البحث</button>
-                            <input type="text" id="filterSender" class="filter-sender" placeholder="مرسل محدد..." aria-label="تصفية حسب المرسل" dir="ltr" style="text-align:left;">
-                            <label>من <input type="date" id="filterDateFrom" aria-label="من تاريخ"></label>
-                            <label>إلى <input type="date" id="filterDateTo" aria-label="إلى تاريخ"></label>
-                            <button class="mini-btn" id="clearFiltersBtn">مسح الفلاتر</button>
-                        </div>
-                        <div class="bulk-bar" id="bulkBar">
-                            <input type="checkbox" id="selectAllCheckbox" aria-label="تحديد الكل">
-                            <span id="bulkCount"></span>
-                            <button class="mini-btn" id="bulkMarkReadBtn">تعليم كمقروءة</button>
-                            <button class="mini-btn" id="bulkStarBtn">تمييز بنجمة</button>
-                            <button class="mini-btn" id="bulkSpamBtn">نقل للسبام</button>
-                            <button class="mini-btn" id="bulkArchiveBtn">أرشفة</button>
-                            <button class="mini-btn" id="bulkTrashBtn">نقل للسلة</button>
-                            <button class="mini-btn" id="bulkPinBtn">تثبيت</button>
-                            <button class="mini-btn" id="bulkSnoozeBtn">تأجيل ساعة</button>
-                            <button class="mini-btn" id="bulkNeedsReplyBtn">يحتاج رد</button>
-                            <button class="mini-btn" id="bulkMarkAllReadBtn">تعليم الكل كمقروءة</button>
-                            <select id="bulkCategorySelect" aria-label="نقل لتصنيف">
-                                <option value="">نقل لتصنيف...</option>
-                            </select>
-                            <button class="mini-btn" id="bulkClearSelectionBtn">إلغاء التحديد</button>
-                        </div>
-                        <div class="mail-list-wrap">
-                            <div class="mail-list-header">
-                                <span class="list-head-start">
-                                    <span id="mailListCount">—</span>
-                                </span>
-                                <button class="mail-list-refresh" id="refreshBtn" title="تحديث">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                <div class="mail-list-col">
+                    <div class="list-toolbar-wrap">
+                        <input type="checkbox" class="bulk-checkbox" id="selectAllCheckbox" aria-label="تحديد الكل" title="تحديد الكل">
+                        <div class="list-toolbar-stack">
+                            <div class="list-toolbar">
+                                <span id="mailListCount">—</span>
+                                <select id="sortSelect" aria-label="ترتيب الرسائل">
+                                    <option value="newest">الأحدث أولًا</option>
+                                    <option value="oldest">الأقدم أولًا</option>
+                                </select>
+                                <button class="mini-btn filter-toggle" id="filtersToggle" aria-expanded="false" aria-controls="filterRow" aria-label="الفلاتر" title="الفلاتر">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                                    <span class="mb-btn-label">الفلاتر</span>
+                                </button>
+                                <button class="mail-list-refresh" id="refreshBtn" title="تحديث" aria-label="تحديث">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
                                 </button>
                             </div>
-                            <div class="mail-list" id="mailList"></div>
-                            <div class="load-more-wrap" id="loadMoreWrap" hidden>
-                                <button class="btn btn-secondary btn-sm" id="loadMoreBtn">عرض المزيد</button>
+                            <div class="bulk-bar" id="bulkBar">
+                                <span id="bulkCount"></span>
+                                <button class="mini-btn" id="bulkMarkReadBtn">تعليم كمقروءة</button>
+                                <button class="mini-btn" id="bulkStarBtn">تمييز بنجمة</button>
+                                <button class="mini-btn" id="bulkSpamBtn">نقل للسبام</button>
+                                <button class="mini-btn" id="bulkArchiveBtn">أرشفة</button>
+                                <button class="mini-btn" id="bulkTrashBtn">نقل للسلة</button>
+                                <button class="mini-btn" id="bulkPinBtn">تثبيت</button>
+                                <button class="mini-btn" id="bulkSnoozeBtn">تأجيل ساعة</button>
+                                <button class="mini-btn" id="bulkNeedsReplyBtn">يحتاج رد</button>
+                                <button class="mini-btn" id="bulkMarkAllReadBtn">تعليم الكل كمقروءة</button>
+                                <select id="bulkCategorySelect" aria-label="نقل لتصنيف">
+                                    <option value="">نقل لتصنيف...</option>
+                                </select>
+                                <button class="mini-btn" id="bulkClearSelectionBtn">إلغاء التحديد</button>
                             </div>
                         </div>
                     </div>
+                    <div class="filter-row" id="filterRow">
+                        <label><input type="checkbox" id="filterUnread"> غير المقروء فقط</label>
+                        <label><input type="checkbox" id="filterStarred"> المميزة فقط</label>
+                        <label><input type="checkbox" id="filterNewReplies"> ردود جديدة فقط</label>
+                        <label><input type="checkbox" id="filterAttachments"> بها مرفق</label>
+                        <label><input type="checkbox" id="filterNeedsReply"> يحتاج رد</label>
+                        <select id="filterCategory" aria-label="تصفية حسب التصنيف">
+                            <option value="">كل التصنيفات</option>
+                        </select>
+                        <select id="savedSearchSelect" aria-label="عمليات بحث محفوظة">
+                            <option value="">بحث محفوظ...</option>
+                        </select>
+                        <button class="mini-btn" id="saveSearchBtn">حفظ هذا البحث</button>
+                        <input type="text" id="filterSender" class="filter-sender" placeholder="مرسل محدد..." aria-label="تصفية حسب المرسل" dir="ltr" style="text-align:left;">
+                        <label>من <input type="date" id="filterDateFrom" aria-label="من تاريخ"></label>
+                        <label>إلى <input type="date" id="filterDateTo" aria-label="إلى تاريخ"></label>
+                        <button class="mini-btn" id="clearFiltersBtn">مسح الفلاتر</button>
+                    </div>
+                    <div class="mail-list-wrap">
+                        <div class="mail-list" id="mailList"></div>
+                        <div class="load-more-wrap" id="loadMoreWrap" hidden>
+                            <button class="btn btn-secondary btn-sm" id="loadMoreBtn">عرض المزيد</button>
+                        </div>
+                    </div>
+                </div>
 
+                <div class="mail-reading-col">
                     <div class="mail-detail" id="mailDetail">
                         <div class="mail-detail-empty">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M22 6 12 13 2 6"/><path d="M22 6H2a1 1 0 0 0-1 1v.2a1 1 0 0 0 .45.83l10 6.67a1 1 0 0 0 1.1 0l10-6.67A1 1 0 0 0 23 7.2V7a1 1 0 0 0-1-1Z"/></svg>
+                            <img src="/assets/images/mad3oom-logo-384.png" alt="">
                             <p>اختر رسالة من القائمة لعرض تفاصيلها</p>
+                            <div class="empty-shortcuts">
+                                <span><kbd>/</kbd> بحث</span>
+                                <span><kbd>j</kbd> / <kbd>k</kbd> تنقّل بين الرسائل</span>
+                                <span><kbd>?</kbd> كل الاختصارات</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="settingsManage" hidden>
+                        <div class="manage-grid">
+                            <div class="section-card" id="categoriesSection">
+                                <h2>التصنيفات</h2>
+                                <p class="manage-hint">تصنيفاتك الخاصة — لا تؤثر في صناديق الموظفين الآخرين. 20 تصنيفًا كحد أقصى.</p>
+                                <div class="manage-form">
+                                    <div class="form-group">
+                                        <label for="newCategoryName">اسم التصنيف</label>
+                                        <input type="text" id="newCategoryName" placeholder="مثال: عملاء مهمون" maxlength="60">
+                                    </div>
+                                    <div class="form-group" style="flex:0 0 auto;">
+                                        <label for="newCategoryColor">اللون</label>
+                                        <input type="color" id="newCategoryColor" value="#3b82f6">
+                                    </div>
+                                    <button class="btn btn-primary btn-sm" id="createCategoryBtn">إنشاء تصنيف</button>
+                                </div>
+                                <div class="manage-list" id="categoriesList"></div>
+                            </div>
+
+                            <div class="section-card" id="rulesSection">
+                                <h2>قواعد المرسلين</h2>
+                                <p class="manage-hint">أي بريد وارد من هذا المرسل أو النطاق يذهب تلقائيًا للتصنيف — حتى وأنت غير متصل. عند الإنشاء تُطبَّق القاعدة أيضًا على رسائلك الواردة الحالية بلا تصنيف.</p>
+                                <div class="manage-form">
+                                    <div class="form-group">
+                                        <label for="ruleMatchType">المطابقة</label>
+                                        <select id="ruleMatchType">
+                                            <option value="sender">مرسل محدد</option>
+                                            <option value="domain">نطاق كامل</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="ruleMatchValue">المرسل أو النطاق</label>
+                                        <input type="text" id="ruleMatchValue" placeholder="client@example.com أو example.com" dir="ltr" style="text-align:left;">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="ruleCategorySelect">التصنيف</label>
+                                        <select id="ruleCategorySelect">
+                                            <option value="">اختر تصنيفًا...</option>
+                                        </select>
+                                    </div>
+                                    <button class="btn btn-primary btn-sm" id="createRuleBtn">إنشاء قاعدة</button>
+                                </div>
+                                <div class="manage-list" id="rulesList"></div>
+                            </div>
+                        </div>
+
+                        <div class="section-card" id="changePasswordSection">
+                            <h2>تغيير كلمة المرور</h2>
+                            <form id="changePasswordForm">
+                                <div class="form-group">
+                                    <label for="currentPassword">كلمة المرور الحالية</label>
+                                    <input type="password" id="currentPassword" class="form-control" required autocomplete="current-password">
+                                </div>
+                                <div class="form-group">
+                                    <label for="newPassword">كلمة المرور الجديدة</label>
+                                    <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                                    <p class="field-hint">8 أحرف على الأقل</p>
+                                </div>
+                                <div class="form-group">
+                                    <label for="confirmPassword">تأكيد كلمة المرور الجديدة</label>
+                                    <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                                    <p class="field-hint">يجب أن تطابق كلمة المرور الجديدة</p>
+                                </div>
+                                <button type="submit" class="btn btn-primary" id="changePasswordBtn">تغيير كلمة المرور</button>
+                                <span id="changePasswordStatus" style="font-weight:600;font-size:0.9em;margin-inline-start:0.75rem;"></span>
+                            </form>
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div class="manage-grid">
-                <div class="section-card" id="categoriesSection">
-                    <h2>التصنيفات</h2>
-                    <p class="manage-hint">تصنيفاتك الخاصة — لا تؤثر في صناديق الموظفين الآخرين. 20 تصنيفًا كحد أقصى.</p>
-                    <div class="manage-form">
-                        <div class="form-group">
-                            <label for="newCategoryName">اسم التصنيف</label>
-                            <input type="text" id="newCategoryName" placeholder="مثال: عملاء مهمون" maxlength="60">
-                        </div>
-                        <div class="form-group">
-                            <label for="newCategoryColor">اللون</label>
-                            <input type="color" id="newCategoryColor" value="#3b82f6">
-                        </div>
-                        <button class="btn btn-primary btn-sm" id="createCategoryBtn">إنشاء تصنيف</button>
-                    </div>
-                    <div class="manage-list" id="categoriesList"></div>
-                </div>
-
-                <div class="section-card" id="rulesSection">
-                    <h2>قواعد المرسلين</h2>
-                    <p class="manage-hint">أي بريد وارد من هذا المرسل أو النطاق يذهب تلقائيًا للتصنيف — حتى وأنت غير متصل. عند الإنشاء تُطبَّق القاعدة أيضًا على رسائلك الواردة الحالية بلا تصنيف.</p>
-                    <div class="manage-form">
-                        <div class="form-group">
-                            <label for="ruleMatchType">المطابقة</label>
-                            <select id="ruleMatchType">
-                                <option value="sender">مرسل محدد</option>
-                                <option value="domain">نطاق كامل</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="ruleMatchValue">المرسل أو النطاق</label>
-                            <input type="text" id="ruleMatchValue" placeholder="client@example.com أو example.com" dir="ltr" style="text-align:left;">
-                        </div>
-                        <div class="form-group">
-                            <label for="ruleCategorySelect">التصنيف</label>
-                            <select id="ruleCategorySelect">
-                                <option value="">اختر تصنيفًا...</option>
-                            </select>
-                        </div>
-                        <button class="btn btn-primary btn-sm" id="createRuleBtn">إنشاء قاعدة</button>
-                    </div>
-                    <div class="manage-list" id="rulesList"></div>
-                </div>
-            </div>
-
-            <div class="section-card">
-                <h2>تغيير كلمة المرور</h2>
-                <form id="changePasswordForm">
-                    <div class="form-group">
-                        <label for="currentPassword">كلمة المرور الحالية</label>
-                        <input type="password" id="currentPassword" class="form-control" required autocomplete="current-password">
-                    </div>
-                    <div class="form-group">
-                        <label for="newPassword">كلمة المرور الجديدة</label>
-                        <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
-                        <p class="field-hint">8 أحرف على الأقل</p>
-                    </div>
-                    <div class="form-group">
-                        <label for="confirmPassword">تأكيد كلمة المرور الجديدة</label>
-                        <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
-                        <p class="field-hint">يجب أن تطابق كلمة المرور الجديدة</p>
-                    </div>
-                    <button type="submit" class="btn btn-primary" id="changePasswordBtn">تغيير كلمة المرور</button>
-                    <span id="changePasswordStatus" style="font-weight:600;font-size:0.9em;margin-inline-start:0.75rem;"></span>
-                </form>
             </div>
         </section>
     </div>

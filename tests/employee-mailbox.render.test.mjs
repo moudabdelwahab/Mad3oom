@@ -407,9 +407,9 @@ test('صفحة بريد الموظف (التوسعات): TOTP والجلسات �
 
 test('صفحة بريد الموظف (تحسين UI/UX): هيكل التطبيق والفلاتر القابلة للطي والإجراءات المجمّعة', () => {
     // هيكل التطبيق: مجلدات + قائمة + تفاصيل بشبكة واحدة
-    assert.match(EMP_HTML, /class="section-card mailbox-card"/, 'بطاقة البريد بلا كلاس mailbox-card');
-    assert.match(EMP_HTML, /grid-template-columns: 232px minmax\(320px, 380px\) 1fr/,
-        'شبكة التطبيق (مجلدات/قائمة/تفاصيل) مفقودة');
+    assert.match(EMP_HTML, /class="mailbox-layout"/, 'قشرة التطبيق mailbox-layout مفقودة');
+    assert.match(EMP_HTML, /grid-template-columns: 248px 360px minmax\(0, 1fr\)/,
+        'شبكة التطبيق (سكة 248/قائمة 360/قراءة) مفقودة');
     // الفلاتر قابلة للطي مع زر ومؤشر فلاتر نشطة
     assert.match(EMP_JS, /filters-open/, 'طيّ الفلاتر مفقود');
     assert.match(EMP_JS, /updateFiltersToggle/, 'مؤشر الفلاتر النشطة مفقود');
@@ -440,9 +440,109 @@ test('صفحة بريد الموظف (تحسين UI/UX): هيكل التطبيق
     assert.match(EMP_HTML, /--color-text-secondary: #5b6470/, 'لون النص الثانوي الجديد مفقود');
     assert.match(EMP_HTML, /var\(--color-accent\)/, 'التمييز لا يستخدم لون Mad3oom الموحد (--color-accent)');
     // أعمدة الشبكة تنكمش دون حدّ أدنى تلقائي (بلا هذا يفيض الهاتف أفقيًا)
-    assert.match(EMP_HTML, /\.mail-list-col, \.mail-detail, \.folder-panel \{ min-width: 0; \}/,
+    assert.match(EMP_HTML, /\.mail-list-col, \.mail-reading-col, \.folder-panel \{ min-width: 0; min-height: 0; \}/,
         'min-width:0 لأعمدة الشبكة مفقود');
     // إحصاءات اليوم تُضبط من بيانات التهيئة مباشرة (بلا انتظار أول تحديث دوري)
     assert.match(EMP_JS, /statReceivedToday\.textContent = data\.received_today/,
         'إحصاءات اليوم لا تُضبط عند أول تحميل');
+});
+
+/* ── تحسين UI/UX ex.md3.in: هيكل تطبيق كامل الشاشة بعد الدخول ─────── */
+
+test('صفحة بريد الموظف (ex UI): شريط علوي أزرق وقشرة 100dvh بلا تمرير صفحة', () => {
+    // شريط علوي: لوجو أبيض + مدعوم + بريد الموظف + بحث بالمنتصف + حساب + خروج
+    assert.match(EMP_HTML, /class="mb-topbar"/, 'الشريط العلوي مفقود');
+    assert.match(EMP_HTML, /class="mb-brand-logo"/, 'لوجو الشريط العلوي مفقود');
+    assert.match(EMP_HTML, /بريد الموظف/, 'عنوان «بريد الموظف» في الشريط مفقود');
+    // البحث داخل الشريط العلوي، والخروج والحساب فيه أيضًا
+    assert.match(EMP_HTML, /class="mb-topbar"[\s\S]*?id="searchInput"[\s\S]*?id="employeeEmail"[\s\S]*?id="logoutBtn"[\s\S]*?<\/header>/,
+        'البحث/الحساب/الخروج ليست داخل الشريط العلوي');
+    // تدرج داكن الطرفين: النص الأبيض الصغير على #0f52ba (7.15:1)
+    assert.match(EMP_HTML, /linear-gradient\(90deg, #0f52ba 0%, #0f52ba 20%, #1677ff 50%, #0f52ba 80%, #0f52ba 100%\)/,
+        'تدرج الشريط العلوي (داكن الطرفين) مفقود');
+    // قشرة كاملة الارتفاع بعد الدخول فقط، بلا حسابات سحرية ولا max-width
+    assert.match(EMP_HTML, /body:has\(#mailboxView:not\(\[hidden\]\)\) \{ overflow: hidden; \}/,
+        'منع تمرير الصفحة بعد الدخول مفقود');
+    assert.match(EMP_HTML, /#mailboxView \{[^}]*height: 100dvh/, 'ارتفاع 100dvh لعرض البريد مفقود');
+    assert.doesNotMatch(EMP_HTML, /calc\(100dvh - 19rem\)|calc\(100dvh - 21rem\)/,
+        'حسابات الارتفاع السحرية القديمة ما زالت موجودة');
+    assert.doesNotMatch(EMP_HTML, /max-width: 1400px/, 'max-width القديم ما زال موجودًا');
+    assert.doesNotMatch(EMP_HTML, /emp-account-bar|emp-header|mailbox-card/,
+        'طبقات الهيدر/شريط الحساب القديمة ما زالت موجودة');
+    // الإنشاء أعلى سكة المجلدات، والإحصاءات الست أسفلها بنفس IDs
+    assert.match(EMP_HTML, /id="folderPanel"[\s\S]*?id="composeBtn"[\s\S]*?id="folderList"[\s\S]*?id="statsStrip"[\s\S]*?<\/aside>/,
+        'الإنشاء/الإحصاءات ليست داخل سكة المجلدات');
+    for (const id of ['statUnread', 'statInbox', 'statSent', 'statReceivedToday', 'statRepliedToday', 'statAvgReply']) {
+        assert.ok(EMP_HTML.includes(`id="${id}"`), `إحصاء ${id} مفقود`);
+    }
+    assert.match(EMP_HTML, /\.stat-strip \{[^}]*grid-template-columns: 1fr 1fr/,
+        'شبكة الإحصاءات المدمجة 2×3 مفقودة');
+});
+
+test('صفحة بريد الموظف (ex UI): أدوات القائمة والفلاتر المنسدلة والشريط الجماعي', () => {
+    // شريط أدوات واحد: تحديد الكل + عدّاد + فرز + فلاتر + تحديث أيقوني
+    assert.match(EMP_HTML, /class="list-toolbar-wrap"[\s\S]*?id="selectAllCheckbox"[\s\S]*?id="mailListCount"[\s\S]*?id="sortSelect"[\s\S]*?id="filtersToggle"[\s\S]*?id="refreshBtn"/,
+        'شريط أدوات القائمة الموحد مفقود');
+    assert.match(EMP_HTML, /id="refreshBtn" title="تحديث" aria-label="تحديث"/,
+        'زر التحديث بلا aria-label');
+    // الشريط الجماعي يستبدل شريط الأدوات في الارتفاع نفسه
+    assert.match(EMP_HTML, /\.list-toolbar-stack:has\(\.bulk-bar\.visible\) \.list-toolbar \{ visibility: hidden; \}/,
+        'استبدال شريط الأدوات بالشريط الجماعي مفقود');
+    // الفلاتر لوحة منسدلة مطلقة فوق القائمة
+    assert.match(EMP_HTML, /\.filter-row \{[^}]*position: absolute/,
+        'الفلاتر ليست لوحة منسدلة فوق القائمة');
+    assert.match(EMP_HTML, /id="filtersToggle" aria-expanded="false" aria-controls="filterRow"/,
+        'زر الفلاتر بلا aria-expanded/controls');
+    // أفعال الصف طبقة عائمة + نجمة بـ aria-pressed + مقتطف
+    assert.match(EMP_JS, /row-actions/, 'طبقة أفعال الصف مفقودة');
+    assert.match(EMP_JS, /aria-pressed="\$\{email\.is_starred/, 'نجمة الصف بلا aria-pressed');
+    assert.match(EMP_JS, /mi-snippet/, 'مقتطف صف الرسالة مفقود');
+    assert.doesNotMatch(EMP_JS, /row-quick-reply"[^>]*>↩|row-archive"[^>]*>▤/,
+        'أيقونات أفعال الصف ما زالت حروفًا نصية');
+});
+
+test('صفحة بريد الموظف (ex UI): الإعدادات تستضيف التصنيفات/القواعد/كلمة المرور', () => {
+    // حاوية أخت لجزء القراءة (لا داخل #mailDetail حتى لا يمحوها innerHTML)
+    assert.match(EMP_HTML, /id="mailDetail"[\s\S]*?id="settingsManage" hidden[\s\S]*?id="categoriesSection"[\s\S]*?id="rulesSection"[\s\S]*?id="changePasswordForm"/,
+        'أقسام الإعدادات ليست في حاوية أخت بعد جزء القراءة');
+    assert.match(EMP_JS, /settingsManage\.hidden = folder !== 'settings'/,
+        'إظهار أقسام الإعدادات في عرض الإعدادات فقط مفقود');
+    assert.match(EMP_JS, /classList\.toggle\('settings-open'/, 'كلاس إخفاء عمود القائمة في الإعدادات مفقود');
+    assert.match(EMP_JS, /classList\.toggle\('sessions-open'/, 'كلاس إخفاء عمود القائمة في الجلسات مفقود');
+    // «قاعدة من هذه الرسالة» ينتقل لعرض الإعدادات ثم لقسم القواعد
+    assert.match(EMP_JS, /await switchFolder\('settings'\);[\s\S]*?rulesSection/,
+        'زر قاعدة من هذه الرسالة لا يصل لقسم القواعد في موضعه الجديد');
+    // واجهة القواعد المتقدمة تظهر حتى بلا قواعد
+    assert.match(EMP_JS, /function renderRulesManage\(\) \{\s*ensureAdvancedRulesUI\(\);/,
+        'واجهة القواعد المتقدمة غائبة عند صفر قواعد');
+});
+
+test('صفحة بريد الموظف (ex UI): درج الجوال وEsc وaria والأيقونات لا تُمحى', () => {
+    assert.match(EMP_HTML, /id="foldersToggle" aria-expanded="false" aria-controls="folderPanel"/,
+        'زر المجلدات بلا aria-expanded/controls');
+    assert.match(EMP_HTML, /id="folderScrim" hidden/, 'خلفية درج المجلدات مفقودة');
+    assert.match(EMP_JS, /function setDrawer/, 'منطق درج المجلدات مفقود');
+    assert.match(EMP_JS, /ev\.key !== 'Escape'/, 'معالج Esc مفقود');
+    assert.match(EMP_JS, /querySelector\('\.mb-dialog\.open'\)/, 'Esc لا يغلق الحوارات');
+    assert.match(EMP_JS, /aria-current/, 'aria-current للمجلد النشط مفقود');
+    assert.match(EMP_HTML, /id="tabInbound" data-folder="inbox" aria-current="page"/,
+        'aria-current الابتدائي للوارد مفقود');
+    // إصلاح محو الأيقونات: لا textContent على الأزرار الأيقونية نفسها
+    assert.doesNotMatch(EMP_JS, /composeBtn\.textContent|refreshBtn\.textContent|themeToggleBtn\.textContent|langToggleBtn\.textContent/,
+        'applyTheme/applyLanguage ما زالا يمحوان أيقونات الأزرار');
+    assert.match(EMP_JS, /function setBtnLabel/, 'تحديث تسمية الزر عبر span داخلي مفقود');
+    for (const id of ['themeToggleBtn', 'langToggleBtn', 'shortcutsHelpBtn']) {
+        assert.match(EMP_HTML, new RegExp(`id="${id}"[^>]*aria-label=`), `زر ${id} بلا aria-label`);
+    }
+    // إنشاء الرسالة على الجوال يفتح طبقة التفاصيل
+    assert.match(EMP_JS, /async function renderComposeForm\(prefill\) \{\s*closeDrawer\(\);\s*mailDetail\.classList\.add\('detail-open'\);/,
+        'renderComposeForm لا يضيف detail-open');
+    // زر رجوع بدل «✕ إغلاق» وملاحظة مطوية وشريط أفعال لاصق
+    assert.match(EMP_JS, /id="detailCloseBtn" aria-label="رجوع إلى القائمة"/, 'زر الرجوع مفقود');
+    assert.doesNotMatch(EMP_JS, /✕ إغلاق/, 'زر «✕ إغلاق» القديم ما زال موجودًا');
+    assert.match(EMP_JS, /class="note-details"/, 'الملاحظة الداخلية المطوية مفقودة');
+    assert.match(EMP_HTML, /\.detail-toolbar \{[^}]*position: sticky/, 'شريط أفعال الرسالة اللاصق مفقود');
+    // طباعة مع القشرة الجديدة
+    assert.match(EMP_HTML, /@media print \{[\s\S]*?\.mb-topbar, \.folder-panel/,
+        'CSS الطباعة لا يخفي الشريط والسكة');
 });

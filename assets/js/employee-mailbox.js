@@ -115,6 +115,9 @@ const snoozeDialog = document.getElementById('snoozeDialog');
 const snoozeCustomInput = document.getElementById('snoozeCustomInput');
 const snoozeApplyBtn = document.getElementById('snoozeApplyBtn');
 const snoozeCancelBtn = document.getElementById('snoozeCancelBtn');
+const mailboxLayout = document.querySelector('.mailbox-layout');
+const settingsManage = document.getElementById('settingsManage');
+const folderScrim = document.getElementById('folderScrim');
 
 // حالة العرض الحالية: المجلد والبحث والفلاتر والترتيب والترقيم.
 // التحديث التلقائي يعيد تحميل البيانات فقط ولا يمسّ هذه الحالة أبدًا.
@@ -200,6 +203,7 @@ const ICONS = {
     xCircle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>',
     inboxArrowDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
+    archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>',
     starOutline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
 };
 
@@ -276,7 +280,27 @@ function clearSession() {
     localStorage.removeItem(EMAIL_KEY);
 }
 
+/** درج المجلدات على الجوال: فتح/إغلاق مع خلفية وaria وإرجاع تركيز. */
+function setDrawer(open, { returnFocus = false } = {}) {
+    folderPanel.classList.toggle('open', open);
+    if (folderScrim) folderScrim.hidden = !open;
+    if (foldersToggle) foldersToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+        const active = folderPanel.querySelector('.folder-item.active');
+        if (active) active.focus();
+    } else if (returnFocus && foldersToggle) {
+        foldersToggle.focus();
+    }
+}
+function closeDrawer(opts) {
+    if (folderPanel.classList.contains('open')) setDrawer(false, opts);
+}
+
 function showLoginView(message) {
+    closeDrawer();
+    mailboxLayout.classList.remove('settings-open', 'sessions-open');
+    if (settingsManage) settingsManage.hidden = true;
+    mailDetail.classList.remove('detail-open');
     mailboxView.hidden = true;
     loginView.hidden = false;
     if (message) {
@@ -474,8 +498,13 @@ function renderSkeleton() {
 function emptyDetailHtml() {
     return `
         <div class="mail-detail-empty">
-            ${ICONS.mailOpen}
+            <img src="/assets/images/mad3oom-logo-384.png" alt="">
             <p>اختر رسالة من القائمة لعرض تفاصيلها</p>
+            <div class="empty-shortcuts">
+                <span><kbd>/</kbd> بحث</span>
+                <span><kbd>j</kbd> / <kbd>k</kbd> تنقّل بين الرسائل</span>
+                <span><kbd>?</kbd> كل الاختصارات</span>
+            </div>
         </div>
     `;
 }
@@ -595,10 +624,12 @@ function renderList() {
         const catName = email.category_name || cat?.name || null;
         const catColor = email.category_color || cat?.color || '#3b82f6';
         const isSelected = String(email.id) === String(selectedEmailId);
+        const snippet = String(email.snippet || email.preview || email.text_body || '')
+            .replace(/\s+/g, ' ').trim().slice(0, 110);
         return `
             <div class="mail-item ${isUnread ? 'unread' : ''} ${email.is_low_priority ? 'low-priority' : ''} ${email.is_spam ? 'spam-row' : ''} ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(String(email.id))}" draggable="true">
                 <input type="checkbox" class="bulk-checkbox" data-id="${escapeHtml(String(email.id))}" ${selectedIds.has(String(email.id)) ? 'checked' : ''} aria-label="تحديد الرسالة">
-                <button class="row-star ${email.is_starred ? 'starred' : ''}" data-id="${escapeHtml(String(email.id))}" title="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-label="تمييز بنجمة">${email.is_starred ? ICONS.star : ICONS.starOutline}</button>
+                <button class="row-star ${email.is_starred ? 'starred' : ''}" data-id="${escapeHtml(String(email.id))}" title="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-label="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-pressed="${email.is_starred ? 'true' : 'false'}">${email.is_starred ? ICONS.star : ICONS.starOutline}</button>
                 <div class="mail-avatar sender-link" data-email="${escapeHtml(partyLabel || '')}" title="عرض كل الرسائل مع هذا المرسل">${initialsFromEmail(partyLabel)}</div>
                 <div class="mail-item-body">
                     <div class="mi-top">
@@ -606,6 +637,7 @@ function renderList() {
                         <span class="mi-time">${formatRelativeTime(email.created_at)}</span>
                     </div>
                     <div class="mi-subject">${escapeHtml(email.subject || '(بدون عنوان)')}</div>
+                    ${snippet ? `<div class="mi-snippet">${escapeHtml(snippet)}</div>` : ''}
                     <div class="mi-bottom">
                         ${isUnread ? '<span class="unread-dot"></span>' : ''}
                         ${email.is_pinned ? `<span class="row-mark" title="مثبتة" aria-label="مثبتة">${ICONS.pin}</span>` : ''}
@@ -618,11 +650,13 @@ function renderList() {
                         ${catName ? `<span class="cat-chip"><span class="cat-dot" style="background:${escapeHtml(catColor)}"></span>${escapeHtml(catName)}</span>` : ''}
                         ${email.is_low_priority ? '<span class="low-pill">غير هام</span>' : ''}
                         ${email.status === 'received' ? '' : statusPill(email.status)}
-                        ${hasAttachments ? `<span style="color:var(--color-text-secondary,#888);display:inline-flex;">${ICONS.paperclip}</span>` : ''}
+                        ${hasAttachments ? `<span class="att-mark" title="بها مرفقات" aria-label="بها مرفقات">${ICONS.paperclip}</span>` : ''}
                     </div>
                 </div>
-                ${email.direction === 'inbound' ? `<button class="row-star row-quick-reply" data-id="${escapeHtml(String(email.id))}" title="رد سريع من القائمة" aria-label="رد سريع">↩</button>` : ''}
-                <button class="row-star row-archive" data-id="${escapeHtml(String(email.id))}" title="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}" aria-label="أرشفة">▤</button>
+                <span class="row-actions">
+                    ${email.direction === 'inbound' ? `<button class="row-star row-quick-reply" data-id="${escapeHtml(String(email.id))}" title="رد سريع من القائمة" aria-label="رد سريع">${ICONS.reply}</button>` : ''}
+                    <button class="row-star row-archive" data-id="${escapeHtml(String(email.id))}" title="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}" aria-label="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}">${ICONS.archive}</button>
+                </span>
             </div>
         `;
     }).join('');
@@ -660,7 +694,7 @@ function renderList() {
             updateBulkBar();
         });
     });
-    mailList.querySelectorAll('.row-star:not(.row-archive)').forEach((btn) => {
+    mailList.querySelectorAll('.row-star:not(.row-archive):not(.row-quick-reply)').forEach((btn) => {
         btn.addEventListener('click', async (ev) => {
             ev.stopPropagation();
             const thread = threads.find((t) => String(t.latest.id) === String(btn.dataset.id));
@@ -711,6 +745,10 @@ async function selectEmail(id) {
                 renderList();
             }
             renderThreadDetail(data);
+            if (window.innerWidth <= 1023) {
+                const closeBtn = document.getElementById('detailCloseBtn');
+                if (closeBtn) closeBtn.focus();
+            }
             loadDashboard({ silent: true });
             return;
         }
@@ -745,11 +783,10 @@ function renderThreadDetail(thread) {
 
     const latestLabelFull = latest;
     mailDetail.innerHTML = `
-        <div class="mail-detail-header">
-            <h2>${escapeHtml(thread.subject || latest.subject || '(بدون عنوان)')}</h2>
+        <div class="detail-toolbar">
             <div class="detail-actions">
-                <button class="detail-action-btn mail-detail-close" id="detailCloseBtn"><span>✕ إغلاق</span></button>
-                <button class="detail-action-btn ${latestLabel.is_starred ? 'active' : ''}" id="detailStarBtn">${ICONS.starOutline}<span>${latestLabel.is_starred ? 'مميزة' : 'تمييز بنجمة'}</span></button>
+                <button class="detail-action-btn mail-detail-close" id="detailCloseBtn" aria-label="رجوع إلى القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg><span>رجوع</span></button>
+                <button class="detail-action-btn ${latestLabel.is_starred ? 'active' : ''}" id="detailStarBtn" aria-pressed="${latestLabel.is_starred ? 'true' : 'false'}">${ICONS.starOutline}<span>${latestLabel.is_starred ? 'مميزة' : 'تمييز بنجمة'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_spam ? 'active-danger' : ''}" id="detailSpamBtn">${ICONS.alertTriangle}<span>${latestLabel.is_spam ? 'إلغاء السبام' : 'سبام'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_low_priority ? 'active-muted' : ''}" id="detailLowPriorityBtn">${ICONS.clock}<span>${latestLabel.is_low_priority ? 'غير هام ✓' : 'غير هام'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_archived ? 'active-muted' : ''}" id="detailArchiveBtn"><span>${latestLabel.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}</span></button>
@@ -777,24 +814,29 @@ function renderThreadDetail(thread) {
                     </div>
                 </details>
             </div>
-            <div class="form-group" style="margin-top:0.75rem;">
-                <label for="noteEditor" style="font-size:0.85em;font-weight:700;">ملاحظة داخلية (خاصة بك فقط)</label>
-                <div style="display:flex;gap:0.5rem;">
-                    <input type="text" id="noteEditor" class="form-control" placeholder="اكتب ملاحظة خاصة..." value="${escapeHtml(latest.internal_note || '')}" style="flex:1;">
-                    <button class="mini-btn" id="noteSaveBtn">حفظ الملاحظة</button>
-                </div>
-            </div>
+        </div>
+        <div class="mail-detail-header">
+            <h2>${escapeHtml(thread.subject || latest.subject || '(بدون عنوان)')}</h2>
             <div class="mail-parties">
                 <div class="mail-detail-avatar">${initialsFromEmail(otherParty)}</div>
                 <div class="mail-party-info">
                     <div><strong>${escapeHtml(otherParty || '')}</strong></div>
-                    <div class="mp-row">${ICONS.at}<span>${messages.length === 1 ? 'رسالة واحدة' : `${messages.length} رسائل في المحادثة`}</span></div>
-                    <div class="mp-row">${ICONS.calendar}<span>${formatDate(latest.created_at)}</span></div>
+                    <div class="mp-rows">
+                        <span class="mp-row">${ICONS.at}<span>${messages.length === 1 ? 'رسالة واحدة' : `${messages.length} رسائل في المحادثة`}</span></span>
+                        <span class="mp-row">${ICONS.calendar}<span>${formatDate(latest.created_at)}</span></span>
+                    </div>
                 </div>
                 <div class="mail-detail-meta-right">
                     ${statusPill(latest.status)}
                 </div>
             </div>
+            <details class="note-details" ${latest.internal_note ? 'open' : ''}>
+                <summary>ملاحظة داخلية (خاصة بك فقط)${latest.internal_note ? '' : ' — إضافة'}</summary>
+                <div class="note-row">
+                    <input type="text" id="noteEditor" placeholder="اكتب ملاحظة خاصة..." value="${escapeHtml(latest.internal_note || '')}" aria-label="الملاحظة الداخلية">
+                    <button class="mini-btn" id="noteSaveBtn">حفظ الملاحظة</button>
+                </div>
+            </details>
         </div>
         <div class="mail-body-wrap" id="threadMessages"></div>
         ${isInboundThread ? `
@@ -912,9 +954,12 @@ function renderThreadDetail(thread) {
         setLabelForMessage(latest.id, { is_archived: !latestLabel.is_archived }));
     const detailCloseBtn = document.getElementById('detailCloseBtn');
     if (detailCloseBtn) detailCloseBtn.addEventListener('click', () => {
+        const backId = selectedEmailId;
         mailDetail.classList.remove('detail-open');
         selectedEmailId = null;
         renderList();
+        const row = backId ? mailList.querySelector(`.mail-item[data-id="${CSS.escape(String(backId))}"]`) : null;
+        if (row) { row.setAttribute('tabindex', '-1'); row.focus(); }
     });
     document.getElementById('detailPinBtn').addEventListener('click', () =>
         setLabelForMessage(latest.id, { is_pinned: !latest.is_pinned }));
@@ -964,11 +1009,12 @@ function renderThreadDetail(thread) {
     });
     const ruleBtn = document.getElementById('createRuleFromMessageBtn');
     if (ruleBtn) {
-        ruleBtn.addEventListener('click', () => {
+        ruleBtn.addEventListener('click', async () => {
             ruleMatchType.value = 'sender';
             ruleMatchValue.value = otherParty || '';
-            document.getElementById('rulesSection').scrollIntoView({ behavior: 'smooth', block: 'center' });
-            ruleCategorySelect.focus();
+            await switchFolder('settings');
+            document.getElementById('rulesSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            ruleCategorySelect.focus({ preventScroll: true });
             showToast('اختر التصنيف ثم أنشئ القاعدة', 'success');
         });
     }
@@ -1182,6 +1228,8 @@ function renderDraftList() {
 /* ── الإنشاء والرد مع الحفظ التلقائي للمسودات ─────────────────────────── */
 
 async function renderComposeForm(prefill) {
+    closeDrawer();
+    mailDetail.classList.add('detail-open');
     selectedEmailId = null;
     currentThread = null;
     renderList();
@@ -1311,14 +1359,19 @@ async function renderComposeForm(prefill) {
     document.getElementById('composeScheduleBtn').addEventListener('click', () => scheduleCompose(draftKey));
     document.getElementById('composeForm').addEventListener('submit', (ev) => sendCompose(ev, draftKey));
     document.getElementById('composeCancelBtn').addEventListener('click', () => {
+        mailDetail.classList.remove('detail-open');
         mailDetail.innerHTML = emptyDetailHtml();
+        if (window.innerWidth <= 1023) foldersToggle.focus();
+        else composeBtn.focus();
     });
     document.getElementById('composeDiscardBtn').addEventListener('click', async () => {
         await callMailboxApi({ action: 'delete_draft', draft_key: draftKey });
         refreshDraftsBadge();
+        mailDetail.classList.remove('detail-open');
         mailDetail.innerHTML = emptyDetailHtml();
         showToast('تم تجاهل المسودة', 'success');
     });
+    document.getElementById('composeTo').focus();
 }
 
 function parseAddressList(raw) {
@@ -1436,6 +1489,12 @@ function renderCategorySelects() {
     const opts = categories.map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}</option>`).join('');
     bulkCategorySelect.innerHTML = '<option value="">نقل لتصنيف...</option>' + opts;
     ruleCategorySelect.innerHTML = '<option value="">اختر تصنيفًا...</option>' + opts;
+    const advCat = document.getElementById('advRuleCategorySelect');
+    if (advCat) {
+        const prevAdv = advCat.value;
+        advCat.innerHTML = '<option value="">— تصنيف (اختياري) —</option>' + opts;
+        advCat.value = categories.some((c) => String(c.id) === String(prevAdv)) ? prevAdv : '';
+    }
     if (filterCategory) {
         const prev = filterCategory.value;
         filterCategory.innerHTML = '<option value="">كل التصنيفات</option>' + opts;
@@ -1491,6 +1550,7 @@ function renderCategoriesManage() {
 }
 
 function renderRulesManage() {
+    ensureAdvancedRulesUI();
     if (rules.length === 0) {
         rulesList.innerHTML = '<p style="font-size:0.88em;color:var(--color-text-secondary,#888);">لا توجد قواعد بعد — أنشئ قاعدة ليُصنَّف الوارد الجديد تلقائيًا.</p>';
         return;
@@ -1522,7 +1582,6 @@ function renderRulesManage() {
             </div>
         `;
     }).join('');
-    ensureAdvancedRulesUI();
     rulesList.querySelectorAll('[data-delete]').forEach((btn) => {
         btn.addEventListener('click', async () => {
             if (!window.confirm('حذف هذه القاعدة؟ لن يُصنَّف الوارد الجديد بها بعد الآن.')) return;
@@ -1613,6 +1672,8 @@ function updateBulkBar() {
     bulkCount.textContent = selectedIds.size === 1 ? 'رسالة واحدة محددة' : `${selectedIds.size} رسائل محددة`;
     const visibleIds = emails.map((e) => String(e.id));
     selectAllCheckbox.checked = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+    selectAllCheckbox.indeterminate = !selectAllCheckbox.checked
+        && visibleIds.some((id) => selectedIds.has(id));
 }
 
 async function bulkAction(bulk_action, category_id) {
@@ -1644,9 +1705,16 @@ async function switchFolder(folder) {
     selectedIds = new Set();
     currentDirection = folder === 'sent' ? 'outbound' : 'inbound';
     document.querySelectorAll('#folderList .folder-item').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.folder === folder);
+        const isActive = btn.dataset.folder === folder;
+        btn.classList.toggle('active', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
     });
-    folderPanel.classList.remove('open');
+    closeDrawer({ returnFocus: window.innerWidth <= 1023 });
+    mailboxLayout.classList.toggle('settings-open', folder === 'settings');
+    mailboxLayout.classList.toggle('sessions-open', folder === 'sessions');
+    if (settingsManage) settingsManage.hidden = folder !== 'settings';
+    mailDetail.classList.remove('detail-open');
     updateBulkBar();
     if (folder === 'settings') { renderSettings(); return; }
     if (folder === 'sessions') { await renderSessions(); return; }
@@ -1818,10 +1886,19 @@ function checkNewMail(unread) {
     }
 }
 
+/** تحديث تسمية زر أيقوني دون مسح أيقونته SVG (span داخلي + aria). */
+function setBtnLabel(btn, text) {
+    if (!btn) return;
+    const label = btn.querySelector('.mb-btn-label');
+    if (label) label.textContent = text;
+    btn.setAttribute('aria-label', text);
+    btn.title = text;
+}
+
 function applyTheme(theme) {
     const t = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.mailboxTheme = t;
-    if (themeToggleBtn) themeToggleBtn.textContent = t === 'dark' ? '☀️ الوضع الفاتح' : '🌙 الوضع الداكن';
+    setBtnLabel(themeToggleBtn, t === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن');
 }
 
 function applyFontSize(size) {
@@ -1855,10 +1932,17 @@ function applyLanguage(lang) {
         const label = btn.querySelector('.folder-label');
         if (label && dict[btn.dataset.folder]) label.textContent = dict[btn.dataset.folder];
     });
-    if (composeBtn) composeBtn.textContent = dict.newMessage;
+    if (composeBtn) {
+        const label = composeBtn.querySelector('.mb-btn-label');
+        if (label) label.textContent = dict.newMessage;
+    }
     if (searchInput) searchInput.placeholder = dict.searchPlaceholder;
-    if (refreshBtn) refreshBtn.textContent = dict.refresh;
-    if (langToggleBtn) langToggleBtn.textContent = l === 'en' ? 'العربية' : 'English';
+    setBtnLabel(refreshBtn, dict.refresh);
+    if (langToggleBtn) {
+        const label = langToggleBtn.querySelector('.mb-btn-label');
+        if (label) label.textContent = l === 'en' ? 'العربية' : 'English';
+        langToggleBtn.setAttribute('aria-label', l === 'en' ? 'Switch to Arabic' : 'التبديل إلى English');
+    }
 }
 
 function applyTemplateVariables(text, name, email) {
@@ -2912,8 +2996,42 @@ snoozeApplyBtn.addEventListener('click', () => {
 });
 initShortcuts();
 changePasswordForm.addEventListener('submit', handleChangePassword);
-composeBtn.addEventListener('click', () => renderComposeForm());
-foldersToggle.addEventListener('click', () => folderPanel.classList.toggle('open'));
+composeBtn.addEventListener('click', async () => {
+    if (state.folder === 'settings' || state.folder === 'sessions') await switchFolder('inbox');
+    renderComposeForm();
+});
+foldersToggle.addEventListener('click', () => {
+    setDrawer(!folderPanel.classList.contains('open'), { returnFocus: true });
+});
+if (folderScrim) folderScrim.addEventListener('click', () => closeDrawer({ returnFocus: true }));
+window.addEventListener('resize', () => {
+    if (window.innerWidth > 1023) closeDrawer();
+});
+/** Esc: يغلق الحوارات الثلاثة ثم الفلاتر ثم الدرج ثم تفاصيل الجوال. */
+document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || mailboxView.hidden) return;
+    const openDialog = document.querySelector('.mb-dialog.open');
+    if (openDialog) { openDialog.classList.remove('open'); return; }
+    if (filterRow && filterRow.classList.contains('filters-open')) {
+        filterRow.classList.remove('filters-open');
+        if (filtersToggle) { filtersToggle.setAttribute('aria-expanded', 'false'); filtersToggle.focus(); }
+        return;
+    }
+    if (folderPanel.classList.contains('open')) { closeDrawer({ returnFocus: true }); return; }
+    if (window.innerWidth <= 1023 && mailDetail.classList.contains('detail-open')
+        && !mailboxLayout.classList.contains('settings-open')
+        && !mailboxLayout.classList.contains('sessions-open')) {
+        const closeBtn = document.getElementById('detailCloseBtn');
+        if (closeBtn) closeBtn.click();
+        else mailDetail.classList.remove('detail-open');
+    }
+});
+document.addEventListener('click', (ev) => {
+    if (!filterRow || !filterRow.classList.contains('filters-open')) return;
+    if (ev.target.closest('#filterRow') || ev.target.closest('#filtersToggle')) return;
+    filterRow.classList.remove('filters-open');
+    if (filtersToggle) filtersToggle.setAttribute('aria-expanded', 'false');
+});
 // زر «الفلاتر» يطوي/يفرد صف الفلاتر (مطوي افتراضيًا على الهاتف).
 if (filtersToggle && filterRow) {
     filtersToggle.addEventListener('click', () => {
