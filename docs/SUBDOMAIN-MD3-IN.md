@@ -9,7 +9,8 @@
 - `supabase/functions/_shared/subdomain-root.js`: المصدر الوحيد للجذر
   (`md3.in`) والأسماء المحجوزة والتحقق واختيار منطقة Cloudflare.
   الأسماء المحجوزة تشمل خدمات المنصة الحيّة على md3.in:
-  `www, acc, aqar, emp, muajjer, social, stage, wa, sie`.
+  `www, acc, aqar, emp, muajjer, social, stage, wa, sie, ex`
+  (`ex.md3.in` = بريد الموظفين، ليس نطاق شركة).
 - `create-subdomain` / `request-subdomain` / `manage-subdomain`:
   الإنشاء والموافقة وإعادة التسمية تنتج `name.md3.in` فقط. لا متغير بيئة
   يعيد الجذر إلى نطاق آخر.

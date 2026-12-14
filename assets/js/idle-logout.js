@@ -8,6 +8,8 @@
  * (logout() من /auth-client.js) ثم صفحة الدخول. استثناء وحيد:
  * employee-mailbox.html جلستها توكن صندوق بريد مستقل بلا Supabase
  * Auth، فتفعيلها بتلك الجلسة وخروجها بزر الصفحة نفسه (#logoutBtn).
+ * عنوانها الأساسي ex.md3.in/ (الجذر نفسه) مع بقاء المسار القديم
+ * /employee-mailbox.html معرّفًا بها توافقًا رجعيًا.
  *
  * البنية: منطق أساسي قابل للاختبار بحقن الاعتماديات
  * (createIdleLogout) + bootstrap تلقائي في المتصفح فقط. استيراد هذا
@@ -123,8 +125,10 @@ export function normalizePathname(pathname) {
     return path;
 }
 
-/** هل هذا المسار صفحة دخول/عامة مستبعدة؟ */
-export function isExcludedPath(pathname) {
+/** هل هذا المسار صفحة دخول/عامة مستبعدة؟ جذر ex.md3.in صفحة بريد
+ * مشمولة رغم أن تطبيعه /index.html المستبعد على باقي النطاقات. */
+export function isExcludedPath(pathname, hostname) {
+    if (isMailboxPage(pathname, hostname)) return false;
     const path = normalizePathname(pathname);
     if (EXCLUDED_PATHS.includes(path)) return true;
     return AUTH_FLOW_PAGES.includes(path.split('/').pop());
@@ -158,9 +162,19 @@ export const MAILBOX_SESSION_KEY = 'mad3oom-mailbox-session';
 /** مسار صفحة صندوق بريد الموظفين (جلستها ليست Supabase Auth). */
 export const MAILBOX_PAGE_PATH = '/employee-mailbox.html';
 
-/** هل هذا المسار صفحة صندوق بريد الموظفين؟ */
-export function isMailboxPage(pathname) {
-    return normalizePathname(pathname) === MAILBOX_PAGE_PATH;
+/** نطاق صندوق بريد الموظفين: جذره / هو الصفحة نفسها. */
+export const MAILBOX_HOST = 'ex.md3.in';
+
+/**
+ * هل هذه صفحة صندوق بريد الموظفين؟ بالمسار القديم على أي نطاق
+ * (توافق رجعي)، أو جذر ex.md3.in وحده — / على mad3oom.com يبقى
+ * صفحة الهبوط المستبعدة.
+ */
+export function isMailboxPage(pathname, hostname) {
+    const path = normalizePathname(pathname);
+    if (path === MAILBOX_PAGE_PATH) return true;
+    return String(hostname || '').trim().toLowerCase() === MAILBOX_HOST
+        && path === '/index.html';
 }
 
 /** هل توجد جلسة صندوق بريد في التخزين المعطى؟ */
@@ -201,6 +215,7 @@ export function performMailboxLogout({ logoutButton = null, storage = null, relo
  *   storage                     localStorage-like لآخر نشاط + فحص الجلسة
  *   sessionStorage              تخزين ثانٍ لفحص الجلسة فقط
  *   pathname                    مسار الصفحة الحالي
+ *   hostname                    نطاق الصفحة الحالي (لجذر ex.md3.in)
  *   view                        { show({onStay,onLogout}), update(remainingMs,totalMs),
  *                                 showError(message), hide() }
  *   performLogout()             خروج فعلي + توجيه؛ يرمي عند الفشل
@@ -231,7 +246,7 @@ export function createIdleLogout(deps = {}) {
     let idleTimer = null;
     let countdownTimer = null;
     let lastStartRetryAt = null;
-    const mailboxPage = isMailboxPage(deps.pathname);
+    const mailboxPage = isMailboxPage(deps.pathname, deps.hostname);
 
     /**
      * جلسة صالحة لهذه الصفحة: صندوق البريد بتوكنه المستقل في صفحته
@@ -435,7 +450,7 @@ export function createIdleLogout(deps = {}) {
 
     function start() {
         if (started || destroyed) return started;
-        if (isExcludedPath(deps.pathname)) return false;
+        if (isExcludedPath(deps.pathname, deps.hostname)) return false;
         if (!hasValidSession()) return false;
         started = true;
         // تحميل الصفحة نفسه نشاط: لا نرث قيمة قديمة من جلسة سابقة
@@ -650,8 +665,8 @@ function createDomView() {
  * صفحة صندوق البريد استثناء: خروجها بزر الصفحة نفسه (#logoutBtn)
  * أو مسح جلستها وإعادة التحميل — لا Supabase Auth هناك أصلًا.
  */
-async function browserPerformLogout(pathname) {
-    if (isMailboxPage(pathname)) {
+async function browserPerformLogout(pathname, hostname) {
+    if (isMailboxPage(pathname, hostname)) {
         performMailboxLogout({
             logoutButton: document.getElementById('logoutBtn'),
             storage: window.localStorage,
@@ -680,8 +695,10 @@ function bootstrapBrowser() {
         storage: window.localStorage,
         sessionStorage: window.sessionStorage,
         pathname: window.location.pathname,
+        hostname: window.location.hostname,
         view: createDomView(),
-        performLogout: () => browserPerformLogout(window.location.pathname),
+        performLogout: () => browserPerformLogout(
+            window.location.pathname, window.location.hostname),
     });
 
     const onActivity = () => controller.handleActivity();

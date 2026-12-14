@@ -141,7 +141,7 @@
 - `whatsapp-sender.html` — أداة اختبار إرسال بلا أي تحقق جلسة (fetch بلا Authorization)
 
 ## ملاحظات حدّية
-- `employee-mailbox.html` مشمولة رغم أن جلستها توكن صندوق بريد مستقل (`mad3oom-mailbox-session` في localStorage) بلا Supabase Auth — على المكوّن التعامل معها وإلا لن يحدث خروج فعلي هناك.
+- `employee-mailbox.html` مشمولة رغم أن جلستها توكن صندوق بريد مستقل (`mad3oom-mailbox-session` في localStorage) بلا Supabase Auth — على المكوّن التعامل معها وإلا لن يحدث خروج فعلي هناك. عنوانها الأساسي `ex.md3.in/` (الجذر نفسه يخدم الصفحة)، والمكوّن يتعرف عليها بالنطاق+الجذر إضافة للمسار القديم توافقًا رجعيًا؛ جذر `mad3oom.com` يبقى صفحة الهبوط المستبعدة.
 - `community.html` و`roadmap.html` و`forum.html` مشمولة: تفرض `requireAuth()` فعليًا رغم طابعها المجتمعي.
 - `knowledge-base.html` مشمولة (مركز مساعدة داخل هيكل لوحة العميل بشريطها الجانبي)، بينما `knowledgebase.html` عامة فاستُبعدت.
 - `chat-customer.html` مشمولة: محادثة عميل مسجّل (chat-logic يحوّل لصفحة الدخول عند غياب المستخدم).

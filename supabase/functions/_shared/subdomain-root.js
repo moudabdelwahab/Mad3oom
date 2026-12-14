@@ -4,13 +4,14 @@
 export const SUBDOMAIN_ROOT_DOMAIN = "md3.in";
 
 // أسماء المنصة نفسها على md3.in (سجلات DNS حيّة: acc/aqar/emp/muajjer/
-// social/stage/www) + أسماء محجوزة تقليديًا. لا تُمنح لأي شركة.
+// social/stage/www) + ex لبريد الموظفين (ex.md3.in) + أسماء محجوزة
+// تقليديًا. لا تُمنح لأي شركة.
 export const RESERVED_SUBDOMAINS = new Set([
   "www", "api", "mail", "ftp", "admin", "app", "ns1", "ns2",
   "mad3oom", "support", "help", "blog", "status", "cdn", "assets",
   "mainnet", "testnet",
   // خدمات مدعوم القائمة على md3.in
-  "acc", "aqar", "emp", "muajjer", "social", "stage", "wa", "sie",
+  "acc", "aqar", "emp", "muajjer", "social", "stage", "wa", "sie", "ex",
 ]);
 
 const NAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;

@@ -3,8 +3,6 @@ import { SUPABASE_CONFIG } from '/supabase-config.js';
 // صفحة قبول دعوة بريد الموظف: بلا دخول، وبلا عميل Supabase.
 // التوكن يأتي من ?token= في الرابط، ويُستخدم مرة واحدة لتعيين كلمة المرور.
 const FN_BASE = `${SUPABASE_CONFIG.url}/functions/v1/`;
-const SESSION_KEY = 'mad3oom-mailbox-session';
-const EMAIL_KEY = 'mad3oom-mailbox-email';
 
 const inviteError = document.getElementById('inviteError');
 const inviteValid = document.getElementById('inviteValid');
@@ -101,9 +99,10 @@ async function handleSetPassword(event) {
             showFormError(data?.error || 'تعذّر تعيين كلمة المرور — حاول مجددًا');
             return;
         }
-        localStorage.setItem(SESSION_KEY, data.session_token);
-        localStorage.setItem(EMAIL_KEY, data.email || inviteEmail.textContent);
-        window.location.href = '/employee-mailbox.html';
+        // البريد على ex.md3.in والدعوة على mad3oom.com: حفظ التوكن هنا
+        // كان سيبقى يتيمًا على أصل قديم لا يقرأه أحد، فلا يُحفظ أصلًا.
+        // الموظف يسجّل الدخول هناك بكلمة المرور التي عيّنها للتو.
+        window.location.href = 'https://ex.md3.in/';
     } catch (err) {
         console.error('Invite accept error:', err);
         showFormError('تعذّر الاتصال — تحقق من الإنترنت وحاول مجددًا');

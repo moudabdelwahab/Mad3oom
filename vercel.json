@@ -1,6 +1,61 @@
 {
   "redirects": [
     {
+      "source": "/employee-mailbox.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "ex.md3.in"
+        }
+      ],
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/employee-mailbox",
+      "has": [
+        {
+          "type": "host",
+          "value": "ex.md3.in"
+        }
+      ],
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/employee-mailbox.html",
+      "missing": [
+        {
+          "type": "host",
+          "value": "ex.md3.in"
+        }
+      ],
+      "destination": "https://ex.md3.in/",
+      "permanent": false
+    },
+    {
+      "source": "/employee-mailbox",
+      "missing": [
+        {
+          "type": "host",
+          "value": "ex.md3.in"
+        }
+      ],
+      "destination": "https://ex.md3.in/",
+      "permanent": false
+    },
+    {
+      "source": "/:path((?!assets/|styles\\.css$|logo\\.png$|supabase-config\\.js$|employee-mailbox\\.html$|employee-mailbox$).+)",
+      "has": [
+        {
+          "type": "host",
+          "value": "ex.md3.in"
+        }
+      ],
+      "destination": "https://mad3oom.com/:path*",
+      "permanent": false
+    },
+    {
       "source": "/chat-admin.html",
       "destination": "/admin/inbox.html",
       "permanent": false

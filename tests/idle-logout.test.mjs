@@ -510,3 +510,38 @@ test('destroy يوقف المؤقّتات والنافذة', () => {
     clock.advance(IDLE * 2);
     assert.equal(view.shown, 0);
 });
+
+test('جذر ex.md3.in صفحة بريد مشمولة، وجذر mad3oom.com يبقى مستبعدًا', async () => {
+    assert.equal(isMailboxPage('/', 'ex.md3.in'), true);
+    assert.equal(isMailboxPage('/', 'mad3oom.com'), false);
+    assert.equal(isMailboxPage('/employee-mailbox.html', 'mad3oom.com'), true);
+    assert.equal(isExcludedPath('/', 'ex.md3.in'), false);
+    assert.equal(isExcludedPath('/', 'mad3oom.com'), true);
+
+    // بدء بجلسة بريد على ex.md3.in/ وخروج بعد الخمول
+    const onEx = setup({
+        pathname: '/',
+        hostname: 'ex.md3.in',
+        storage: fakeStorage({ [MAILBOX_SESSION_KEY]: 'mailbox-token' }),
+        sessionStorage: fakeStorage(),
+    });
+    assert.equal(onEx.controller.start(), true);
+    onEx.clock.advance(IDLE);
+    assert.equal(onEx.view.shown, 1);
+    onEx.clock.advance(COUNTDOWN);
+    await flushMicrotasks();
+    assert.equal(onEx.state.logouts, 1);
+
+    // جلسة Supabase وحدها لا تفعّل على ex (جلسته توكن البريد فقط)
+    const supabaseOnlyOnEx = setup({ pathname: '/', hostname: 'ex.md3.in' });
+    assert.equal(supabaseOnlyOnEx.controller.start(), false);
+
+    // جذر mad3oom.com مستبعد حتى مع جلسة بريد
+    const rootMain = setup({
+        pathname: '/',
+        hostname: 'mad3oom.com',
+        storage: fakeStorage({ [MAILBOX_SESSION_KEY]: 'mailbox-token' }),
+        sessionStorage: fakeStorage(),
+    });
+    assert.equal(rootMain.controller.start(), false);
+});

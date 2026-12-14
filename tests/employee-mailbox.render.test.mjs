@@ -76,6 +76,15 @@ test('صفحة بريد الموظف: العرضان وعناصر الدخول �
     assert.strictEqual((EMP_HTML.match(/role="dialog" aria-modal="true"/g) || []).length, 3,
         'الحوارات الثلاثة بلا role="dialog"');
     assert.match(EMP_HTML, /class="emp-login-logo"/, 'شعار بطاقة الدخول مفقود');
+    // شعار مدعوم الصحيح (حلقة زرقاء) لا القديم (درع+ترس) في الدخول والـfavicon
+    assert.match(EMP_HTML, /src="\/assets\/images\/mad3oom-logo-384\.png"[^>]*class="emp-login-logo"|class="emp-login-logo"[^>]*src="\/assets\/images\/mad3oom-logo-384\.png"/,
+        'شعار الدخول ليس شعار مدعوم الصحيح');
+    assert.match(EMP_HTML, /rel="icon"[^>]*href="\/assets\/images\/mad3oom-logo-384\.png"/,
+        'favicon ليس شعار مدعوم الصحيح');
+    assert.doesNotMatch(EMP_HTML, /assets\/images\/logo\.png/,
+        'الشعار القديم ما زال في صفحة البريد');
+    assert.match(EMP_HTML, /emp-login-brand/, 'شريط الهوية الأزرق مفقود');
+    assert.match(EMP_HTML, />مدعوم</, 'اسم مدعوم بجانب الشعار مفقود');
     assert.match(EMP_HTML, /الخطوة 2 من 2/, 'مؤشر خطوة TOTP مفقود');
 });
 
@@ -251,9 +260,12 @@ test('صفحة الدعوة: تقرأ ?token= وتنادي mailbox-invite-accept
     assert.match(INVITE_JS, /action: 'info'/, 'استدعاء info مفقود');
     assert.match(INVITE_JS, /action: 'accept'/, 'استدعاء accept مفقود');
     assert.match(INVITE_JS, /invalid_or_expired/, 'معالجة الرابط المنتهي مفقودة');
-    assert.match(INVITE_JS, /mad3oom-mailbox-session/, 'حفظ توكن الجلسة بعد القبول مفقود');
-    assert.match(INVITE_JS, /window\.location\.href = '\/employee-mailbox\.html'/,
-        'التحويل لصفحة البريد بعد القبول مفقود');
+    // البريد على ex.md3.in: لا حفظ توكن على أصل الدعوة القديم،
+    // والتحويل لجذر ex حيث الدخول بكلمة المرور المعيّنة للتو.
+    assert.doesNotMatch(INVITE_JS, /localStorage\.setItem/,
+        'الدعوة تحفظ توكنًا يتيمًا على الأصل القديم');
+    assert.match(INVITE_JS, /window\.location\.href = 'https:\/\/ex\.md3\.in\/'/,
+        'التحويل لبريد ex.md3.in بعد القبول مفقود');
     assert.doesNotMatch(INVITE_JS, /api-config\.js|supabase\.auth|supabase\.functions\.invoke/,
         'صفحة الدعوة تستخدم عميل Supabase');
 });
