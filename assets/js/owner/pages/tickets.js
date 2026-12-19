@@ -35,6 +35,36 @@ const people = new Map();
 const companies = new Map();
 
 const say = (text, tone = 'info') => announce($('pageStatus'), text, tone);
+
+function sanitizeUrl(url) {
+    // R-7أ: مرفقات/صور التذاكر: المصادر المثبتة روابط Supabase Storage موقّعة/عامة
+    // (tickets-service/storage-urls) ورابط فاتورة قديم mad3oom.com/.online/invoice.html
+    // (migrations 005/051) ومسار داخلي. لا أي مضيف https بعد اليوم.
+    // الناتج مهرّب لسياق سمة HTML.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return esc(cleaned); // مسار داخلي على نفس الأصل
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    const isInvoice = (parsed.hostname === 'mad3oom.com' || parsed.hostname === 'mad3oom.online')
+        && parsed.pathname === '/invoice.html';
+    if (!isStorage && !isInvoice) return '';
+    parsed.protocol = 'https:';
+    return esc(parsed.href);
+}
 const person = (id) => {
     if (!id) return '—';
     const p = people.get(id);
@@ -310,11 +340,16 @@ async function wireTicketAttachments(box, ticketId, svc) {
             return;
         }
         box.innerHTML = `
-            ${rows.length ? `<ul class="owner-attachments">${rows.map(a => `
+            ${rows.length ? `<ul class="owner-attachments">${rows.map(a => {
+                const url = sanitizeUrl(a.file_url);
+                return `
                 <li>
-                    <a href="${esc(a.file_url)}" target="_blank" rel="noopener">${esc(a.file_name || 'ملف')}</a>
+                    ${url
+                        ? `<a href="${url}" target="_blank" rel="noopener">${esc(a.file_name || 'ملف')}</a>`
+                        : `<span>${esc(a.file_name || 'ملف')}</span>`}
                     <span class="panel-subtitle">${a.file_size ? `${esc(String(Math.round(a.file_size / 1024)))} كيلوبايت` : ''} · ${esc(when(a.created_at))}</span>
-                </li>`).join('')}</ul>`
+                </li>`;
+            }).join('')}</ul>`
                 : '<p class="panel-subtitle">لا مرفقات على هذه التذكرة بعد.</p>'}
             <form class="owner-action-form" id="attForm" novalidate>
                 <div class="form-field">

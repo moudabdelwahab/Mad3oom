@@ -132,7 +132,7 @@ function renderSearchResults(customers) {
         const name = c.full_name || c.email || 'بدون اسم';
         const initial = name.charAt(0).toUpperCase();
         return `
-            <div class="ch-result-row" data-id="${c.id}">
+            <div class="ch-result-row" data-id="${escapeHtml(c.id)}">
                 <div class="ch-result-avatar">${escapeHtml(initial)}</div>
                 <div>
                     <div class="ch-result-name">${escapeHtml(name)}</div>
@@ -310,6 +310,7 @@ function renderCustomer(profile) {
     renderSummary(profile);
 }
 
+// cls ثابت حرفي من مواقع الاستدعاء الداخلية فقط؛ label مهربّ دائمًا.
 function pillHtml(cls, label) {
     return `<span class="ch-pill ${cls}"><span class="ch-pill-dot"></span>${escapeHtml(label)}</span>`;
 }
@@ -334,15 +335,15 @@ function renderTicketsTab() {
         return `
             <div class="ch-record">
                 <div class="ch-record-top">
-                    <div class="ch-record-title">#${t.ticket_number || ''} ${escapeHtml(t.title || 'بدون عنوان')}</div>
+                    <div class="ch-record-title">#${escapeHtml(t.ticket_number || '')} ${escapeHtml(t.title || 'بدون عنوان')}</div>
                     <div class="ch-record-date">${formatDate(t.created_at)}</div>
                 </div>
                 <div class="ch-record-desc">${escapeHtml(t.description || '')}</div>
                 <div class="ch-record-footer">
-                    <span class="ch-chip ch-chip-${t.status}">${ticketStatusLabel(t.status)}</span>
-                    <span class="ch-chip ch-chip-neutral">${priorityLabel(t.priority)}</span>
+                    <span class="ch-chip ch-chip-${escapeHtml(t.status)}">${escapeHtml(ticketStatusLabel(t.status))}</span>
+                    <span class="ch-chip ch-chip-neutral">${escapeHtml(priorityLabel(t.priority))}</span>
                     <span style="font-size:0.74rem;color:var(--color-text-secondary);">${repliesCount} رد</span>
-                    <a href="/admin/tickets.html?ticket_id=${t.id}" class="ch-record-link">
+                    <a href="/admin/tickets.html?ticket_id=${escapeHtml(encodeURIComponent(t.id))}" class="ch-record-link">
                         فتح التذكرة
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                     </a>
@@ -383,11 +384,11 @@ function renderSubscriptionTab() {
                 <div class="ch-sub-grid">
                     <div>
                         <div class="ch-sub-label">الحالة</div>
-                        <div class="ch-sub-value"><span class="ch-chip ch-chip-${statusKey}">${subStatusLabel(statusKey)}</span></div>
+                        <div class="ch-sub-value"><span class="ch-chip ch-chip-${escapeHtml(statusKey)}">${escapeHtml(subStatusLabel(statusKey))}</span></div>
                     </div>
                     <div>
                         <div class="ch-sub-label">الباقة</div>
-                        <div class="ch-sub-value">${planLabel(s.plan ?? s.plan_type)}</div>
+                        <div class="ch-sub-value">${escapeHtml(planLabel(s.plan ?? s.plan_type))}</div>
                     </div>
                     <div>
                         <div class="ch-sub-label">تاريخ البداية</div>
@@ -400,7 +401,7 @@ function renderSubscriptionTab() {
                     ${s.ticket_id ? `
                     <div>
                         <div class="ch-sub-label">التذكرة المرتبطة</div>
-                        <div class="ch-sub-value"><a href="/admin/tickets.html?ticket_id=${s.ticket_id}" style="color:var(--color-accent);text-decoration:none;">عرض ←</a></div>
+                        <div class="ch-sub-value"><a href="/admin/tickets.html?ticket_id=${escapeHtml(encodeURIComponent(s.ticket_id))}" style="color:var(--color-accent);text-decoration:none;">عرض ←</a></div>
                     </div>` : ''}
                 </div>
             </div>
@@ -438,8 +439,8 @@ function renderChatsTab() {
                 </div>
                 <div class="ch-bubble-preview">${iconize(escapeHtml(preview))}</div>
                 <div class="ch-record-footer">
-                    <span class="ch-chip ch-chip-${s.status}">${s.status === 'active' ? 'جارية' : 'مغلقة'}</span>
-                    <a href="/admin/inbox.html?session=${encodeURIComponent(s.id)}" class="ch-record-link">
+                    <span class="ch-chip ch-chip-${escapeHtml(s.status)}">${s.status === 'active' ? 'جارية' : 'مغلقة'}</span>
+                    <a href="/admin/inbox.html?session=${escapeHtml(encodeURIComponent(s.id))}" class="ch-record-link">
                         فتح المحادثة
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                     </a>
@@ -472,7 +473,7 @@ function renderWhatsappTab(profile) {
 
     panel.innerHTML = `
         <div style="margin-bottom:0.85rem;">
-            <a href="https://wa.mad3oom.com/index.html?phone=${encodeURIComponent(profile.phone)}" class="btn btn-sm btn-primary">فتح محادثة واتساب الكاملة</a>
+            <a href="https://wa.mad3oom.com/index.html?phone=${escapeHtml(encodeURIComponent(profile.phone))}" class="btn btn-sm btn-primary">فتح محادثة واتساب الكاملة</a>
         </div>
     ` + msgs.slice(0, 30).map(m => {
         const isOutbound = m.direction === 'outbound';
@@ -537,10 +538,10 @@ function renderNotesTab() {
     container.innerHTML = notes.map(n => {
         const adminName = n.profiles?.full_name || n.profiles?.email || 'فريق الدعم';
         return `
-            <div class="ch-note" data-note-id="${n.id}">
+            <div class="ch-note" data-note-id="${escapeHtml(n.id)}">
                 <div class="ch-note-meta">
                     <span><span class="ch-note-author">${escapeHtml(adminName)}</span> · ${formatDateTime(n.created_at)}</span>
-                    <button class="ch-note-del" data-delete-id="${n.id}">حذف</button>
+                    <button class="ch-note-del" data-delete-id="${escapeHtml(n.id)}">حذف</button>
                 </div>
                 <div class="ch-note-text">${escapeHtml(n.note)}</div>
             </div>
@@ -632,7 +633,7 @@ function renderSummary(profile) {
         if (isExpired) {
             points.push('اشتراكه في خدمة الواتساب منتهٍ، فرصة جيدة للتواصل بخصوص التجديد.');
         } else if (sub.status === 'active') {
-            points.push(`مشترك حاليًا في باقة ${planLabel(sub.plan ?? sub.plan_type)}.`);
+            points.push(`مشترك حاليًا في باقة ${escapeHtml(planLabel(sub.plan ?? sub.plan_type))}.`);
         }
     } else {
         points.push('لا يوجد لديه اشتراك نشط في خدمة الواتساب.');
@@ -693,9 +694,12 @@ function errorTab(message) {
 
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';
-    const div = document.createElement('div');
-    div.textContent = String(str);
-    return div.innerHTML;
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function truncate(str, len) {

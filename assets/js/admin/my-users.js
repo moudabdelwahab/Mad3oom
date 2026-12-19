@@ -4,6 +4,16 @@ import { initSidebar } from './sidebar.js';
 import { impersonateUser } from './admin-utils.js';
 import { platformAuthority } from '/assets/js/platform-authority.js';
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 let currentUser = null;
 
 async function init() {
@@ -56,21 +66,21 @@ async function renderSubUsers() {
     const { data: users, error } = await query.order('created_at', { ascending: false });
 
     if (error) {
-        body.innerHTML = `<tr><td colspan="4">خطأ: ${error.message}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="4">خطأ: ${escapeHtml(error.message)}</td></tr>`;
         return;
     }
 
     body.innerHTML = users?.map(u => `
         <tr>
-            <td>${u.full_name || u.username || 'بدون اسم'}</td>
-            <td>${u.email}</td>
+            <td>${escapeHtml(u.full_name || u.username || 'بدون اسم')}</td>
+            <td>${escapeHtml(u.email)}</td>
             <td>${new Date(u.created_at).toLocaleDateString('ar-EG')}</td>
             <td>
                 <div style="display: flex; gap: 5px;">
-                    <button class="btn btn-primary btn-sm view-btn" data-id="${u.id}">عرض</button>
+                    <button class="btn btn-primary btn-sm view-btn" data-id="${escapeHtml(u.id)}">عرض</button>
                     ${isElevated
-                        ? `<button class="btn btn-danger btn-sm delete-btn" data-id="${u.id}">حذف</button>`
-                        : `<button class="btn btn-danger btn-sm delete-btn" data-id="${u.id}" disabled title="الحذف متاح للأدمن المرتفع فقط">حذف</button>`}
+                        ? `<button class="btn btn-danger btn-sm delete-btn" data-id="${escapeHtml(u.id)}">حذف</button>`
+                        : `<button class="btn btn-danger btn-sm delete-btn" data-id="${escapeHtml(u.id)}" disabled title="الحذف متاح للأدمن المرتفع فقط">حذف</button>`}
                 </div>
             </td>
         </tr>

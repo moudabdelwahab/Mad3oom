@@ -3,6 +3,16 @@ import { checkAdminAuth, updateAdminUI } from './auth.js';
 import { initSidebar } from './sidebar.js';
 import { fetchActivityLogs, formatActivityMessage } from '/activity-service.js';
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 let user = null;
 
 async function init() {
@@ -29,6 +39,7 @@ async function renderActivityLog() {
         body.innerHTML = activities.map(a => {
             const userName = a.profiles?.full_name || 'مستخدم غير معروف';
             const userEmail = a.profiles?.email || '';
+            // formatActivityMessage يهرّب كل بياناته داخليًا (activity-service.js) — لا تهريب ثانٍ هنا حتى لا يظهر النص مهرّبًا مرتين
             const activityMsg = formatActivityMessage(a);
             const date = new Date(a.created_at).toLocaleString('ar-EG');
             
@@ -40,19 +51,19 @@ async function renderActivityLog() {
             return `
                 <tr>
                     <td>
-                        <div style="font-weight: 600;">${userName}</div>
-                        <div style="font-size: 0.8rem; color: var(--color-text-secondary);">${userEmail}</div>
+                        <div style="font-weight: 600;">${escapeHtml(userName)}</div>
+                        <div style="font-size: 0.8rem; color: var(--color-text-secondary);">${escapeHtml(userEmail)}</div>
                     </td>
-                    <td><span class="status-badge ${badgeClass}">${a.action}</span></td>
+                    <td><span class="status-badge ${badgeClass}">${escapeHtml(a.action)}</span></td>
                     <td>
                         <div style="font-size: 0.9rem; margin-bottom: 0.5rem;">${activityMsg}</div>
                         <details style="font-size: 0.75rem; color: var(--color-text-secondary);">
                             <summary style="cursor: pointer; color: var(--color-heading);">التفاصيل التقنية</summary>
-                            <pre style="margin-top: 0.5rem; white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 0.5rem; border-radius: 4px;">${JSON.stringify(a.details, null, 2)}</pre>
+                            <pre style="margin-top: 0.5rem; white-space: pre-wrap; word-break: break-all; background: #f8f9fa; padding: 0.5rem; border-radius: 4px;">${escapeHtml(JSON.stringify(a.details, null, 2))}</pre>
                             <div style="margin-top: 0.5rem;">
-                                <strong>الجهاز:</strong> ${a.device_info || 'غير معروف'}<br>
-                                <strong>الموقع:</strong> ${a.location_info ? `${a.location_info.city || ''}, ${a.location_info.country || ''}` : 'غير معروف'}<br>
-                                <strong>IP:</strong> ${a.ip_address || 'غير معروف'}
+                                <strong>الجهاز:</strong> ${escapeHtml(a.device_info || 'غير معروف')}<br>
+                                <strong>الموقع:</strong> ${a.location_info ? `${escapeHtml(a.location_info.city || '')}, ${escapeHtml(a.location_info.country || '')}` : 'غير معروف'}<br>
+                                <strong>IP:</strong> ${escapeHtml(a.ip_address || 'غير معروف')}
                             </div>
                         </details>
                     </td>

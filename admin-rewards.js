@@ -7,6 +7,18 @@ import {
     searchReports 
 } from './rewards-service.js';
 
+// تهريب سياقي لكل حقل يتحكم فيه العميل/المستخدم قبل حقنه في innerHTML
+// (نصًا وسمةً): يهرب & < > " ' ويتعامل مع null/undefined.
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export async function initAdminRewards() {
     // تحميل الإحصائيات والبلاغات بشكل متوازي لسرعة الاستجابة
     await Promise.all([
@@ -58,31 +70,46 @@ function renderReportsToTable(reports) {
         const createdDate = new Date(report.created_at).toLocaleDateString('ar-EG');
         const userName = report.profiles?.full_name || report.profiles?.email?.split('@')[0] || 'مستخدم';
         const userEmail = report.profiles?.email || '-';
+        // قائمة سماح لجزء الـclass: أي حالة خارج المعروفة تصبح unknown
+        const statusClass = ['pending', 'approved', 'rejected'].includes(report.status) ? report.status : 'unknown';
 
         return `
             <tr>
                 <td>
-                    <div style="font-weight: 600;">${userName}</div>
-                    <div style="font-size: 0.85rem; color: var(--color-text-secondary);">${userEmail}</div>
+                    <div style="font-weight: 600;">${escapeHtml(userName)}</div>
+                    <div style="font-size: 0.85rem; color: var(--color-text-secondary);">${escapeHtml(userEmail)}</div>
                 </td>
-                <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${report.title}</td>
-                <td><span style="padding: 0.25rem 0.75rem; background: var(--color-muted); border-radius: 0.25rem; font-size: 0.85rem;">${report.problem_type}</span></td>
-                <td><span style="padding: 0.25rem 0.75rem; background: ${getSeverityColor(report.severity)}; border-radius: 0.25rem; font-size: 0.85rem; color: white;">${report.severity}</span></td>
-                <td><span class="status-badge status-${report.status}">${getStatusText(report.status)}</span></td>
-                <td style="font-weight: 600; color: var(--color-accent);">${report.actual_points || report.estimated_points}</td>
+                <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(report.title)}</td>
+                <td><span style="padding: 0.25rem 0.75rem; background: var(--color-muted); border-radius: 0.25rem; font-size: 0.85rem;">${escapeHtml(report.problem_type)}</span></td>
+                <td><span style="padding: 0.25rem 0.75rem; background: ${getSeverityColor(report.severity)}; border-radius: 0.25rem; font-size: 0.85rem; color: white;">${escapeHtml(report.severity)}</span></td>
+                <td><span class="status-badge status-${statusClass}">${escapeHtml(getStatusText(report.status))}</span></td>
+                <td style="font-weight: 600; color: var(--color-accent);">${escapeHtml(report.actual_points || report.estimated_points)}</td>
                 <td style="font-size: 0.85rem; color: var(--color-text-secondary);">${createdDate}</td>
                 <td>
                     <div style="display: flex; gap: 0.5rem;">
                         ${report.status === 'pending' ? `
-                            <button class="btn btn-sm" style="background: var(--color-success); color: white; border: none; cursor: pointer;" onclick="openApproveModal('${report.id}', ${report.estimated_points})">موافقة</button>
-                            <button class="btn btn-sm" style="background: var(--color-danger); color: white; border: none; cursor: pointer;" onclick="openRejectModal('${report.id}')">رفض</button>
+                            <button class="btn btn-sm approve-report-btn" style="background: var(--color-success); color: white; border: none; cursor: pointer;" data-report-id="${escapeHtml(report.id)}" data-estimated-points="${escapeHtml(report.estimated_points)}">موافقة</button>
+                            <button class="btn btn-sm reject-report-btn" style="background: var(--color-danger); color: white; border: none; cursor: pointer;" data-report-id="${escapeHtml(report.id)}">رفض</button>
                         ` : ''}
-                        <button class="btn btn-sm" style="background: var(--color-accent); color: white; border: none; cursor: pointer;" onclick="viewReportDetails('${report.id}')">عرض</button>
+                        <button class="btn btn-sm view-report-btn" style="background: var(--color-accent); color: white; border: none; cursor: pointer;" data-report-id="${escapeHtml(report.id)}">عرض</button>
                     </div>
                 </td>
             </tr>
         `;
     }).join('');
+
+    tbody.querySelectorAll('.approve-report-btn').forEach(btn => {
+        btn.onclick = () => window.openApproveModal(
+            btn.dataset.reportId,
+            btn.dataset.estimatedPoints === '' ? null : Number(btn.dataset.estimatedPoints)
+        );
+    });
+    tbody.querySelectorAll('.reject-report-btn').forEach(btn => {
+        btn.onclick = () => window.openRejectModal(btn.dataset.reportId);
+    });
+    tbody.querySelectorAll('.view-report-btn').forEach(btn => {
+        btn.onclick = () => window.viewReportDetails(btn.dataset.reportId);
+    });
 }
 
 // ==================== ربط البحث والفلاتر ====================
@@ -161,11 +188,11 @@ window.openApproveModal = function(reportId, estimatedPoints) {
             <h2>الموافقة على البلاغ</h2>
             <form id="approveForm" style="margin-top: 1.5rem;">
                 <div class="form-group">
-                    <label>النقاط المتوقعة: <strong>${estimatedPoints}</strong></label>
+                    <label>النقاط المتوقعة: <strong>${escapeHtml(estimatedPoints)}</strong></label>
                 </div>
                 <div class="form-group">
                     <label>النقاط الفعلية (يمكنك تعديلها)</label>
-                    <input type="number" id="actualPoints" class="form-control" value="${estimatedPoints}" min="0" required>
+                    <input type="number" id="actualPoints" class="form-control" value="${escapeHtml(estimatedPoints)}" min="0" required>
                 </div>
                 <div style="display: flex; gap: 1rem; margin-top: 2rem;">
                     <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="document.getElementById('approveReportModal').remove()">إلغاء</button>
@@ -265,12 +292,12 @@ window.viewReportDetails = async function(reportId) {
                     <button onclick="document.getElementById('viewReportModal').remove()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--color-text);">&times;</button>
                 </div>
                 <div style="display: grid; gap: 1rem;">
-                    <div><strong>العنوان:</strong> ${report.title}</div>
-                    <div><strong>النوع:</strong> ${report.problem_type}</div>
-                    <div><strong>درجة الخطورة:</strong> ${report.severity}</div>
-                    <div><strong>الحالة:</strong> ${getStatusText(report.status)}</div>
-                    <div><strong>الوصف:</strong><div style="background: var(--color-muted); padding: 1rem; border-radius: 0.5rem; margin-top: 0.5rem; white-space: pre-wrap;">${report.description}</div></div>
-                    ${report.rejection_reason ? `<div><strong>سبب الرفض:</strong> <span style="color: var(--color-danger);">${report.rejection_reason}</span></div>` : ''}
+                    <div><strong>العنوان:</strong> ${escapeHtml(report.title)}</div>
+                    <div><strong>النوع:</strong> ${escapeHtml(report.problem_type)}</div>
+                    <div><strong>درجة الخطورة:</strong> ${escapeHtml(report.severity)}</div>
+                    <div><strong>الحالة:</strong> ${escapeHtml(getStatusText(report.status))}</div>
+                    <div><strong>الوصف:</strong><div style="background: var(--color-muted); padding: 1rem; border-radius: 0.5rem; margin-top: 0.5rem; white-space: pre-wrap;">${escapeHtml(report.description)}</div></div>
+                    ${report.rejection_reason ? `<div><strong>سبب الرفض:</strong> <span style="color: var(--color-danger);">${escapeHtml(report.rejection_reason)}</span></div>` : ''}
                 </div>
                 <div style="margin-top: 2rem; text-align: left;">
                     <button class="btn btn-secondary" onclick="document.getElementById('viewReportModal').remove()">إغلاق</button>

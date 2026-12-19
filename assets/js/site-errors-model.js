@@ -122,11 +122,20 @@ export function groupErrors(rows) {
     return [...map.values()].sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen));
 }
 
-/** رابط آمن للعرض: http/https فقط — page_url يأتي من إدراج anon. */
+/** رابط آمن للعرض: https فقط — page_url يأتي من إدراج anon. R-7 بقايا:
+ * http يُرقّى إلى https (لا رابط http حي من قيمة مخزنة)، وuserinfo
+ * والشرطة العكسية والمسافة والاقتباس والتحكم مرفوضة قبل التحليل
+ * (المحلّل يحذف tab/newline بصمت فيخفي التمويه). */
 export function safeHref(url) {
+    if (!url || typeof url !== 'string') return null;
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return null;
     try {
-        const u = new URL(String(url || ''));
-        return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null;
+        const u = new URL(cleaned);
+        if ((u.protocol !== 'https:' && u.protocol !== 'http:')
+            || u.username || u.password) return null;
+        u.protocol = 'https:';
+        return u.href;
     } catch {
         return null;
     }

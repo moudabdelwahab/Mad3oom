@@ -2,6 +2,16 @@ import { SUPABASE_CONFIG } from '../../supabase-config.js';
 
 const supabase = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export async function initForumAdmin() {
     const forumStats = document.getElementById('forum-admin-stats');
     if (!forumStats) return;
@@ -13,15 +23,15 @@ export async function initForumAdmin() {
 
     forumStats.innerHTML = `
         <div class="stat-card">
-            <div class="stat-value">${threadsCount || 0}</div>
+            <div class="stat-value">${escapeHtml(threadsCount || 0)}</div>
             <div class="stat-label">إجمالي المواضيع</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value">${repliesCount || 0}</div>
+            <div class="stat-value">${escapeHtml(repliesCount || 0)}</div>
             <div class="stat-label">إجمالي الردود</div>
         </div>
         <div class="stat-card urgent">
-            <div class="stat-value">${reportsCount || 0}</div>
+            <div class="stat-value">${escapeHtml(reportsCount || 0)}</div>
             <div class="stat-label">بلاغات قيد المراجعة</div>
         </div>
     `;
@@ -49,23 +59,27 @@ async function loadRecentReports() {
     reportList.innerHTML = reports.map(report => `
         <div class="report-item">
             <div class="report-meta">
-                <span>بواسطة: ${report.reporter?.full_name}</span>
-                <span>التاريخ: ${new Date(report.created_at).toLocaleDateString('ar-EG')}</span>
+                <span>بواسطة: ${escapeHtml(report.reporter?.full_name)}</span>
+                <span>التاريخ: ${escapeHtml(new Date(report.created_at).toLocaleDateString('ar-EG'))}</span>
             </div>
             <div class="report-content">
-                <strong>السبب:</strong> ${report.reason}
+                <strong>السبب:</strong> ${escapeHtml(report.reason)}
                 <br>
-                <strong>المحتوى المبلّغ عنه:</strong> ${report.thread?.title || report.reply?.content.substring(0, 100) + '...'}
+                <strong>المحتوى المبلّغ عنه:</strong> ${escapeHtml(report.thread?.title || (report.reply?.content ? report.reply.content.substring(0, 100) + '...' : ''))}
             </div>
             <div class="report-actions">
-                <button onclick="handleReport('${report.id}', 'dismiss')" class="btn-small">تجاهل</button>
-                <button onclick="handleReport('${report.id}', 'delete')" class="btn-small btn-danger">حذف المحتوى</button>
+                <button data-report-id="${escapeHtml(report.id)}" data-report-action="dismiss" class="btn-small">تجاهل</button>
+                <button data-report-id="${escapeHtml(report.id)}" data-report-action="delete" class="btn-small btn-danger">حذف المحتوى</button>
             </div>
         </div>
     `).join('') || '<p>لا توجد بلاغات حالياً.</p>';
+
+    reportList.querySelectorAll('[data-report-action]').forEach(btn => {
+        btn.addEventListener('click', () => handleReport(btn.dataset.reportId, btn.dataset.reportAction));
+    });
 }
 
-window.handleReport = async (id, action) => {
+async function handleReport(id, action) {
     if (action === 'dismiss') {
         await supabase.from('forum_reports').update({ status: 'reviewed' }).eq('id', id);
     } else if (action === 'delete') {
@@ -73,4 +87,6 @@ window.handleReport = async (id, action) => {
         alert('سيتم حذف المحتوى ومراجعة البلاغ');
     }
     loadRecentReports();
-};
+}
+
+window.handleReport = handleReport;

@@ -218,9 +218,36 @@ const statusMeta = {
 };
 
 function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str || '';
-    return div.innerHTML;
+    if (!str) return '';
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// ألوان التصنيفات داخل style: escapeHtml وحده لا يقيّد CSS (قيمة مثل
+// "red;position:fixed;inset:0" تخرج من خاصية اللون لخصائص أخرى).
+// الألوان المشروعة هنا hex (منتقي اللون عند الإنشاء والافتراضي
+// #3b82f6)؛ نسمح أيضًا بـ rgb/hsl بسيط عددي، وأي شيء آخر يعود
+// للافتراضي #3b82f6.
+function safeColor(value) {
+    const v = String(value ?? '').trim();
+    if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?\s*(?:,\s*\d{1,3}(?:\.\d+)?%?\s*){2}(?:,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?(?:\s+\d{1,3}(?:\.\d+)?%?){2}\s*(?:\/\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    return '#3b82f6';
+}
+
+// معرّفات حقيقية (رسالة/تصنيف/قالب/قاعدة/جلسة/مجدولة/بحث محفوظ) داخل
+// خصائص HTML: قائمة سماح صارمة بدل الاكتفاء بالهروب، فأي قيمة خارج
+// شكل المعرّف (UUID/رقمي/slug) تصبح فارغة ولا تصل للخاصية أصلًا.
+// المفاتيح المعتمة (draft_key/provider_message_id/attachment id) ليست
+// معرّفات بهذا الشكل وتبقى escapeHtml في خاصية مقتبسة لحفظ قيمتها.
+function safeId(value) {
+    const v = String(value ?? '');
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(v) ? v : '';
 }
 
 function formatDate(dateStr) {
@@ -254,17 +281,21 @@ function formatRelativeTime(dateStr) {
 
 function initialsFromEmail(email) {
     if (!email) return '?';
-    const namePart = email.split('@')[0];
+    const namePart = String(email).split('@')[0];
     const cleaned = namePart.replace(/[._-]/g, ' ').trim();
     const parts = cleaned.split(' ').filter(Boolean);
-    if (parts.length === 0) return email[0].toUpperCase();
+    if (parts.length === 0) return String(email)[0].toUpperCase();
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 function statusPill(status) {
     const meta = statusMeta[status] || { label: status, icon: '' };
-    return `<span class="status-pill status-${status}">${meta.icon}${escapeHtml(meta.label)}</span>`;
+    // class من قائمة الحالات المعروفة فقط: قيمة خام مثل
+    // 'x\"><svg…' كانت تكسر الخاصية، ومسافة كانت تحقن classes أخرى.
+    // التسمية المجهولة تبقى معروضة كنص مهرّب بلا لون حالة.
+    const cls = Object.hasOwn(statusMeta, status) ? `status-${status}` : 'status-unknown';
+    return `<span class="status-pill ${cls}">${meta.icon}${escapeHtml(meta.label)}</span>`;
 }
 
 function categoryById(id) {
@@ -550,7 +581,7 @@ async function loadEmails({ silent = false, append = false } = {}) {
     try {
         const { ok, data } = await callMailboxApi(listPayload());
         if (!ok || !data?.success) throw new Error(data?.error || 'load failed');
-        state.total = data.total ?? 0;
+        state.total = Number(data.total) || 0;
         const pageThreads = data.threads || [];
         threads = append ? [...threads, ...pageThreads] : pageThreads;
         emails = threads.map((t) => t.latest);
@@ -609,7 +640,7 @@ function renderList() {
     ` : '';
     const senderBanner = senderViewEmail ? `
         <div style="display:flex;align-items:center;gap:0.6rem;padding:0.7rem 0.9rem;margin-bottom:0.5rem;border:1px solid var(--color-border);border-radius:var(--mb-radius-sm);background:var(--color-surface);">
-            <div class="mail-avatar">${initialsFromEmail(senderViewEmail)}</div>
+            <div class="mail-avatar">${escapeHtml(initialsFromEmail(senderViewEmail))}</div>
             <div style="flex:1;min-width:0;"><strong>${escapeHtml(senderViewEmail)}</strong>
             <div style="font-size:0.82em;color:var(--color-text-secondary,#888);">${state.total === 1 ? 'محادثة واحدة' : `${state.total} محادثة`} مع هذا المرسل (وارد وصادر)</div></div>
             <button class="mini-btn" id="clearSenderViewBtn">مسح العرض</button>
@@ -622,15 +653,15 @@ function renderList() {
         const hasAttachments = email.has_attachments === true;
         const cat = email.category_id ? categoryById(email.category_id) : null;
         const catName = email.category_name || cat?.name || null;
-        const catColor = email.category_color || cat?.color || '#3b82f6';
+        const catColor = safeColor(email.category_color || cat?.color);
         const isSelected = String(email.id) === String(selectedEmailId);
         const snippet = String(email.snippet || email.preview || email.text_body || '')
             .replace(/\s+/g, ' ').trim().slice(0, 110);
         return `
-            <div class="mail-item ${isUnread ? 'unread' : ''} ${email.is_low_priority ? 'low-priority' : ''} ${email.is_spam ? 'spam-row' : ''} ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(String(email.id))}" draggable="true">
-                <input type="checkbox" class="bulk-checkbox" data-id="${escapeHtml(String(email.id))}" ${selectedIds.has(String(email.id)) ? 'checked' : ''} aria-label="تحديد الرسالة">
-                <button class="row-star ${email.is_starred ? 'starred' : ''}" data-id="${escapeHtml(String(email.id))}" title="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-label="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-pressed="${email.is_starred ? 'true' : 'false'}">${email.is_starred ? ICONS.star : ICONS.starOutline}</button>
-                <div class="mail-avatar sender-link" data-email="${escapeHtml(partyLabel || '')}" title="عرض كل الرسائل مع هذا المرسل">${initialsFromEmail(partyLabel)}</div>
+            <div class="mail-item ${isUnread ? 'unread' : ''} ${email.is_low_priority ? 'low-priority' : ''} ${email.is_spam ? 'spam-row' : ''} ${isSelected ? 'selected' : ''}" data-id="${safeId(email.id)}" draggable="true">
+                <input type="checkbox" class="bulk-checkbox" data-id="${safeId(email.id)}" ${selectedIds.has(String(email.id)) ? 'checked' : ''} aria-label="تحديد الرسالة">
+                <button class="row-star ${email.is_starred ? 'starred' : ''}" data-id="${safeId(email.id)}" title="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-label="${email.is_starred ? 'إزالة النجمة' : 'تمييز بنجمة'}" aria-pressed="${email.is_starred ? 'true' : 'false'}">${email.is_starred ? ICONS.star : ICONS.starOutline}</button>
+                <div class="mail-avatar sender-link" data-email="${escapeHtml(partyLabel || '')}" title="عرض كل الرسائل مع هذا المرسل">${escapeHtml(initialsFromEmail(partyLabel))}</div>
                 <div class="mail-item-body">
                     <div class="mi-top">
                         <span class="mi-from sender-link" data-email="${escapeHtml(partyLabel || '')}" title="عرض كل الرسائل مع هذا المرسل">${escapeHtml(partyLabel || '')}</span>
@@ -643,7 +674,7 @@ function renderList() {
                         ${email.is_pinned ? `<span class="row-mark" title="مثبتة" aria-label="مثبتة">${ICONS.pin}</span>` : ''}
                         ${email.has_note ? `<span class="row-mark" title="بها ملاحظة داخلية" aria-label="بها ملاحظة داخلية">${ICONS.note}</span>` : ''}
                         ${email.ticket_id ? `<span class="cat-chip" title="تحوّلت لتذكرة">تذكرة #${escapeHtml(String(email.ticket_id).slice(0, 8))}</span>` : ''}
-                        ${thread.count > 1 ? `<span class="cat-chip">${thread.count} رسائل</span>` : ''}
+                        ${thread.count > 1 ? `<span class="cat-chip">${Number(thread.count) || 0} رسائل</span>` : ''}
                         ${thread.has_new_reply ? '<span class="status-pill status-received">رد جديد</span>' : ''}
                         ${email.needs_reply ? '<span class="cat-chip">يحتاج رد</span>' : ''}
                         ${email.snoozed_until ? `<span class="cat-chip">تعود ${formatRelativeTime(email.snoozed_until)}</span>` : ''}
@@ -654,8 +685,8 @@ function renderList() {
                     </div>
                 </div>
                 <span class="row-actions">
-                    ${email.direction === 'inbound' ? `<button class="row-star row-quick-reply" data-id="${escapeHtml(String(email.id))}" title="رد سريع من القائمة" aria-label="رد سريع">${ICONS.reply}</button>` : ''}
-                    <button class="row-star row-archive" data-id="${escapeHtml(String(email.id))}" title="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}" aria-label="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}">${ICONS.archive}</button>
+                    ${email.direction === 'inbound' ? `<button class="row-star row-quick-reply" data-id="${safeId(email.id)}" title="رد سريع من القائمة" aria-label="رد سريع">${ICONS.reply}</button>` : ''}
+                    <button class="row-star row-archive" data-id="${safeId(email.id)}" title="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}" aria-label="${email.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}">${ICONS.archive}</button>
                 </span>
             </div>
         `;
@@ -807,7 +838,7 @@ function renderThreadDetail(thread) {
                         ${!isInboundThread ? `<button class="detail-action-btn" id="detailResendBtn"><span>إعادة إرسال</span></button>` : ''}
                         <select class="detail-category-select" id="detailCategorySelect" aria-label="تصنيف الرسالة">
                             <option value="">بلا تصنيف</option>
-                            ${categories.map((c) => `<option value="${escapeHtml(String(c.id))}" ${String(latestLabel.category_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                            ${categories.map((c) => `<option value="${safeId(c.id)}" ${String(latestLabel.category_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
                         </select>
                         ${isInboundThread ? `<button class="detail-action-btn" id="createRuleFromMessageBtn"><span>قاعدة من هذه الرسالة</span></button>` : ''}
                         ${latest.ticket_id ? `<span class="cat-chip">مرتبطة بتذكرة #${escapeHtml(String(latest.ticket_id).slice(0, 8))}</span>` : ''}
@@ -818,7 +849,7 @@ function renderThreadDetail(thread) {
         <div class="mail-detail-header">
             <h2>${escapeHtml(thread.subject || latest.subject || '(بدون عنوان)')}</h2>
             <div class="mail-parties">
-                <div class="mail-detail-avatar">${initialsFromEmail(otherParty)}</div>
+                <div class="mail-detail-avatar">${escapeHtml(initialsFromEmail(otherParty))}</div>
                 <div class="mail-party-info">
                     <div><strong>${escapeHtml(otherParty || '')}</strong></div>
                     <div class="mp-rows">
@@ -844,7 +875,7 @@ function renderThreadDetail(thread) {
                 <div class="reply-box-label">${ICONS.reply}<span>رد سريع</span></div>
                 <select id="quickReplyTemplateSelect" class="detail-category-select" aria-label="إدراج قالب جاهز" style="max-width:280px;margin-bottom:0.5rem;">
                     <option value="">إدراج قالب جاهز...</option>
-                    ${templates.map((t) => `<option value="${escapeHtml(String(t.id))}">${escapeHtml(t.title)}</option>`).join('')}
+                    ${templates.map((t) => `<option value="${safeId(t.id)}">${escapeHtml(t.title)}</option>`).join('')}
                 </select>
                 <textarea id="quickReplyText" rows="4" placeholder="اكتب ردك هنا..."></textarea>
                 <div class="reply-box-actions">
@@ -864,7 +895,7 @@ function renderThreadDetail(thread) {
         const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
         wrap.innerHTML = `
             <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.6rem;">
-                <div class="mail-avatar" style="width:32px;height:32px;font-size:0.75em;">${initialsFromEmail(party)}</div>
+                <div class="mail-avatar" style="width:32px;height:32px;font-size:0.75em;">${escapeHtml(initialsFromEmail(party))}</div>
                 <div style="flex:1;min-width:0;">
                     <strong style="font-size:0.9em;">${escapeHtml(party || '')}</strong>
                     <span style="font-size:0.8em;color:var(--color-text-secondary,#888);"> — ${msg.direction === 'inbound' ? 'وارد' : 'صادر'} · ${formatRelativeTime(msg.created_at)}</span>
@@ -1277,7 +1308,7 @@ async function renderComposeForm(prefill) {
                     <label for="composeTemplateSelect">قالب جاهز ({{name}} و{{email}} و{{my_name}} تُستبدل تلقائيًا)</label>
                     <select id="composeTemplateSelect" class="form-control">
                         <option value="">— إدراج قالب —</option>
-                        ${templates.map((t) => `<option value="${escapeHtml(String(t.id))}">${escapeHtml(t.title)}</option>`).join('')}
+                        ${templates.map((t) => `<option value="${safeId(t.id)}">${escapeHtml(t.title)}</option>`).join('')}
                     </select>
                 </div>
                 <div class="form-group">
@@ -1486,7 +1517,7 @@ async function scheduleCompose(draftKey = 'new') {
 /* ── التصنيفات والقواعد ────────────────────────────────────────────────── */
 
 function renderCategorySelects() {
-    const opts = categories.map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}</option>`).join('');
+    const opts = categories.map((c) => `<option value="${safeId(c.id)}">${escapeHtml(c.name)}</option>`).join('');
     bulkCategorySelect.innerHTML = '<option value="">نقل لتصنيف...</option>' + opts;
     ruleCategorySelect.innerHTML = '<option value="">اختر تصنيفًا...</option>' + opts;
     const advCat = document.getElementById('advRuleCategorySelect');
@@ -1509,11 +1540,11 @@ function renderCategoriesManage() {
         return;
     }
     categoriesList.innerHTML = categories.map((c) => `
-        <div class="manage-row" data-id="${escapeHtml(String(c.id))}">
-            <span class="cat-dot" style="--cat-color:${escapeHtml(c.color || '#3b82f6')}"></span>
+        <div class="manage-row" data-id="${safeId(c.id)}">
+            <span class="cat-dot" style="--cat-color:${safeColor(c.color)}"></span>
             <span class="manage-row-main">${escapeHtml(c.name)}</span>
-            <button class="mini-btn" data-rename="${escapeHtml(String(c.id))}">إعادة تسمية</button>
-            <button class="mini-btn danger" data-delete="${escapeHtml(String(c.id))}">حذف</button>
+            <button class="mini-btn" data-rename="${safeId(c.id)}">إعادة تسمية</button>
+            <button class="mini-btn danger" data-delete="${safeId(c.id)}">حذف</button>
         </div>
     `).join('');
     categoriesList.querySelectorAll('[data-rename]').forEach((btn) => {
@@ -1567,18 +1598,18 @@ function renderRulesManage() {
                 acts.mark_low_priority ? 'غير هامة' : '',
             ].filter(Boolean).join(' + ');
             return `
-                <div class="manage-row" data-id="${escapeHtml(String(r.id))}">
+                <div class="manage-row" data-id="${safeId(r.id)}">
                     <span class="manage-row-main" dir="ltr" style="text-align:left;">متقدمة: ${escapeHtml(condText)}</span>
                     <span class="manage-row-sub">→ ${actText || '—'}</span>
-                    <button class="mini-btn danger" data-delete="${escapeHtml(String(r.id))}">حذف</button>
+                    <button class="mini-btn danger" data-delete="${safeId(r.id)}">حذف</button>
                 </div>
             `;
         }
         return `
-            <div class="manage-row" data-id="${escapeHtml(String(r.id))}">
+            <div class="manage-row" data-id="${safeId(r.id)}">
                 <span class="manage-row-main" dir="ltr" style="text-align:left;">${r.match_type === 'sender' ? 'مرسل: ' : 'نطاق: '}${escapeHtml(r.match_value)}</span>
                 <span class="manage-row-sub">→ ${escapeHtml(r.category_name || '')}</span>
-                <button class="mini-btn danger" data-delete="${escapeHtml(String(r.id))}">حذف</button>
+                <button class="mini-btn danger" data-delete="${safeId(r.id)}">حذف</button>
             </div>
         `;
     }).join('');
@@ -1968,7 +1999,7 @@ function attachAutocomplete(inputEl, listEl) {
                 const recips = (ok && data?.success ? data.recipients : []).slice(0, 5);
                 if (!recips.length) { listEl.hidden = true; return; }
                 listEl.innerHTML = recips.map((r) =>
-                    `<button type="button" data-email="${escapeHtml(r.email)}">${escapeHtml(r.email)} <span style="color:var(--color-text-secondary,#888);">(${r.count})</span></button>`).join('');
+                    `<button type="button" data-email="${escapeHtml(r.email)}">${escapeHtml(r.email)} <span style="color:var(--color-text-secondary,#888);">(${Number(r.count) || 0})</span></button>`).join('');
                 listEl.hidden = false;
                 listEl.querySelectorAll('button').forEach((btn) => {
                     btn.addEventListener('click', () => {
@@ -2092,7 +2123,7 @@ function renderSettings() {
                 </div>
                 <div class="form-group">
                     <label for="setFollowUpDays">تذكير المتابعة بعد (أيام)</label>
-                    <input type="number" id="setFollowUpDays" class="form-control" min="1" max="30" value="${settings.follow_up_days ?? 3}">
+                    <input type="number" id="setFollowUpDays" class="form-control" min="1" max="30" value="${Math.min(30, Math.max(1, Number(settings.follow_up_days) || 3))}">
                 </div>
                 <div class="form-group">
                     <label for="setTheme">المظهر</label>
@@ -2133,8 +2164,8 @@ function renderSettings() {
                     <label><input type="checkbox" id="setOooEnabled" ${settings.ooo_enabled ? 'checked' : ''}> رد تلقائي خارج المكتب</label>
                     <textarea id="setOooMessage" class="form-control" rows="3" placeholder="مثال: أنا خارج المكتب حتى الأحد، سأرد فور عودتي.">${escapeHtml(settings.ooo_message || '')}</textarea>
                     <div style="display:flex;gap:0.6rem;margin-top:0.5rem;">
-                        <input type="datetime-local" id="setOooStart" class="form-control" value="${settings.ooo_start ? String(settings.ooo_start).slice(0, 16) : ''}">
-                        <input type="datetime-local" id="setOooEnd" class="form-control" value="${settings.ooo_end ? String(settings.ooo_end).slice(0, 16) : ''}">
+                        <input type="datetime-local" id="setOooStart" class="form-control" value="${settings.ooo_start ? escapeHtml(String(settings.ooo_start).slice(0, 16)) : ''}">
+                        <input type="datetime-local" id="setOooEnd" class="form-control" value="${settings.ooo_end ? escapeHtml(String(settings.ooo_end).slice(0, 16)) : ''}">
                     </div>
                     <p style="font-size:0.82em;color:var(--color-text-secondary,#888);">يُرسل الرد مرة واحدة لكل مرسل كل 7 أيام، عبر مهمة الإرسال المجدول.</p>
                 </div>
@@ -2246,10 +2277,10 @@ function renderTemplatesManage() {
             <p style="font-size:0.82em;color:var(--color-text-secondary,#888);">المتغيرات: {{name}} اسم المستلم، {{email}} بريده، {{my_name}} اسمك.</p>
         </div>
         ${templates.length ? templates.map((t) => `
-            <div class="manage-row" data-id="${escapeHtml(String(t.id))}">
+            <div class="manage-row" data-id="${safeId(t.id)}">
                 <span class="manage-row-main">${escapeHtml(t.title)}</span>
                 <span class="manage-row-sub">${escapeHtml((t.body || '').slice(0, 60))}</span>
-                <button class="mini-btn danger" data-delete-tpl="${escapeHtml(String(t.id))}">حذف</button>
+                <button class="mini-btn danger" data-delete-tpl="${safeId(t.id)}">حذف</button>
             </div>`).join('') : '<p style="font-size:0.88em;color:var(--color-text-secondary,#888);">لا توجد قوالب بعد.</p>'}
     `;
     document.getElementById('createTemplateBtn').addEventListener('click', async () => {
@@ -2384,7 +2415,7 @@ async function renderSessions() {
                     <div class="manage-row">
                         <span class="manage-row-main">${sess.is_current ? 'الجلسة الحالية ✓' : 'جلسة'}</span>
                         <span class="manage-row-sub">أُنشئت ${formatRelativeTime(sess.created_at)} · آخر استخدام ${sess.last_used_at ? formatRelativeTime(sess.last_used_at) : '—'} · تنتهي ${formatDate(sess.expires_at)}</span>
-                        ${sess.is_current ? '' : `<button class="mini-btn danger" data-revoke="${escapeHtml(String(sess.id))}">إنهاء</button>`}
+                        ${sess.is_current ? '' : `<button class="mini-btn danger" data-revoke="${safeId(sess.id)}">إنهاء</button>`}
                     </div>`).join('') : '<p>لا توجد جلسات.</p>'}
                 <div class="reply-box-actions" style="margin-top:1rem;">
                     <button class="btn btn-secondary" id="revokeAllSessionsBtn">تسجيل الخروج من كل الأجهزة</button>
@@ -2419,16 +2450,16 @@ function renderFollowUpsList() {
     loadMoreWrap.hidden = true;
     updateBulkBar();
     if (followUps.length === 0) {
-        mailList.innerHTML = `<div class="empty-state">${ICONS.inboxEmpty}<p>لا توجد رسائل أرسلتها بلا رد منذ ${settings.follow_up_days ?? 3} أيام أو أكثر.</p></div>`;
+        mailList.innerHTML = `<div class="empty-state">${ICONS.inboxEmpty}<p>لا توجد رسائل أرسلتها بلا رد منذ ${Math.min(30, Math.max(1, Number(settings.follow_up_days) || 3))} أيام أو أكثر.</p></div>`;
         return;
     }
     mailList.innerHTML = followUps.map((f) => `
         <div class="mail-item" data-followup-to="${escapeHtml(f.to_email || '')}" data-followup-subject="${escapeHtml(f.subject || '')}">
-            <div class="mail-avatar">${initialsFromEmail(f.to_email)}</div>
+            <div class="mail-avatar">${escapeHtml(initialsFromEmail(f.to_email))}</div>
             <div class="mail-item-body">
                 <div class="mi-top">
                     <span class="mi-from">${escapeHtml(f.to_email || '')}</span>
-                    <span class="mi-time">${f.days_waiting ? `منذ ${f.days_waiting} ${f.days_waiting === 1 ? 'يوم' : 'أيام'}` : ''}</span>
+                    <span class="mi-time">${f.days_waiting ? `منذ ${Number(f.days_waiting) || 0} ${Number(f.days_waiting) === 1 ? 'يوم' : 'أيام'}` : ''}</span>
                 </div>
                 <div class="mi-subject">${escapeHtml(f.subject || '(بدون عنوان)')}</div>
                 <div class="mi-bottom"><span class="cat-chip">يحتاج متابعة</span></div>
@@ -2461,7 +2492,7 @@ async function renderScheduledList() {
             return;
         }
         mailList.innerHTML = scheduledList.map((row) => `
-            <div class="mail-item" data-id="${escapeHtml(String(row.id))}">
+            <div class="mail-item" data-id="${safeId(row.id)}">
                 <div class="mail-avatar">${ICONS.calendar}</div>
                 <div class="mail-item-body">
                     <div class="mi-top">
@@ -2474,7 +2505,7 @@ async function renderScheduledList() {
                         ${row.error_message ? `<span style="font-size:0.8em;color:var(--color-danger);">${escapeHtml(row.error_message)}</span>` : ''}
                     </div>
                 </div>
-                ${row.status === 'pending' ? `<button class="mini-btn danger cancel-scheduled-btn" data-id="${escapeHtml(String(row.id))}">إلغاء</button>` : ''}
+                ${row.status === 'pending' ? `<button class="mini-btn danger cancel-scheduled-btn" data-id="${safeId(row.id)}">إلغاء</button>` : ''}
             </div>`).join('');
         mailList.querySelectorAll('.cancel-scheduled-btn').forEach((btn) => {
             btn.addEventListener('click', async () => {
@@ -2503,7 +2534,7 @@ async function loadSavedSearches() {
 function renderSavedSearches() {
     if (!savedSearchSelect) return;
     savedSearchSelect.innerHTML = '<option value="">بحث محفوظ...</option>' +
-        savedSearches.map((sv) => `<option value="${escapeHtml(String(sv.id))}">${escapeHtml(sv.name)}</option>`).join('');
+        savedSearches.map((sv) => `<option value="${safeId(sv.id)}">${escapeHtml(sv.name)}</option>`).join('');
 }
 
 async function saveCurrentSearch() {
@@ -2884,7 +2915,7 @@ function ensureAdvancedRulesUI() {
     addRow();
     const catSel = document.getElementById('advRuleCategorySelect');
     catSel.innerHTML = '<option value="">— تصنيف (اختياري) —</option>' +
-        categories.map((c) => `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}</option>`).join('');
+        categories.map((c) => `<option value="${safeId(c.id)}">${escapeHtml(c.name)}</option>`).join('');
     document.getElementById('advCreateRuleBtn').addEventListener('click', async () => {
         const conditions = [...document.querySelectorAll('.adv-condition-row')].map((row) => ({
             field: row.querySelector('.adv-cond-field').value,

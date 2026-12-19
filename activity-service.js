@@ -1,5 +1,15 @@
 import { supabase } from './api-config.js';
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 /**
  * الحصول على معلومات الجهاز والمتصفح بشكل منسق
  */
@@ -146,7 +156,7 @@ export async function fetchActivityLogs(filters = {}, limit = 50) {
  * تنسيق رسالة النشاط بناءً على نوع الأكشن
  */
 export function formatActivityMessage(log) {
-    const name = log.profiles?.full_name || log.profiles?.email || 'مستخدم غير معروف';
+    const name = escapeHtml(log.profiles?.full_name || log.profiles?.email || 'مستخدم غير معروف');
     const details = log.details || {};
 
     switch (log.action) {
@@ -160,26 +170,26 @@ export function formatActivityMessage(log) {
             }
             return msg;
         case 'ticket_created':
-            return `قام <strong>${name}</strong> بإنشاء تذكرة جديدة #${details.ticket_number || ''}.`;
+            return `قام <strong>${name}</strong> بإنشاء تذكرة جديدة #${escapeHtml(details.ticket_number || '')}.`;
         case 'ticket_reply':
-            return `قام <strong>${name}</strong> بإضافة رد على التذكرة #${details.ticket_id || ''}.`;
+            return `قام <strong>${name}</strong> بإضافة رد على التذكرة #${escapeHtml(details.ticket_id || '')}.`;
         case 'status_change':
-            return `قام <strong>${name}</strong> بتغيير حالة التذكرة إلى <strong>${details.new_status}</strong>.`;
+            return `قام <strong>${name}</strong> بتغيير حالة التذكرة إلى <strong>${escapeHtml(details.new_status)}</strong>.`;
         case 'profile_updated':
             return `قام <strong>${name}</strong> بتحديث بيانات ملفه الشخصي.`;
         case 'password_changed':
             return `قام <strong>${name}</strong> بتغيير كلمة المرور الخاصة به.`;
         case 'impersonate':
-            return `قام الأدمن <strong>${name}</strong> بالدخول كعميل (الحساب: ${details.target_email || details.target_user_id}).`;
+            return `قام الأدمن <strong>${name}</strong> بالدخول كعميل (الحساب: ${escapeHtml(details.target_email || details.target_user_id)}).`;
         case 'ban_user':
-            return `قام الأدمن <strong>${name}</strong> بحظر المستخدم (الحساب: ${details.target_email || details.target_user_id}).`;
+            return `قام الأدمن <strong>${name}</strong> بحظر المستخدم (الحساب: ${escapeHtml(details.target_email || details.target_user_id)}).`;
         case 'unban_user':
-            return `قام الأدمن <strong>${name}</strong> بفك الحظر عن المستخدم (الحساب: ${details.target_email || details.target_user_id}).`;
+            return `قام الأدمن <strong>${name}</strong> بفك الحظر عن المستخدم (الحساب: ${escapeHtml(details.target_email || details.target_user_id)}).`;
         case 'admin_updated_user':
-            return `قام الأدمن <strong>${name}</strong> بتحديث بيانات المستخدم (ID: ${details.target_user_id}).`;
+            return `قام الأدمن <strong>${name}</strong> بتحديث بيانات المستخدم (ID: ${escapeHtml(details.target_user_id)}).`;
         case 'report_submitted':
             return `قام <strong>${name}</strong> بتقديم بلاغ مكافأة جديد.`;
         default:
-            return `قام <strong>${name}</strong> بإجراء: ${log.action}`;
+            return `قام <strong>${name}</strong> بإجراء: ${escapeHtml(log.action)}`;
     }
 }

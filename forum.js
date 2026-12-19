@@ -26,12 +26,30 @@ function sanitizeForumHtml(html) {
  * بروتوكولات خطيرة مثل javascript:
  */
 function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./')) {
-        return escapeHtml(trimmed);
+    // R-7أ: صور رمزية المنتدى: المصدر المثبت الوحيد رفع avatars إلى Supabase Storage
+    // (account-service uploadAvatar/getPublicUrl) ومسار داخلي؛ لا صورة خارجية مثبتة.
+    // الناتج مهرّب لسياق سمة HTML.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return escapeHtml(cleaned); // مسار داخلي على نفس الأصل
     }
-    return '';
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    if (!isStorage) return '';
+    parsed.protocol = 'https:';
+    return escapeHtml(parsed.href);
 }
 
 // Initialize Supabase client
@@ -54,8 +72,43 @@ const closeModals = document.querySelectorAll('.close-modal');
 const forumSearch = document.getElementById('forumSearch');
 const forumFilter = document.getElementById('forumFilter');
 
+// --- تفويض أحداث المنتدى ---
+// كل إجراءات القوالب الديناميكية تمر عبر data-forum-action/data-forum-id
+// بدل onclick بقيم مضمّنة في سلسلة JS: كيانات HTML (مثل &#39;) تُفكّ قبل
+// تنفيذ JS، فالهروب وحده لا يحمي سلسلة onclick. القيم في data attributes
+// مهربّة بـ escapeHtml، والمتصفح يعيدها عبر dataset كما هي حرفياً.
+// مستمع click واحد على document، يُسجَّل مرة واحدة فقط (الحارس أدناه)،
+// ويغطي المحتوى المعاد رسمه (forumContent وأزرار الأقسام في شريط الكتابة).
+let forumDelegationRegistered = false;
+function setupForumDelegation() {
+    if (forumDelegationRegistered) return;
+    forumDelegationRegistered = true;
+    document.addEventListener('click', (e) => {
+        const el = e.target.closest?.('[data-forum-action]');
+        if (!el) return;
+        const id = el.dataset.forumId;
+        switch (el.dataset.forumAction) {
+            case 'reload': location.reload(); break;
+            case 'load-categories': e.preventDefault(); loadCategories(); break;
+            case 'open-subforum': openSubforum(id); break;
+            case 'open-thread': openThread(id); break;
+            case 'edit-thread': editThread(id); break;
+            case 'toggle-more-replies': toggleMoreReplies(id); break;
+            case 'open-composer-subforum': openComposerWithSubforum(id); break;
+            case 'toggle-like': toggleLike(id); break;
+            case 'show-reply-box': showReplyBox(id); break;
+            case 'cancel-reply-box': cancelReplyBox(id); break;
+            case 'submit-nested-reply': submitNestedReply(id); break;
+            case 'submit-reply': submitReply(); break;
+        }
+    });
+}
+
+function editThread(id) { console.log('Edit', id); }
+
 // --- Initialization ---
 async function init() {
+    setupForumDelegation();
     try {
         console.log('Initializing Forum...');
         currentUser = await requireAuth();
@@ -91,8 +144,8 @@ async function init() {
         console.error('Error initializing forum:', error);
         if (forumContent) {
             forumContent.innerHTML = `<div class="error-msg" style="padding: 2rem; text-align: center; color: var(--color-danger);">
-                <p>حدث خطأ أثناء تحميل المنتدى: ${error.message}</p>
-                <button onclick="location.reload()" class="btn btn-primary" style="margin-top: 1rem;">إعادة المحاولة</button>
+                <p>حدث خطأ أثناء تحميل المنتدى: ${escapeHtml(error.message)}</p>
+                <button data-forum-action="reload" class="btn btn-primary" style="margin-top: 1rem;">إعادة المحاولة</button>
             </div>`;
         }
     }
@@ -195,6 +248,8 @@ const SUBFORUM_ICONS = [
     `<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`,
     `<path d="M12 2v4"/><path d="m6.41 6.41 2.83 2.83"/><path d="M2 12h4"/><path d="m6.41 17.59 2.83-2.83"/><path d="M12 18v4"/><path d="m14.76 14.76 2.83 2.83"/><path d="M18 12h4"/><path d="m14.76 9.24 2.83-2.83"/><circle cx="12" cy="12" r="4"/>`,
 ];
+// ألوان ثابتة داخلية فقط: معرّف القسم يختار فهرسًا بالهاش ولا يدخل قيمة
+// اللون نفسها، لذا --tile-color/background من subforumColor آمنان بالبناء.
 const SUBFORUM_COLORS = ['#0077CC', '#22C58B', '#B45FE0', '#F5A623', '#FF6B6B', '#25D366'];
 
 function hashString(str) {
@@ -255,7 +310,7 @@ function renderCategories(categories) {
                     ${cat.forum_subforums.map(sub => {
                         const color = subforumColor(sub.id);
                         return `
-                        <div class="subforum-tile" onclick="window.forum.openSubforum('${escapeHtml(sub.id)}')" style="--tile-color:${color};">
+                        <div class="subforum-tile" data-forum-action="open-subforum" data-forum-id="${escapeHtml(sub.id)}" style="--tile-color:${color};">
                             <div class="subforum-tile-icon" style="background:${color}1F; color:${color};">
                                 <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">${subforumIcon(sub.id)}</svg>
                             </div>
@@ -320,7 +375,7 @@ async function loadSubforumThreads(subforumId, subforumName) {
 function renderThreads(threads, subforumName) {
     let html = `
         <div class="breadcrumb-v2">
-            <a href="#" onclick="window.forum.loadCategories(); return false;">
+            <a href="#" data-forum-action="load-categories">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
                 الرئيسية
             </a>
@@ -333,9 +388,9 @@ function renderThreads(threads, subforumName) {
                     ? `<div class="thread-row-tags">${thread.tags.map(t => `<span class="thread-tag-pill">#${escapeHtml(t)}</span>`).join('')}</div>`
                     : '';
                 return `
-                <div class="thread-row-v2 ${thread.is_pinned ? 'pinned' : ''}" onclick="window.forum.openThread('${escapeHtml(thread.id)}')">
+                <div class="thread-row-v2 ${thread.is_pinned ? 'pinned' : ''}" data-forum-action="open-thread" data-forum-id="${escapeHtml(thread.id)}">
                     <div class="thread-row-avatar">
-                        ${thread.author?.avatar_url ? `<img src="${sanitizeUrl(thread.author.avatar_url)}" alt="">` : escapeHtml(thread.author?.full_name?.charAt(0) || 'U')}
+                        ${sanitizeUrl(thread.author?.avatar_url) ? `<img src="${sanitizeUrl(thread.author.avatar_url)}" alt="">` : escapeHtml(thread.author?.full_name?.charAt(0) || 'U')}
                     </div>
                     <div class="thread-row-body">
                         <h3 class="thread-row-title">
@@ -466,13 +521,13 @@ async function openThread(threadId) {
 function renderThreadDetail(thread, likesCountMap, likedByMeSet) {
     let html = `
         <div class="breadcrumb" style="margin-bottom: 1.5rem; font-size: 0.95rem;">
-            <a href="#" onclick="window.forum.loadCategories(); return false;" style="color: var(--color-accent); text-decoration: none;">الرئيسية</a> &raquo; <span style="color: var(--color-text-secondary);">${escapeHtml(thread.title)}</span>
+            <a href="#" data-forum-action="load-categories" style="color: var(--color-accent); text-decoration: none;">الرئيسية</a> &raquo; <span style="color: var(--color-text-secondary);">${escapeHtml(thread.title)}</span>
         </div>
         <div class="thread-detail-container" style="display: flex; flex-direction: column; gap: 1.5rem;">
             <div class="post-item original-post" style="display: flex; background: var(--color-surface); border-radius: 1rem; border: 1px solid var(--color-border); overflow: hidden;">
                 <div class="post-sidebar" style="width: 180px; background: var(--color-muted); padding: 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; border-left: 1px solid var(--color-border);">
                     <div class="author-avatar-large" style="width: 80px; height: 80px; border-radius: 50%; background: var(--color-surface); display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: 800; color: var(--color-primary); margin-bottom: 0.5rem; border: 3px solid var(--color-accent);">
-                        ${thread.author?.avatar_url ? `<img src="${sanitizeUrl(thread.author.avatar_url)}" alt="" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">` : escapeHtml(thread.author?.full_name?.charAt(0) || 'U')}
+                        ${sanitizeUrl(thread.author?.avatar_url) ? `<img src="${sanitizeUrl(thread.author.avatar_url)}" alt="" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">` : escapeHtml(thread.author?.full_name?.charAt(0) || 'U')}
                     </div>
                     <div class="author-name" style="font-weight: 700; text-align: center;">${escapeHtml(thread.author?.full_name || 'مستخدم مجهول')}</div>
                     <div class="author-role" style="font-size: 0.75rem; background: var(--color-accent); color: white; padding: 2px 10px; border-radius: 1rem;">${escapeHtml(thread.author?.role || 'عضو')}</div>
@@ -482,7 +537,7 @@ function renderThreadDetail(thread, likesCountMap, likedByMeSet) {
                         <span class="post-date" style="font-size: 0.85rem; color: var(--color-text-secondary);">${formatDate(thread.created_at)}</span>
                         <div class="post-actions">
                             ${currentUser.id === thread.author_id || isForumAdmin ? `
-                                <button onclick="window.forum.editThread('${escapeHtml(thread.id)}')" style="background:none; border:none; color:var(--color-accent); cursor:pointer; font-size:0.9rem;">تعديل</button>
+                                <button data-forum-action="edit-thread" data-forum-id="${escapeHtml(thread.id)}" style="background:none; border:none; color:var(--color-accent); cursor:pointer; font-size:0.9rem;">تعديل</button>
                             ` : ''}
                         </div>
                     </div>
@@ -544,7 +599,8 @@ function buildCommentTree(replies) {
 }
 
 function avatarHtml(profile) {
-    if (profile?.avatar_url) return `<img src="${sanitizeUrl(profile.avatar_url)}" alt="">`;
+    const avatar = sanitizeUrl(profile?.avatar_url);
+    if (avatar) return `<img src="${avatar}" alt="">`;
     return escapeHtml(profile?.full_name?.charAt(0) || 'U');
 }
 
@@ -563,8 +619,8 @@ function renderComment(reply, likesCountMap, likedByMeSet) {
                 <div class="fb-like-pill" id="like-pill-${id}" style="${count > 0 ? '' : 'display:none;'}">👍 <span class="like-pill-count">${count}</span></div>
             </div>
             <div class="fb-comment-actions">
-                <button class="like-btn ${liked ? 'liked' : ''}" id="like-btn-${id}" data-count="${count}" onclick="window.forum.toggleLike('${id}')">إعجاب</button>
-                <button onclick="window.forum.showReplyBox('${id}')">رد</button>
+                <button class="like-btn ${liked ? 'liked' : ''}" id="like-btn-${id}" data-count="${count}" data-forum-action="toggle-like" data-forum-id="${id}">إعجاب</button>
+                <button data-forum-action="show-reply-box" data-forum-id="${id}">رد</button>
                 <span class="fb-comment-time" title="${formatDate(reply.created_at)}">${timeAgo(reply.created_at)}</span>
             </div>
             <div class="fb-reply-box-container" id="reply-box-${id}"></div>
@@ -584,7 +640,7 @@ function renderRepliesForRoot(rootId, childrenMap, likesCountMap, likedByMeSet) 
     html += visible.map(c => renderComment(c, likesCountMap, likedByMeSet)).join('');
     if (hidden.length > 0) {
         const chevron = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>`;
-        html += `<button class="fb-view-more" id="view-more-${escapeHtml(rootId)}" onclick="window.forum.toggleMoreReplies('${escapeHtml(rootId)}')">${chevron} عرض ${hidden.length} ${hidden.length === 1 ? 'رد آخر' : 'ردود أخرى'}</button>`;
+        html += `<button class="fb-view-more" id="view-more-${escapeHtml(rootId)}" data-forum-action="toggle-more-replies" data-forum-id="${escapeHtml(rootId)}">${chevron} عرض ${hidden.length} ${hidden.length === 1 ? 'رد آخر' : 'ردود أخرى'}</button>`;
         html += `<div class="fb-replies" id="hidden-replies-${escapeHtml(rootId)}" style="display:none; padding-inline-end:0;">${hidden.map(c => renderComment(c, likesCountMap, likedByMeSet)).join('')}</div>`;
     }
     html += `</div>`;
@@ -612,8 +668,9 @@ function renderCommentsSection(thread, likesCountMap, likedByMeSet) {
         <div class="fb-composer">
             <div class="fb-comment-avatar">${avatarHtml(currentUser.profile)}</div>
             <div class="fb-composer-input-wrap">
+                <!-- oninput/onkeydown ثابتان حرفيًا بلا أي بيانات ديناميكية -->
                 <div class="fb-composer-input" contenteditable="true" id="replyEditor" data-placeholder="اكتب تعليقاً..." oninput="window.forum.handleComposerInput()" onkeydown="window.forum.handleComposerKeydown(event)"></div>
-                <button class="fb-send-btn" id="composerSendBtn" onclick="window.forum.submitReply()" title="إرسال">
+                <button class="fb-send-btn" id="composerSendBtn" data-forum-action="submit-reply" title="إرسال">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="transform:scaleX(-1);"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
                 </button>
             </div>
@@ -700,19 +757,25 @@ function showReplyBox(parentId) {
         return;
     }
 
+    // parentId في السمات مهربّ بـ escapeHtml؛ المتصفح يفك الكيانات فيصير
+    // DOM id وdataset بالقيمة الأصلية، وgetElementById بالأسفل يبحث بها.
+    const pid = escapeHtml(parentId);
     container.innerHTML = `
         <div class="fb-reply-box">
             <div class="fb-comment-avatar">${avatarHtml(currentUser.profile)}</div>
             <div class="fb-reply-input-wrap">
-                <div class="fb-reply-input" contenteditable="true" data-placeholder="اكتب رداً..." id="reply-input-${parentId}" onkeydown="window.forum.handleReplyKeydown(event, '${parentId}')"></div>
+                <div class="fb-reply-input" contenteditable="true" data-placeholder="اكتب رداً..." id="reply-input-${pid}"></div>
             </div>
         </div>
         <div class="fb-reply-box-actions" style="padding-inline-start:2.9rem;">
-            <button class="btn btn-secondary btn-sm" onclick="window.forum.cancelReplyBox('${parentId}')">إلغاء</button>
-            <button class="btn btn-primary btn-sm" onclick="window.forum.submitNestedReply('${parentId}')">رد</button>
+            <button class="btn btn-secondary btn-sm" data-forum-action="cancel-reply-box" data-forum-id="${pid}">إلغاء</button>
+            <button class="btn btn-primary btn-sm" data-forum-action="submit-nested-reply" data-forum-id="${pid}">رد</button>
         </div>`;
 
-    document.getElementById(`reply-input-${parentId}`)?.focus();
+    const replyInput = document.getElementById(`reply-input-${parentId}`);
+    // Enter للإرسال: مستمع مباشر يغلق على parentId بدل onkeydown مضمّن.
+    replyInput?.addEventListener('keydown', (e) => handleReplyKeydown(e, parentId));
+    replyInput?.focus();
 }
 
 function cancelReplyBox(parentId) {
@@ -822,7 +885,7 @@ async function loadComposerCategories() {
 
     const chatIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
     container.innerHTML = data.map(sub => `
-        <button type="button" class="fb-category-pick" onclick="window.forum.openComposerWithSubforum('${escapeHtml(sub.id)}')">
+        <button type="button" class="fb-category-pick" data-forum-action="open-composer-subforum" data-forum-id="${escapeHtml(sub.id)}">
             ${chatIcon}${escapeHtml(sub.name)}
         </button>`).join('') || '';
 }
@@ -894,18 +957,22 @@ function slugify(text) {
 }
 
 function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
-// Expose functions to global window for onclick events
+// Expose functions to global window (المعالجات الثابتة المتبقية في القوالب
+// مثل oninput/onkeydown للمحرر، وللتوافق مع أي استدعاء خارجي)
 window.forum = {
     loadCategories,
     openSubforum,
     openThread,
     submitReply,
-    editThread: (id) => console.log('Edit', id),
+    editThread,
     toggleLike,
     showReplyBox,
     cancelReplyBox,

@@ -110,5 +110,36 @@
       "source": "/mcp",
       "destination": "https://srnelrdpqkcntbgudyto.supabase.co/functions/v1/mcp"
     }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://challenges.cloudflare.com https://sdk.minepi.com https://wa.mad3oom.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https://srnelrdpqkcntbgudyto.supabase.co; connect-src 'self' https://srnelrdpqkcntbgudyto.supabase.co wss://srnelrdpqkcntbgudyto.supabase.co https://challenges.cloudflare.com https://wa.mad3oom.com https://api.ipify.org https://ipapi.co; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=86400; includeSubDomains"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(self), geolocation=(self), payment=(self), autoplay=(self), clipboard-read=(), clipboard-write=(self), usb=(), bluetooth=(), serial=(), interest-cohort=()"
+        }
+      ]
+    }
   ]
 }

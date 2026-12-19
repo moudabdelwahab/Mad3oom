@@ -80,9 +80,9 @@ function oauthConnectionBadge(server) {
     return '<span class="status-chip st-disconnected"><span class="dot"></span>غير مرتبط بعد</span>';
 }
 
-function transportLabel(t) { return { stdio: 'stdio', sse: 'SSE', streamable_http: 'HTTP' }[t] || t; }
+function transportLabel(t) { return { stdio: 'stdio', sse: 'SSE', streamable_http: 'HTTP' }[t] || escapeHtml(t); }
 function authTypeLabel(t) {
-    return { none: 'بدون', api_key: 'API Key', bearer: 'Bearer Token', oauth2: 'OAuth 2.0', custom: 'Custom Headers' }[t] || t;
+    return { none: 'بدون', api_key: 'API Key', bearer: 'Bearer Token', oauth2: 'OAuth 2.0', custom: 'Custom Headers' }[t] || escapeHtml(t);
 }
 
 function getFilters() {
@@ -119,7 +119,7 @@ function renderServers(servers) {
         const enabledCount = Array.isArray(s.tools) ? s.tools.filter((t) => t.enabled).length : 0;
         const lastChecked = s.last_checked_at ? new Date(s.last_checked_at).toLocaleString('ar-EG') : 'لم يُختبر بعد';
         return `
-        <div class="mcp-card ${s.status === MCP_STATUSES.CONNECTED ? 'is-connected' : ''}" data-id="${s.id}">
+        <div class="mcp-card ${s.status === MCP_STATUSES.CONNECTED ? 'is-connected' : ''}" data-id="${safeId(s.id)}">
             <div class="card-row">
                 <div class="card-head">
                     <div class="card-icon">
@@ -150,20 +150,20 @@ function renderServers(servers) {
             ${s.last_error ? `<div class="card-error">${ICN.alert} ${escapeHtml(s.last_error)}</div>` : ''}
 
             <div class="card-actions">
-                <button class="btn btn-test" onclick="window.mcpTest('${s.id}')">
+                <button class="btn btn-test" data-mcp-action="test" data-mcp-id="${safeId(s.id)}">
                     <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
                     اختبار الاتصال
                 </button>
-                <button class="btn btn-tools" onclick="window.mcpOpenTools('${s.id}')">
+                <button class="btn btn-tools" data-mcp-action="open-tools" data-mcp-id="${safeId(s.id)}">
                     <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
                     الأدوات (${toolCount})
                 </button>
-                <button class="btn btn-edit" onclick="window.mcpEdit('${s.id}')">
+                <button class="btn btn-edit" data-mcp-action="edit" data-mcp-id="${safeId(s.id)}">
                     <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                     تعديل
                 </button>
-                ${s.status === MCP_STATUSES.CONNECTED ? `<button class="btn btn-disconnect" onclick="window.mcpDisconnect('${s.id}')">فصل</button>` : ''}
-                <button class="btn btn-delete" onclick="window.mcpDelete('${s.id}')">
+                ${s.status === MCP_STATUSES.CONNECTED ? `<button class="btn btn-disconnect" data-mcp-action="disconnect" data-mcp-id="${safeId(s.id)}">فصل</button>` : ''}
+                <button class="btn btn-delete" data-mcp-action="delete" data-mcp-id="${safeId(s.id)}">
                     <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                     حذف
                 </button>
@@ -183,7 +183,7 @@ function renderCategoryChips() {
     const container = document.getElementById('mcpCategoryChips');
     if (!container) return;
     container.innerHTML = MCP_CATALOG_CATEGORIES.map((c) => `
-        <button type="button" class="mcp-chip ${mcpMarketCategory === c.key ? 'active' : ''}" data-cat="${c.key}">${escapeHtml(c.label)}</button>
+        <button type="button" class="mcp-chip ${mcpMarketCategory === c.key ? 'active' : ''}" data-cat="${safeId(c.key)}">${escapeHtml(c.label)}</button>
     `).join('');
     container.querySelectorAll('.mcp-chip').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -235,23 +235,23 @@ function renderConnectorGrid() {
         const readyForQuickLogin = isOauthType && server && server.auth_type === 'oauth2' && server.oauth_client_id && !isConnected;
 
         const manageButtons = isOauthConnector
-            ? `<button class="btn btn-edit" onclick="window.mcpEdit('${server?.id}')">إدارة</button>`
+            ? `<button class="btn btn-edit" data-mcp-action="edit" data-mcp-id="${safeId(server?.id)}">إدارة</button>`
             : `
-                <button class="btn btn-tools" onclick="window.mcpOpenTools('${server?.id}')">الأدوات (${toolCount})</button>
-                <button class="btn btn-edit" onclick="window.mcpEdit('${server?.id}')">إدارة</button>
+                <button class="btn btn-tools" data-mcp-action="open-tools" data-mcp-id="${safeId(server?.id)}">الأدوات (${toolCount})</button>
+                <button class="btn btn-edit" data-mcp-action="edit" data-mcp-id="${safeId(server?.id)}">إدارة</button>
               `;
 
         const actions = c.isCustomBlank
-            ? `<button class="btn btn-primary" onclick="window.mcpAdd()">+ إضافة خادم مخصّص</button>`
+            ? `<button class="btn btn-primary" data-mcp-action="add">+ إضافة خادم مخصّص</button>`
             : server
                 ? `
-                    ${readyForQuickLogin ? `<button class="btn btn-primary" onclick="window.mcpQuickOAuthLogin('${server.id}')">🔐 تسجيل الدخول</button>` : ''}
+                    ${readyForQuickLogin ? `<button class="btn btn-primary" data-mcp-action="quick-oauth" data-mcp-id="${safeId(server.id)}">🔐 تسجيل الدخول</button>` : ''}
                     ${manageButtons}
-                    ${isConnected ? `<button class="btn btn-disconnect" onclick="window.mcpDisconnect('${server.id}')">فصل</button>` : ''}
+                    ${isConnected ? `<button class="btn btn-disconnect" data-mcp-action="disconnect" data-mcp-id="${safeId(server.id)}">فصل</button>` : ''}
                   `
                 : isOauthType
-                    ? `<button class="btn btn-primary" onclick="window.mcpConnectCatalog('${c.key}')">🔐 ربط الحساب (تسجيل الدخول)</button>`
-                    : `<button class="btn btn-primary" onclick="window.mcpConnectCatalog('${c.key}')">ربط (Connect)</button>`;
+                    ? `<button class="btn btn-primary" data-mcp-action="connect-catalog" data-mcp-key="${safeId(c.key)}">🔐 ربط الحساب (تسجيل الدخول)</button>`
+                    : `<button class="btn btn-primary" data-mcp-action="connect-catalog" data-mcp-key="${safeId(c.key)}">ربط (Connect)</button>`;
 
         const metaExtra = !server
             ? ''
@@ -259,10 +259,12 @@ function renderConnectorGrid() {
                 ? `<span title="OAuth Connector - REST فقط">🔐 OAuth فقط (بدون أدوات MCP)</span>`
                 : `<span>🛠️ ${toolCount} أداة</span>`;
 
+        const docsUrl = sanitizeUrl(c.docs_url);
+
         return `
         <div class="connector-card ${isConnected ? 'is-connected' : ''}">
             <div class="connector-card-top">
-                <div class="connector-icon" style="background:${c.brandColor}">${connectorIconSvg(c.icon, c.initial)}</div>
+                <div class="connector-icon" style="background:${safeColor(c.brandColor)}">${connectorIconSvg(c.icon, c.initial)}</div>
                 <div class="connector-name-wrap">
                     <div class="connector-name">${escapeHtml(c.name)} ${!c.isCustomBlank ? `<span class="transport-chip">${isOauthConnector ? 'OAuth Connector' : 'MCP Server'}</span>` : ''}</div>
                     <div class="connector-desc">${escapeHtml(c.description)}</div>
@@ -272,7 +274,7 @@ function renderConnectorGrid() {
                 ${connectorStatusChip(server)}
                 ${metaExtra}
             </div>
-            ${!isConnected && !readyForQuickLogin && c.setup_note ? `<div class="connector-setup-note">${escapeHtml(c.setup_note)}${c.docs_url ? `<br><a href="${c.docs_url}" target="_blank" rel="noopener" class="connector-docs-link">📖 خطوات الإعداد بالتفصيل ↗</a>` : ''}</div>` : ''}
+            ${!isConnected && !readyForQuickLogin && c.setup_note ? `<div class="connector-setup-note">${escapeHtml(c.setup_note)}${docsUrl ? `<br><a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener" class="connector-docs-link">📖 خطوات الإعداد بالتفصيل ↗</a>` : ''}</div>` : ''}
             <div class="connector-actions">${actions}</div>
         </div>`;
     }).join('');
@@ -296,9 +298,9 @@ function renderConnectorGrid() {
             </div>
             <div class="connector-meta-row">${connectorStatusChip(s)}${metaExtra}</div>
             <div class="connector-actions">
-                ${isOauthConnector ? '' : `<button class="btn btn-tools" onclick="window.mcpOpenTools('${s.id}')">الأدوات (${toolCount})</button>`}
-                <button class="btn btn-edit" onclick="window.mcpEdit('${s.id}')">إدارة</button>
-                ${isConnected ? `<button class="btn btn-disconnect" onclick="window.mcpDisconnect('${s.id}')">فصل</button>` : ''}
+                ${isOauthConnector ? '' : `<button class="btn btn-tools" data-mcp-action="open-tools" data-mcp-id="${safeId(s.id)}">الأدوات (${toolCount})</button>`}
+                <button class="btn btn-edit" data-mcp-action="edit" data-mcp-id="${safeId(s.id)}">إدارة</button>
+                ${isConnected ? `<button class="btn btn-disconnect" data-mcp-action="disconnect" data-mcp-id="${safeId(s.id)}">فصل</button>` : ''}
             </div>
         </div>`;
     }).join('') : '';
@@ -375,7 +377,10 @@ function renderToolExplorer() {
     }
 
     list.innerHTML = rows.map(({ server, tool }, idx) => {
-        const rowId = `explorer_${idx}_${server.id}_${sanitizeId(tool.name)}`;
+        // rowId معرّف DOM داخلي فقط: يُنقّى server.id واسم الأداة إلى
+        // [A-Za-z0-9_] قبل الاستيفاء في السمات، والقيمة نفسها تعود عبر
+        // dataset فيطابق getElementById(`panel_${rowId}`) إلخ.
+        const rowId = `explorer_${idx}_${sanitizeId(server.id)}_${sanitizeId(tool.name)}`;
         return `
         <div class="tool-row" style="flex-direction:column;align-items:stretch;gap:0.5rem">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
@@ -383,15 +388,15 @@ function renderToolExplorer() {
                     <div class="tool-name">${escapeHtml(tool.name)} <span class="transport-chip">${escapeHtml(server.name)}</span></div>
                     <div class="tool-desc">${escapeHtml(tool.description || '—')}</div>
                 </div>
-                <button class="btn btn-test" onclick="window.mcpToggleRunPanel('${rowId}')">▶ تشغيل</button>
+                <button class="btn btn-test" data-mcp-action="toggle-run-panel" data-mcp-row="${escapeHtml(rowId)}">▶ تشغيل</button>
             </div>
-            <div class="tool-run-panel" id="panel_${rowId}">
+            <div class="tool-run-panel" id="panel_${escapeHtml(rowId)}">
                 <label style="font-size:0.78rem;font-weight:700;color:var(--color-text-secondary)">المعاملات (JSON)</label>
-                <textarea id="args_${rowId}" placeholder="{}">{}</textarea>
+                <textarea id="args_${escapeHtml(rowId)}" placeholder="{}">{}</textarea>
                 <div style="display:flex;gap:0.5rem;margin-top:0.5rem">
-                    <button class="btn btn-primary" onclick="window.mcpRunTool('${rowId}', '${escapeHtml(tool.name)}')">تشغيل الأداة</button>
+                    <button class="btn btn-primary" data-mcp-action="run-tool" data-mcp-row="${escapeHtml(rowId)}" data-mcp-tool="${escapeHtml(tool.name)}">تشغيل الأداة</button>
                 </div>
-                <div id="result_${rowId}"></div>
+                <div id="result_${escapeHtml(rowId)}"></div>
             </div>
         </div>`;
     }).join('');
@@ -451,7 +456,7 @@ async function loadActivity() {
             };
             const info = map[a.action] || { label: a.action, cls: '' };
             return `<div class="activity-item">
-                <span class="activity-tag ${info.cls}">${info.label}</span>
+                <span class="activity-tag ${info.cls}">${escapeHtml(info.label)}</span>
                 <span class="activity-name">${escapeHtml(a.details?.name || '—')}</span>
                 ${a.details?.message ? `<span class="activity-msg">${escapeHtml(a.details.message)}</span>` : ''}
                 <span class="activity-time">${new Date(a.created_at).toLocaleString('ar-EG')}</span>
@@ -528,7 +533,8 @@ function setQuickConnectMode(active, entry = null) {
             none: 'اضغط "حفظ الخادم" مباشرة - مفيش بيانات اعتماد مطلوبة.',
             custom: 'الصق الترويسات (Headers) المطلوبة بصيغة JSON بالأسفل واضغط "حفظ الخادم".',
         };
-        note.innerHTML = `⚡ وضع الربط السريع مفعّل - الإعدادات التقنية غير الضرورية اتخفت تلقائيًا.<br>${stepsMap[entry.auth_type] || ''}${entry.docs_url ? ` <a href="${entry.docs_url}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}`;
+        const docsUrl = sanitizeUrl(entry.docs_url);
+        note.innerHTML = `⚡ وضع الربط السريع مفعّل - الإعدادات التقنية غير الضرورية اتخفت تلقائيًا.<br>${stepsMap[entry.auth_type] || ''}${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}`;
         note.style.display = 'block';
     } else {
         note.innerHTML = '';
@@ -687,7 +693,7 @@ async function handleConnectOAuth() {
 /* ====================  الإجراءات المعروضة على window  ==================== */
 
 async function handleTest(id) {
-    const card = document.querySelector(`.mcp-card[data-id="${id}"]`);
+    const card = document.querySelector(`.mcp-card[data-id="${CSS.escape(id)}"]`);
     if (card) card.classList.add('testing');
     try {
         toast('جاري اختبار الاتصال...', 'info');
@@ -768,7 +774,7 @@ function renderToolsModal() {
                 <div class="tool-desc">${escapeHtml(t.description || '—')}</div>
             </div>
             <label class="toggle-switch">
-                <input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="window.mcpToggleTool('${escapeHtml(t.name)}', this.checked)">
+                <input type="checkbox" ${t.enabled ? 'checked' : ''} data-mcp-change="toggle-tool" data-mcp-tool="${escapeHtml(t.name)}">
                 <span class="toggle-slider"></span>
             </label>
         </div>
@@ -831,20 +837,20 @@ function emptyHtml() {
         <svg viewBox="0 0 24 24" width="56" height="56" stroke="var(--color-text-secondary)" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
         <h3>لا توجد خوادم MCP مضافة</h3>
         <p>ابدأ بربط أول خادم Model Context Protocol للاستفادة من أدواته داخل المنصة.</p>
-        <button class="btn btn-primary" onclick="window.mcpAdd()">+ إضافة أول خادم</button>
+        <button class="btn btn-primary" data-mcp-action="add">+ إضافة أول خادم</button>
     </div>`;
 }
 function errorHtml(message) {
     return `<div class="state-block error">
         <svg viewBox="0 0 24 24" width="48" height="48" stroke="var(--color-danger)" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
         <h3>تعذّر تحميل البيانات</h3><p>${escapeHtml(message)}</p>
-        <button class="btn btn-primary" onclick="window.mcpReload()">إعادة المحاولة</button>
+        <button class="btn btn-primary" data-mcp-action="reload">إعادة المحاولة</button>
     </div>`;
 }
 function toast(message, type = 'info') {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
-    el.className = `toast toast-${type}`;
+    el.className = `toast toast-${['success', 'error', 'info'].includes(type) ? type : 'info'}`;
     el.innerHTML = `<span>${escapeHtml(message)}</span>`;
     container.appendChild(el);
     requestAnimationFrame(() => el.classList.add('show'));
@@ -855,6 +861,97 @@ function clearError() { const box = document.getElementById('formError'); box.te
 function escapeHtml(str) {
     return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
+
+// معرّفات حقيقية (خادم/مفتاح/تكامل/مفتاح كتالوج) داخل خصائص HTML:
+// قائمة سماح صارمة، فأي قيمة خارج شكل المعرّف تصبح فارغة. القيم
+// المعتمة التي يجب أن تعود حرفيًا (اسم أداة/model_id/scope) تبقى
+// escapeHtml في خاصية مقتبسة.
+function safeId(value) {
+    const v = String(value ?? '');
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(v) ? v : '';
+}
+
+// لون داخل style: escapeHtml يمنع كسر الخاصية لكنه لا يمنع حقن CSS
+// (قيمة مثل red;position:fixed;inset:0). ألوان الكتالوج hex؛ نسمح
+// أيضًا بـ rgb/hsl عددي بسيط، وأي شيء آخر يعود للرمادي الافتراضي.
+function safeColor(value) {
+    const v = String(value ?? '').trim();
+    if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?\s*(?:,\s*\d{1,3}(?:\.\d+)?%?\s*){2}(?:,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?(?:\s+\d{1,3}(?:\.\d+)?%?){2}\s*(?:\/\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    return '#64748b';
+}
+
+// تنقية روابط التوثيق (docs_url) قبل href: https لأي مضيف (http و//
+// يُرقّيان) أو مسار داخلي فقط، وأي مخطط آخر يُرفض فيختفي الرابط.
+// نسخة الفحص بلا محارف تحكم/مسافات تكشف التمويه مثل "java\tscript:"
+// لأن المتصفح يتجاهل تلك المحارف داخل المخطط. عند القالب يُهرَّب الناتج
+// بـ escapeHtml أيضًا (سياق سمة).
+function sanitizeUrl(url) {
+    // R-7أ: روابط توثيق MCP خارجية بطبيعتها (بذور الكتالوج: supabase.com
+    // وgithub.com وdevelopers.notion.com وslack.com وdevelopers.google.com)
+    // فيبقى أي مضيف، لكن https فقط: http و//host يُرقّيان إلى https
+    // (// خارجي صريح لا داخلي)، وuserinfo والشرطة العكسية والمسافة
+    // والاقتباس مرفوضة، والنسبي العاري و../ مرفوضان، والداخلي / أو ./ فقط.
+    // العقد: ناتج مطبّع percent-encoded بلا اقتباس/مسافة/زاوية، ويُهرَّب
+    // أيضًا عند المصرف بـescapeHtml (سياق سمة) فلا كسر سمة من الناتج وحده.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned;
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
+// أزرار القوالب الديناميكية: data-mcp-action + تفويض أحداث بدل onclick
+// بقيم مضمّنة في JS string — كيانات HTML تُفكّ قبل تنفيذ JS، فالهروب
+// وحده لا يحمي سلسلة onclick (اسم أداة مثل ');alert(1);// يخرج منها).
+// القيم في data attributes مهربّة بـ escapeHtml (اقتباسات مضمّنة)،
+// والمتصفح يعيدها عبر dataset كما هي حرفياً.
+const MCP_CLICK_ACTIONS = {
+    'add': () => window.mcpAdd?.(),
+    'reload': () => window.mcpReload?.(),
+    'add-token': () => window.mcpAddToken?.(),
+    'add-integration': () => window.mcpAddIntegration?.(),
+    'test': (el) => window.mcpTest?.(el.dataset.mcpId),
+    'open-tools': (el) => window.mcpOpenTools?.(el.dataset.mcpId),
+    'edit': (el) => window.mcpEdit?.(el.dataset.mcpId),
+    'disconnect': (el) => window.mcpDisconnect?.(el.dataset.mcpId),
+    'delete': (el) => window.mcpDelete?.(el.dataset.mcpId),
+    'quick-oauth': (el) => window.mcpQuickOAuthLogin?.(el.dataset.mcpId),
+    'connect-catalog': (el) => window.mcpConnectCatalog?.(el.dataset.mcpKey),
+    'toggle-run-panel': (el) => window.mcpToggleRunPanel?.(el.dataset.mcpRow),
+    'run-tool': (el) => window.mcpRunTool?.(el.dataset.mcpRow, el.dataset.mcpTool),
+    'copy': (el) => window.mcpCopyText?.(el.dataset.mcpCopy ?? ''),
+    'regen-token': (el) => window.mcpRegenToken?.(el.dataset.mcpId),
+    'toggle-token': (el) => window.mcpToggleToken?.(el.dataset.mcpId, el.dataset.mcpActive === 'true'),
+    'delete-token': (el) => window.mcpDeleteToken?.(el.dataset.mcpId),
+    'test-integration': (el) => window.mcpTestIntegration?.(el.dataset.mcpId),
+    'edit-integration': (el) => window.mcpEditIntegration?.(el.dataset.mcpId),
+    'toggle-integration': (el) => window.mcpToggleIntegration?.(el.dataset.mcpId, el.dataset.mcpActive === 'true'),
+    'delete-integration': (el) => window.mcpDeleteIntegration?.(el.dataset.mcpId),
+};
+document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-mcp-action]');
+    if (el) MCP_CLICK_ACTIONS[el.dataset.mcpAction]?.(el);
+});
+const MCP_CHANGE_ACTIONS = {
+    'toggle-tool': (el) => window.mcpToggleTool?.(el.dataset.mcpTool, el.checked),
+    'server-toggle-tool': (el) => window.mcpServerToggleTool?.(el.dataset.mcpTool, el.checked),
+    'toggle-token-select': (el) => window.mcpToggleTokenSelect?.(el.dataset.mcpId, el.checked),
+};
+document.addEventListener('change', (e) => {
+    const el = e.target.closest?.('[data-mcp-change]');
+    if (el) MCP_CHANGE_ACTIONS[el.dataset.mcpChange]?.(el);
+});
 function setText(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
 function setValue(id, val) { const el = document.getElementById(id); if (el) el.value = val ?? ''; }
 function debounce(fn, wait = 350) { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); }; }
@@ -916,7 +1013,7 @@ let mcpServerLoadedOnce = false;
 /** خريطة تسميات فقط للعرض - أي مفتاح جديد في capabilities من الباك إند
  *  بيتعرض تلقائياً حتى لو مش موجود هنا (بيرجع اسم المفتاح نفسه كـ fallback) */
 function capabilityLabel(key) {
-    return { tools: 'Tools', resources: 'Resources', prompts: 'Prompts', streaming: 'Streaming', oauth: 'OAuth' }[key] || key;
+    return { tools: 'Tools', resources: 'Resources', prompts: 'Prompts', streaming: 'Streaming', oauth: 'OAuth' }[key] || escapeHtml(key);
 }
 
 /** true → شارة "مدعومة" فعلية (أخضر). false → "Coming Soon" مميزة بصريًا بوضوح - مش بتتعرض كأنها شغالة */
@@ -967,10 +1064,10 @@ function oauthStatusBadge(cfg) {
 function oauthCopyRow(label, value) {
     return `
         <div class="form-group full" style="margin-bottom:0.85rem">
-            <label>${label}</label>
+            <label>${escapeHtml(label)}</label>
             <div class="oauth-field-row">
                 <input type="text" class="reveal-field" readonly dir="ltr" value="${escapeHtml(value || '—')}">
-                <button type="button" class="btn btn-secondary btn-copy" onclick="window.mcpCopyText('${escapeHtml(value || '')}')">نسخ</button>
+                <button type="button" class="btn btn-secondary btn-copy" data-mcp-action="copy" data-mcp-copy="${escapeHtml(value || '')}">نسخ</button>
             </div>
         </div>`;
 }
@@ -1022,8 +1119,8 @@ function renderOAuthConfig(cfg) {
             ${oauthCopyRow('رابط بيانات المورد المحمي (Protected Resource Metadata URL)', cfg.protected_resource_metadata_url)}
         </div>
         <div class="card-meta" style="margin-top:0.25rem">
-            <span title="طريقة PKCE المدعومة">${ICN.lock} PKCE المدعوم: ${(cfg.code_challenge_methods_supported || []).join(', ') || '—'}</span>
-            <span title="طرق مصادقة عميل التوكن المدعومة">${ICN.key} مصادقة العميل: ${(cfg.token_endpoint_auth_methods_supported || []).join(', ') || '—'}</span>
+            <span title="طريقة PKCE المدعومة">${ICN.lock} PKCE المدعوم: ${escapeHtml((cfg.code_challenge_methods_supported || []).join(', ') || '—')}</span>
+            <span title="طرق مصادقة عميل التوكن المدعومة">${ICN.key} مصادقة العميل: ${escapeHtml((cfg.token_endpoint_auth_methods_supported || []).join(', ') || '—')}</span>
         </div>
     `;
 }
@@ -1069,7 +1166,7 @@ function renderMcpServerStatus(info) {
         </div>
         <div class="card-meta">
             <span title="Endpoint">${ICN.link} <code dir="ltr">${escapeHtml(info.endpoint)}</code>
-                <button class="btn btn-secondary btn-copy" style="padding:2px 8px;font-size:0.72rem" onclick="window.mcpCopyText('${escapeHtml(info.endpoint)}')">نسخ</button></span>
+                <button class="btn btn-secondary btn-copy" style="padding:2px 8px;font-size:0.72rem" data-mcp-action="copy" data-mcp-copy="${escapeHtml(info.endpoint)}">نسخ</button></span>
             <span title="Protocol Version">${ICN.signal} ${escapeHtml(info.protocol_version)}</span>
             <span title="Transport">${ICN.zap} ${escapeHtml(info.transport)}</span>
         </div>
@@ -1089,7 +1186,7 @@ function renderMcpServerTools(tools) {
                 <div class="tool-desc">${escapeHtml(t.description || '—')}</div>
             </div>
             <label class="toggle-switch">
-                <input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="window.mcpServerToggleTool('${escapeHtml(t.name)}', this.checked)">
+                <input type="checkbox" ${t.enabled ? 'checked' : ''} data-mcp-change="server-toggle-tool" data-mcp-tool="${escapeHtml(t.name)}">
                 <span class="toggle-slider"></span>
             </label>
         </div>`).join('');
@@ -1123,7 +1220,7 @@ async function handleTestMcpServer() {
 /* ====================  مفاتيح API  ==================== */
 
 function credentialTypeLabel(t) {
-    return { api_key_secret: `${ICN.key} API Key + Secret`, bearer: `${ICN.ticket} Bearer Token` }[t] || t;
+    return { api_key_secret: `${ICN.key} API Key + Secret`, bearer: `${ICN.ticket} Bearer Token` }[t] || escapeHtml(t);
 }
 
 async function loadApiTokensSection() {
@@ -1177,7 +1274,7 @@ function setTokenSelectMode(active) {
 function toggleTokenSelect(tokenId, checked) {
     if (checked) selectedTokenIds.add(tokenId); else selectedTokenIds.delete(tokenId);
     updateBulkDeleteToolbar();
-    const card = document.querySelector(`.mcp-card[data-token-id="${tokenId}"]`);
+    const card = document.querySelector(`.mcp-card[data-token-id="${CSS.escape(tokenId)}"]`);
     if (card) card.classList.toggle('selected', checked);
 }
 
@@ -1222,7 +1319,7 @@ function renderApiTokens() {
         list.innerHTML = `<div class="state-block empty">
             <h3>لا توجد مفاتيح API بعد</h3>
             <p>ولّد أول مفتاح API للوصول إلى Ticket System وWhatsApp System من أنظمة خارجية.</p>
-            <button class="btn btn-primary" onclick="window.mcpAddToken()">+ توليد أول مفتاح</button>
+            <button class="btn btn-primary" data-mcp-action="add-token">+ توليد أول مفتاح</button>
         </div>`;
         return;
     }
@@ -1238,7 +1335,7 @@ function renderApiTokens() {
         const scopesHtml = (t.scopes || []).map((s) => `<span class="transport-chip">${escapeHtml(s)}</span>`).join(' ');
         const keyLine = t.api_key && t.credential_type === 'api_key_secret'
             ? `<span title="API Key">${ICN.key} <code dir="ltr">${escapeHtml(t.api_key)}</code>
-                 <button class="btn btn-secondary btn-copy" style="padding:2px 8px;font-size:0.72rem" onclick="window.mcpCopyText('${escapeHtml(t.api_key)}')">نسخ</button></span>`
+                 <button class="btn btn-secondary btn-copy" style="padding:2px 8px;font-size:0.72rem" data-mcp-action="copy" data-mcp-copy="${escapeHtml(t.api_key)}">نسخ</button></span>`
             : '';
         const secretHint = t.credential_type === 'bearer'
             ? `<span title="آخر 4 خانات">${ICN.ticket} ••••${escapeHtml(t.bearer_last_four || '----')}</span>`
@@ -1249,8 +1346,8 @@ function renderApiTokens() {
 
         const isSelected = selectedTokenIds.has(t.id);
         return `
-        <div class="mcp-card ${t.is_active ? 'is-connected' : ''} ${tokenSelectModeActive ? 'select-mode' : ''} ${isSelected ? 'selected' : ''}" data-token-id="${t.id}">
-            <input type="checkbox" class="mcp-card-select-cb" ${isSelected ? 'checked' : ''} onchange="window.mcpToggleTokenSelect('${t.id}', this.checked)" aria-label="تحديد المفتاح">
+        <div class="mcp-card ${t.is_active ? 'is-connected' : ''} ${tokenSelectModeActive ? 'select-mode' : ''} ${isSelected ? 'selected' : ''}" data-token-id="${safeId(t.id)}">
+            <input type="checkbox" class="mcp-card-select-cb" ${isSelected ? 'checked' : ''} data-mcp-change="toggle-token-select" data-mcp-id="${safeId(t.id)}" aria-label="تحديد المفتاح">
             <div class="card-row">
                 <div class="card-head">
                     <div class="card-icon">
@@ -1270,7 +1367,7 @@ function renderApiTokens() {
             <div class="card-meta">
                 ${keyLine}
                 ${secretHint}
-                <span title="عدد مرات الاستخدام">${ICN.barChart} ${t.usage_count ?? 0} استدعاء</span>
+                <span title="عدد مرات الاستخدام">${ICN.barChart} ${Number(t.usage_count) || 0} استدعاء</span>
                 <span title="آخر استخدام">${ICN.clock} ${lastUsed}</span>
                 ${expiresChip}
                 ${groupNote}
@@ -1278,14 +1375,14 @@ function renderApiTokens() {
             </div>
             <div class="card-meta" style="margin-top:-0.5rem">${scopesHtml}</div>
             <div class="card-actions">
-                <button class="btn btn-test" onclick="window.mcpRegenToken('${t.id}')">
+                <button class="btn btn-test" data-mcp-action="regen-token" data-mcp-id="${safeId(t.id)}">
                     <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"></path></svg>
                     تجديد السر
                 </button>
-                <button class="btn ${t.is_active ? 'btn-disconnect' : 'btn-edit'}" onclick="window.mcpToggleToken('${t.id}', ${t.is_active})">
+                <button class="btn ${t.is_active ? 'btn-disconnect' : 'btn-edit'}" data-mcp-action="toggle-token" data-mcp-id="${safeId(t.id)}" data-mcp-active="${t.is_active ? 'true' : 'false'}">
                     ${t.is_active ? 'تعطيل' : 'تفعيل'}
                 </button>
-                <button class="btn btn-delete" onclick="window.mcpDeleteToken('${t.id}')">حذف</button>
+                <button class="btn btn-delete" data-mcp-action="delete-token" data-mcp-id="${safeId(t.id)}">حذف</button>
             </div>
         </div>`;
     }).join('');
@@ -1301,7 +1398,7 @@ async function loadApiUsageLog() {
             <div class="activity-item">
                 <span class="activity-tag act-tested">${escapeHtml(l.method || '-')}</span>
                 <span class="activity-name">${escapeHtml(l.api_tokens?.name || '—')}</span>
-                <span class="activity-msg"><code dir="ltr">${escapeHtml(l.endpoint || '-')}</code> • ${l.status_code ?? '-'}${l.ip_address ? ' • ' + escapeHtml(l.ip_address) : ''}</span>
+                <span class="activity-msg"><code dir="ltr">${escapeHtml(l.endpoint || '-')}</code> • ${escapeHtml(String(l.status_code ?? '-'))}${l.ip_address ? ' • ' + escapeHtml(l.ip_address) : ''}</span>
                 <span class="activity-time">${new Date(l.created_at).toLocaleString('ar-EG')}</span>
             </div>`).join('');
     } catch (err) { console.warn('[MCP] usage log failed:', err); }
@@ -1311,8 +1408,8 @@ function renderScopesGrid() {
     const grid = document.getElementById('scopesGrid');
     grid.innerHTML = API_TOKEN_ALLOWED_SCOPES.map((s) => `
         <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.82rem;font-weight:600;cursor:pointer">
-            <input type="checkbox" class="scope-cb" value="${s}" ${API_TOKEN_DEFAULT_SCOPES.includes(s) ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--color-accent)">
-            ${s}
+            <input type="checkbox" class="scope-cb" value="${escapeHtml(s)}" ${API_TOKEN_DEFAULT_SCOPES.includes(s) ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--color-accent)">
+            ${escapeHtml(s)}
         </label>`).join('');
 }
 
@@ -1365,10 +1462,10 @@ function showSecretReveal(result) {
 
     const row = (label, value) => `
         <div class="form-group full" style="margin-bottom:0.85rem">
-            <label>${label}</label>
+            <label>${escapeHtml(label)}</label>
             <div class="oauth-field-row">
                 <input type="text" class="reveal-field" readonly dir="ltr" value="${escapeHtml(value)}">
-                <button type="button" class="btn btn-secondary btn-copy" onclick="window.mcpCopyText('${escapeHtml(value)}')">نسخ</button>
+                <button type="button" class="btn btn-secondary btn-copy" data-mcp-action="copy" data-mcp-copy="${escapeHtml(value)}">نسخ</button>
             </div>
         </div>`;
 
@@ -1437,7 +1534,7 @@ function renderIntegrations() {
         grid.innerHTML = `<div class="state-block empty">
             <h3>لا توجد تكاملات مضافة بعد</h3>
             <p>أضف مزوّد ذكاء اصطناعي أو بوت تيليجرام أو Webhook لاستخدامه داخل المنصة.</p>
-            <button class="btn btn-primary" onclick="window.mcpAddIntegration()">+ إضافة تكامل جديد</button>
+            <button class="btn btn-primary" data-mcp-action="add-integration">+ إضافة تكامل جديد</button>
         </div>`;
         return;
     }
@@ -1454,7 +1551,7 @@ function renderIntegrations() {
         const baseUrlChip = i.credentials_meta?.base_url ? `<span title="Base URL مخصّص">${ICN.globe} <code dir="ltr">${escapeHtml(i.credentials_meta.base_url)}</code></span>` : '';
 
         return `
-        <div class="mcp-card ${i.is_active ? 'is-connected' : ''}" data-integration-id="${i.id}">
+        <div class="mcp-card ${i.is_active ? 'is-connected' : ''}" data-integration-id="${safeId(i.id)}">
             <div class="card-row">
                 <div class="card-head">
                     <div class="card-icon">
@@ -1462,22 +1559,22 @@ function renderIntegrations() {
                     </div>
                     <div class="card-title-wrap">
                         <div class="card-title">${escapeHtml(i.display_name)} ${i.is_active ? '' : '<span class="disabled-chip">معطّل</span>'}</div>
-                        <div class="card-subtitle">${INTEGRATION_PROVIDER_LABELS[i.provider] || i.provider}</div>
+                        <div class="card-subtitle">${escapeHtml(INTEGRATION_PROVIDER_LABELS[i.provider] || i.provider)}</div>
                     </div>
                 </div>
             </div>
             <div class="card-meta">
                 ${testChip}
-                <span title="الأولوية (الأصغر = أعلى أولوية عند وجود أكثر من مزود)">${ICN.target} أولوية: ${i.priority ?? 100}</span>
+                <span title="الأولوية (الأصغر = أعلى أولوية عند وجود أكثر من مزود)">${ICN.target} أولوية: ${escapeHtml(String(i.priority ?? 100))}</span>
                 ${modelChip}
                 ${baseUrlChip}
             </div>
             ${i.last_test_message ? `<div class="card-meta" style="margin-top:-0.5rem">${escapeHtml(i.last_test_message)}</div>` : ''}
             <div class="card-actions">
-                <button class="btn btn-test" onclick="window.mcpTestIntegration('${i.id}')">اختبار الاتصال</button>
-                <button class="btn btn-edit" onclick="window.mcpEditIntegration('${i.id}')">تعديل</button>
-                <button class="btn ${i.is_active ? 'btn-disconnect' : 'btn-edit'}" onclick="window.mcpToggleIntegration('${i.id}', ${i.is_active})">${i.is_active ? 'تعطيل' : 'تفعيل'}</button>
-                <button class="btn btn-delete" onclick="window.mcpDeleteIntegration('${i.id}')">حذف</button>
+                <button class="btn btn-test" data-mcp-action="test-integration" data-mcp-id="${safeId(i.id)}">اختبار الاتصال</button>
+                <button class="btn btn-edit" data-mcp-action="edit-integration" data-mcp-id="${safeId(i.id)}">تعديل</button>
+                <button class="btn ${i.is_active ? 'btn-disconnect' : 'btn-edit'}" data-mcp-action="toggle-integration" data-mcp-id="${safeId(i.id)}" data-mcp-active="${i.is_active ? 'true' : 'false'}">${i.is_active ? 'تعطيل' : 'تفعيل'}</button>
+                <button class="btn btn-delete" data-mcp-action="delete-integration" data-mcp-id="${safeId(i.id)}">حذف</button>
             </div>
         </div>`;
     }).join('');
@@ -1487,7 +1584,7 @@ async function populateDefaultAiProviderSelect() {
     const select = document.getElementById('defaultAiProviderSelect');
     const activeAi = allIntegrations.filter((i) => AI_INTEGRATION_PROVIDERS.includes(i.provider) && i.is_active);
     select.innerHTML = '<option value="">— بدون (الرد الآلي البسيط فقط) —</option>' +
-        activeAi.map((i) => `<option value="${i.id}">${escapeHtml(i.display_name)} (${INTEGRATION_PROVIDER_LABELS[i.provider]})</option>`).join('');
+        activeAi.map((i) => `<option value="${safeId(i.id)}">${escapeHtml(i.display_name)} (${escapeHtml(INTEGRATION_PROVIDER_LABELS[i.provider] || i.provider)})</option>`).join('');
     try {
         const current = await fetchDefaultAiProvider();
         if (current) select.value = current;
@@ -1505,8 +1602,8 @@ function renderIntegrationCredentialFields(provider, prefillMeta = {}, integrati
 
     let html = fields.map((f) => `
         <div class="form-group full">
-            <label>${f.label}</label>
-            <input type="${f.type}" id="cred-${f.key}" placeholder="${f.placeholder}" dir="ltr">
+            <label>${escapeHtml(f.label)}</label>
+            <input type="${escapeHtml(f.type)}" id="cred-${safeId(f.key)}" placeholder="${escapeHtml(f.placeholder)}" dir="ltr">
         </div>`).join('') + (fields.length ? `<span class="hint">اترك الحقل فارغًا عند التعديل للإبقاء على القيمة الحالية.</span>` : '');
 
     if (OPENAI_COMPATIBLE_PROVIDERS.includes(provider)) {

@@ -20,7 +20,7 @@
 
 import { fetchPost, fetchRelated, countView } from '/assets/js/blog/blog-data.js';
 import {
-    escapeHtml, renderArticleHtml, tableOfContents, formatDate, relativeDate,
+    escapeHtml, safeUrl, renderArticleHtml, tableOfContents, formatDate, relativeDate,
     formatCount, deriveExcerpt, postState, POST_STATES, documentTitle,
     metaDescription, shareLinks, articleJsonLd
 } from '/assets/js/blog/blog-model.js';
@@ -147,10 +147,13 @@ function renderByline(post) {
 
 function renderCover(post) {
     const figure = $('postCover');
-    if (!post.cover_url) { figure.hidden = true; return; }
+    // R-7 بقايا: الغلاف بنفس سياسة safeUrl في blog-model (https أي مضيف،
+    // http و// يُرقّيان، لا مخطط آخر/userinfo/عكسية) — لا إسناد خام.
+    const coverUrl = safeUrl(post.cover_url);
+    if (!coverUrl) { figure.hidden = true; return; }
 
     const img = $('postCoverImg');
-    img.src = post.cover_url;
+    img.src = coverUrl;
     img.alt = post.cover_alt || post.title || '';
     figure.hidden = false;
 }
@@ -222,7 +225,8 @@ function applyHead(post) {
     setMeta('property', 'og:title', post.title);
     setMeta('property', 'og:description', metaDescription(post));
     setMeta('property', 'og:url', window.location.href);
-    if (post.cover_url) setMeta('property', 'og:image', absoluteUrl(post.cover_url));
+    const coverUrl = safeUrl(post.cover_url);
+    if (coverUrl) setMeta('property', 'og:image', absoluteUrl(coverUrl));
 
     setCanonical(window.location.href);
 
@@ -295,10 +299,12 @@ async function loadRelated(slug) {
     const result = await fetchRelated(slug, 3);
     if (!result.ok || !result.data.length) return;
 
-    $('postRelated').innerHTML = result.data.map(post => `
+    $('postRelated').innerHTML = result.data.map(post => {
+        const coverUrl = safeUrl(post.cover_url);
+        return `
         <a class="blog-card" href="/blog/post.html?slug=${encodeURIComponent(post.slug)}">
-            <div class="blog-card-media"${post.cover_url ? '' : ` data-fallback="${escapeHtml(String(post.title || '؟').charAt(0))}"`}>
-                ${post.cover_url ? `<img src="${escapeHtml(post.cover_url)}" alt="" loading="lazy">` : ''}
+            <div class="blog-card-media"${coverUrl ? '' : ` data-fallback="${escapeHtml(String(post.title || '؟').charAt(0))}"`}>
+                ${coverUrl ? `<img src="${escapeHtml(coverUrl)}" alt="" loading="lazy">` : ''}
             </div>
             <div class="blog-card-body">
                 ${post.category_name ? `<span class="article-card-category">${escapeHtml(post.category_name)}</span>` : ''}
@@ -310,7 +316,8 @@ async function loadRelated(slug) {
                     <span>${post.reading_minutes || 1} دقيقة</span>
                 </div>
             </div>
-        </a>`).join('');
+        </a>`;
+    }).join('');
 
     $('postRelatedPanel').hidden = false;
 }

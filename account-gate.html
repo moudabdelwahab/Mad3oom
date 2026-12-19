@@ -290,11 +290,30 @@
     t._t = setTimeout(() => { t.style.opacity = '0'; }, 5000);
   }
 
+  // وجهة ?next= الداخلية فقط، بنفس نمط notification-safety.js: تحليل URL
+  // وفرض same-origin صارم. الفحص النصي السابق (يبدأ بـ/ ولا يبدأ بـ//)
+  // كان يقبل /\evil.example ومتغيرات التحكم/المسافات المموَّهة، والمتصفح
+  // يعاملها كروابط خارجية عند إعادة التوجيه التلقائية.
+  function safeInternalNext(next) {
+    if (typeof next !== 'string' || !next) return null;
+    // backslash أو محارف تحكم أو مسافات: ليست وجهات مشروعة (المنتج الوحيد
+    // auth-client.js يرسل pathname+search مشفَّرين)، وتُستخدم للتمويه.
+    if (/[\\\u0000-\u001F\u007F\s]/.test(next)) return null;
+    let url;
+    try {
+      url = new URL(next, window.location.origin);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== window.location.protocol || url.origin !== window.location.origin) return null;
+    if (url.username || url.password) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  }
+
   async function nextDestination(role) {
     const params = new URLSearchParams(window.location.search);
-    const next = params.get('next');
-    // نقبل المسارات الداخلية فقط، لا روابط خارجية
-    if (next && next.startsWith('/') && !next.startsWith('//')) return next;
+    const safeNext = safeInternalNext(params.get('next'));
+    if (safeNext) return safeNext;
 
     // بلا ?next: نفس قاعدة الوجهة المستعملة بعد الدخول العادي. كانت هنا
     // قيمة ثابتة لبوابة العميل، فكان موظف المنصة يكمل هاتفه ثم يُلقى في

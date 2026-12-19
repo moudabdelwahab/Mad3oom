@@ -69,6 +69,16 @@
         import { initAdminSidebar } from '../assets/js/admin-sidebar.js';
         import { fetchSuggestions } from '../suggestions-service.js';
 
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         async function init() {
             const user = await requireAuth('admin');
             if (!user) return;
@@ -103,15 +113,15 @@
                     <div class="suggestion-card">
                         <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 1rem;">
                             <div>
-                                <span class="category-badge">${categoryMap[s.category] || s.category}</span>
-                                <h3 style="margin: 0.5rem 0 0.25rem 0;">${s.title}</h3>
+                                <span class="category-badge">${escapeHtml(categoryMap[s.category] || s.category)}</span>
+                                <h3 style="margin: 0.5rem 0 0.25rem 0;">${escapeHtml(s.title)}</h3>
                                 <div style="font-size: 0.85rem; color: var(--color-text-secondary);">
-                                    بواسطة: <strong>${s.profiles?.full_name || 'مستخدم'}</strong> | ${new Date(s.created_at).toLocaleDateString('ar-EG')}
+                                    بواسطة: <strong>${escapeHtml(s.profiles?.full_name || 'مستخدم')}</strong> | ${new Date(s.created_at).toLocaleDateString('ar-EG')}
                                 </div>
                             </div>
-                            <span class="status-badge status-${s.status}">${{ pending: 'قيد المراجعة', reviewed: 'تمت المراجعة', implemented: 'تم التنفيذ' }[s.status] || s.status}</span>
+                            <span class="status-badge status-${['pending', 'reviewed', 'implemented'].includes(s.status) ? s.status : 'pending'}">${escapeHtml({ pending: 'قيد المراجعة', reviewed: 'تمت المراجعة', implemented: 'تم التنفيذ' }[s.status] || s.status)}</span>
                         </div>
-                        <p style="line-height: 1.6; color: var(--color-text); white-space: pre-wrap;">${s.description}</p>
+                        <p style="line-height: 1.6; color: var(--color-text); white-space: pre-wrap;">${escapeHtml(s.description)}</p>
                     </div>
                 `).join('');
             } catch (err) {

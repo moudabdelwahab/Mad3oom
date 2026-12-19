@@ -24,6 +24,31 @@ import {
 } from '/assets/js/account/account-core.js';
 import * as service from '/assets/js/account/account-service.js';
 
+// R-7 بقايا: أفاتار الحساب: المصدر المثبت الوحيد رفع avatars (account-service uploadAvatar/getPublicUrl) إلى Supabase Storage
+// ومسار داخلي؛ لا صورة خارجية مثبتة. ناتج مطبّع يُهرَّب عند المصرف بـescapeHtml.
+// أي مضيف/مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛ //host خارجي
+// صريح يُرقّى https ويخضع لنفس القائمة، وhttp يُرقّى https، والشرطة
+// العكسية والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+function sanitizeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned;
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    if (!isStorage) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
 const READ_ONLY_TEXT = {
     impersonation: 'أنت تتصفّح حساب هذا العميل. بيانات الملف الشخصي والأمان معروضة للقراءة فقط، ولا يمكن تعديلها من هنا — أي تعديل كان سيقع على حسابك أنت لا على حسابه.',
     preview: 'وضع المعاينة للقراءة فقط.'
@@ -129,8 +154,9 @@ function readOnlyBanner(ctx) {
 
 function renderProfile(ctx) {
     const a = ctx.account;
-    const avatar = a.avatar_url
-        ? `<img src="${escapeHtml(a.avatar_url)}" alt="" class="acct-avatar-img">`
+    const avatarUrl = sanitizeUrl(a.avatar_url);
+    const avatar = avatarUrl
+        ? `<img src="${escapeHtml(avatarUrl)}" alt="" class="acct-avatar-img">`
         : `<span>${initials(a.full_name, ctx.email)}</span>`;
 
     if (ctx.readOnly) {
@@ -215,7 +241,7 @@ function wireProfile(root, ctx) {
             const res = await service.uploadAvatar(file, ctx.userId);
             if (!res.ok) { showError(root, 'acctAvatarInput', res.error); return; }
             ctx.account.avatar_url = res.data.avatar_url;
-            $(root, 'acctAvatarPreview').innerHTML = `<img src="${escapeHtml(res.data.avatar_url)}" alt="" class="acct-avatar-img">`;
+            $(root, 'acctAvatarPreview').innerHTML = `<img src="${escapeHtml(sanitizeUrl(res.data.avatar_url))}" alt="" class="acct-avatar-img">`;
             ctx.onAccountChanged({ ...ctx.account });
             ctx.notify?.('تم تحديث الصورة', 'success');
         });

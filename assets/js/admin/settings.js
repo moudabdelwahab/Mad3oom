@@ -4,6 +4,52 @@ import { initSidebar } from './sidebar.js';
 import { logActivity } from '/activity-service.js';
 import * as apiIntegrations from './api-integrations.js';
 import { mountAccountSettings } from '/assets/js/account/account-settings.js';
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// فحص مخطط روابط الهوية البصرية قبل إسنادها إلى خاصية DOM (.src):
+// خاصية DOM لا تحتاج تهريب HTML، بل سياسة مضيف R-7أ في جسم الدالة.
+// قرار data:: مرفوض هنا عمدًا. القيم المشروعة في هذا الملف هي رابط
+// Supabase العام (https) من uploadPlatformAsset أو الافتراضي النسبي
+// '/assets/images/logo.png'؛ data: لا تُحفظ أبدًا في advanced_settings
+// (معاينة FileReader المحلية فقط، ولا تمر بهذه الدالة). أي قيمة محفوظة
+// بمخطط آخر (javascript:/data:/vbscript:...) تُرفض ولا تُسند.
+// نسخة الفحص بلا محارف تحكم/مسافات تكشف التمويه مثل "java\tscript:".
+function sanitizeUrl(url) {
+    // R-7أ: شعار/favicon المنصة: المصدر المثبت الوحيد رفع platform-assets إلى
+    // Supabase Storage (uploadPlatformAsset/getPublicUrl) ومسار داخلي افتراضي.
+    // العقد: ناتج مطبّع (percent-encoded، بلا اقتباس/مسافة/زاوية) يُسند كخاصية
+    // src/href فقط، لا يُحقن داخل HTML؛ التطبيع يجعله آمنًا حتى عند الإسناد.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned; // مسار داخلي على نفس الأصل
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    if (!isStorage) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
 let user = null;
 let currentSettings = {};
 let allRoles = [];
@@ -214,14 +260,14 @@ async function loadRules() {
 
         rulesBody.innerHTML = rules.map(rule => `
             <tr>
-                <td>${rule.name}</td>
-                <td>${rule.trigger_event}</td>
-                <td>${JSON.stringify(rule.conditions).substring(0, 30)}...</td>
-                <td>${JSON.stringify(rule.actions).substring(0, 30)}...</td>
+                <td>${escapeHtml(rule.name)}</td>
+                <td>${escapeHtml(rule.trigger_event)}</td>
+                <td>${escapeHtml((JSON.stringify(rule.conditions) || '').substring(0, 30))}...</td>
+                <td>${escapeHtml((JSON.stringify(rule.actions) || '').substring(0, 30))}...</td>
                 <td><span class="badge ${rule.is_active ? 'badge-success' : 'badge-warning'}">${rule.is_active ? 'نشط' : 'معطل'}</span></td>
                 <td>
-                    <button class="btn btn-secondary btn-sm edit-rule-btn" data-rule-id="${rule.id}">تعديل</button>
-                    <button class="btn btn-danger btn-sm delete-rule-btn" data-rule-id="${rule.id}">حذف</button>
+                    <button class="btn btn-secondary btn-sm edit-rule-btn" data-rule-id="${escapeHtml(rule.id)}">تعديل</button>
+                    <button class="btn btn-danger btn-sm delete-rule-btn" data-rule-id="${escapeHtml(rule.id)}">حذف</button>
                 </td>
             </tr>
         `).join('');
@@ -259,12 +305,12 @@ async function loadCustomRoles() {
             const permCount = Object.keys(role.permissions || {}).filter(k => role.permissions[k]).length;
             return `
                 <tr>
-                    <td>${role.name}</td>
-                    <td>${role.description || '-'}</td>
+                    <td>${escapeHtml(role.name)}</td>
+                    <td>${escapeHtml(role.description || '-')}</td>
                     <td>${permCount}</td>
                     <td>
-                        <button class="btn btn-secondary btn-sm edit-role-btn" data-role-id="${role.id}">تعديل</button>
-                        <button class="btn btn-danger btn-sm delete-role-btn" data-role-id="${role.id}">حذف</button>
+                        <button class="btn btn-secondary btn-sm edit-role-btn" data-role-id="${escapeHtml(role.id)}">تعديل</button>
+                        <button class="btn btn-danger btn-sm delete-role-btn" data-role-id="${escapeHtml(role.id)}">حذف</button>
                     </td>
                 </tr>
             `;
@@ -273,7 +319,7 @@ async function loadCustomRoles() {
         // Update user role select
         if (userRoleSelect) {
             userRoleSelect.innerHTML = '<option value="">اختر دوراً...</option>' + 
-                roles.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+                roles.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('');
         }
 
         document.querySelectorAll('.delete-role-btn').forEach(btn => {
@@ -311,12 +357,12 @@ async function loadUsers() {
 
         usersBody.innerHTML = users.map(u => `
             <tr>
-                <td>${u.full_name || 'بدون اسم'}</td>
-                <td>${u.email || '-'}</td>
-                <td><span class="badge badge-info">${u.custom_roles?.name || u.role}</span></td>
+                <td>${escapeHtml(u.full_name || 'بدون اسم')}</td>
+                <td>${escapeHtml(u.email || '-')}</td>
+                <td><span class="badge badge-info">${escapeHtml(u.custom_roles?.name || u.role)}</span></td>
                 <td>
-                    <button class="btn btn-secondary btn-sm edit-user-btn" data-user-id="${u.id}">تعديل</button>
-                    <button class="btn btn-danger btn-sm delete-user-btn" data-user-id="${u.id}">حذف</button>
+                    <button class="btn btn-secondary btn-sm edit-user-btn" data-user-id="${escapeHtml(u.id)}">تعديل</button>
+                    <button class="btn btn-danger btn-sm delete-user-btn" data-user-id="${escapeHtml(u.id)}">حذف</button>
                 </td>
             </tr>
         `).join('');
@@ -349,11 +395,21 @@ async function loadBranding() {
         document.getElementById('brandSiteName').value = settings.site_name || '';
         document.getElementById('brandPrimaryColor').value = settings.primary_color || '#0077cc';
 
+        // عند رفض المخطط لا نُسند شيئًا ونترك الافتراضي في الصفحة كما هو؛
+        // الافتراضي النسبي يُسند فقط عند غياب القيمة أصلًا (السلوك السابق).
         const logoPreview = document.getElementById('brandLogoPreview');
-        if (logoPreview) logoPreview.src = settings.logo_url || '/assets/images/logo.png';
+        if (logoPreview) {
+            const logoUrl = sanitizeUrl(settings.logo_url);
+            if (logoUrl) logoPreview.src = logoUrl;
+            else if (!settings.logo_url) logoPreview.src = '/assets/images/logo.png';
+        }
 
         const faviconPreview = document.getElementById('brandFaviconPreview');
-        if (faviconPreview) faviconPreview.src = settings.favicon_url || '/assets/images/logo.png';
+        if (faviconPreview) {
+            const faviconUrl = sanitizeUrl(settings.favicon_url);
+            if (faviconUrl) faviconPreview.src = faviconUrl;
+            else if (!settings.favicon_url) faviconPreview.src = '/assets/images/logo.png';
+        }
 
         currentSettings.branding = settings;
     } catch (error) {
@@ -388,8 +444,10 @@ async function saveBranding() {
         currentSettings.branding = settings;
         document.getElementById('brandLogoInput').value = '';
         document.getElementById('brandFaviconInput').value = '';
-        if (settings.logo_url) document.getElementById('brandLogoPreview').src = settings.logo_url;
-        if (settings.favicon_url) document.getElementById('brandFaviconPreview').src = settings.favicon_url;
+        const savedLogoUrl = sanitizeUrl(settings.logo_url);
+        if (savedLogoUrl) document.getElementById('brandLogoPreview').src = savedLogoUrl;
+        const savedFaviconUrl = sanitizeUrl(settings.favicon_url);
+        if (savedFaviconUrl) document.getElementById('brandFaviconPreview').src = savedFaviconUrl;
     } catch (error) {
         showAlert('خطأ في حفظ الهوية البصرية: ' + error.message, 'error');
     } finally {
@@ -425,8 +483,8 @@ async function loadTicketDistribution() {
         } else {
             list.innerHTML = allAgents.map(agent => `
                 <div class="checkbox-item">
-                    <input type="checkbox" id="agent-${agent.id}" value="${agent.id}" ${selectedIds.includes(agent.id) ? 'checked' : ''}>
-                    <label for="agent-${agent.id}">${agent.full_name || agent.email}</label>
+                    <input type="checkbox" id="agent-${escapeHtml(agent.id)}" value="${escapeHtml(agent.id)}" ${selectedIds.includes(agent.id) ? 'checked' : ''}>
+                    <label for="agent-${escapeHtml(agent.id)}">${escapeHtml(agent.full_name || agent.email)}</label>
                 </div>
             `).join('');
         }
@@ -616,13 +674,13 @@ async function loadWebhooks() {
 
         body.innerHTML = allWebhooks.map(hook => `
             <tr>
-                <td>${hook.name}</td>
-                <td style="max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${hook.url}</td>
-                <td>${(hook.events || []).map(e => eventLabels[e] || e).join('، ')}</td>
+                <td>${escapeHtml(hook.name)}</td>
+                <td style="max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(hook.url)}</td>
+                <td>${escapeHtml((hook.events || []).map(e => eventLabels[e] || e).join('، '))}</td>
                 <td><span class="badge ${hook.is_active ? 'badge-success' : 'badge-warning'}">${hook.is_active ? 'نشط' : 'معطل'}</span></td>
                 <td>
-                    <button class="btn btn-secondary btn-sm edit-webhook-btn" data-webhook-id="${hook.id}">تعديل</button>
-                    <button class="btn btn-danger btn-sm delete-webhook-btn" data-webhook-id="${hook.id}">حذف</button>
+                    <button class="btn btn-secondary btn-sm edit-webhook-btn" data-webhook-id="${escapeHtml(hook.id)}">تعديل</button>
+                    <button class="btn btn-danger btn-sm delete-webhook-btn" data-webhook-id="${escapeHtml(hook.id)}">حذف</button>
                 </td>
             </tr>
         `).join('');
@@ -952,7 +1010,11 @@ document.getElementById('defaultAiProviderSelect')?.addEventListener('change', (
     });
     document.getElementById('saveWebhookBtn')?.addEventListener('click', saveWebhook);
 
-    // معاينة حية للوجو والفافيكون قبل الحفظ
+    // معاينة حية للوجو والفافيكون قبل الحفظ.
+    // .src هنا من FileReader.readAsDataURL لملف اختاره الأدمن محليًا:
+    // data: URL يولّده المتصفح من الملف نفسه، لا قيمة محفوظة ولا خارجية،
+    // ولا يُحفظ في الإعدادات (الحفظ يرفع الملف ويخزّن رابط https العام).
+    // لذلك يُترك بلا sanitizeUrl عمدًا.
     document.getElementById('brandLogoInput')?.addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -1378,9 +1440,9 @@ function renderWorkingHours() {
             <div class="form-row working-hours-row" data-day="${index}" style="align-items: center; margin-bottom: 1rem; background: var(--color-muted); padding: 0.75rem; border-radius: 0.75rem;">
                 <div style="width: 100px; font-weight: 700;">${day}</div>
                 <div class="time-input-group">
-                    <input type="time" class="form-control wh-start" value="${startTime}" ${!isWorking ? 'disabled' : ''}>
+                    <input type="time" class="form-control wh-start" value="${escapeHtml(startTime)}" ${!isWorking ? 'disabled' : ''}>
                     <span>إلى</span>
-                    <input type="time" class="form-control wh-end" value="${endTime}" ${!isWorking ? 'disabled' : ''}>
+                    <input type="time" class="form-control wh-end" value="${escapeHtml(endTime)}" ${!isWorking ? 'disabled' : ''}>
                 </div>
                 <div class="switch-group" style="margin-bottom: 0; padding: 0.25rem 0.75rem; background: transparent;">
                     <label class="switch">

@@ -15,15 +15,25 @@ function escapeHtml(value) {
 }
 
 /**
- * يسمح فقط بروابط http/https لمنع حقن بروتوكولات خطيرة مثل javascript:
+ * سياسة رابط الإعلان R-7أ (التفاصيل في جسم الدالة): https لأي مضيف فقط.
  */
 function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^https?:\/\//i.test(trimmed)) {
-        return escapeHtml(trimmed);
-    }
-    return '';
+    // R-7أ: رابط الإعلان خارجي بطبيعته ويكتبه الأدمن/المالك (placeholder
+    // https://example.com/promo في admin/settings.html) فيبقى أي مضيف،
+    // لكن https فقط: http و//host يُرقّيان إلى https (// خارجي صريح)،
+    // وuserinfo والشرطة العكسية والمسافة والاقتباس والنسبي مرفوضة.
+    // الناتج مهرّب لسياق سمة HTML داخل innerHTML.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return escapeHtml(parsed.href);
 }
 
 async function fetchAdsSettings() {

@@ -2,6 +2,16 @@ import { supabase } from '/api-config.js';
 import { initSidebar } from './sidebar.js';
 import { checkAdminAuth } from './auth.js';
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 initSidebar();
 
 // حارس دخول الأدمن: بلا جلسة أدمن لا تُعرض أي بيانات (منها قائمة
@@ -38,7 +48,7 @@ async function loadUsers() {
         users = data || [];
 
         userSelect.innerHTML = '<option value="">اختر مستخدم</option>' +
-            users.map(u => `<option value="${u.id}">${u.full_name || u.email} (${u.email})</option>`).join('');
+            users.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.full_name || u.email)} (${escapeHtml(u.email)})</option>`).join('');
     } catch (err) {
         console.error('Error loading users:', err);
         showToast('فشل تحميل المستخدمين', 'error');

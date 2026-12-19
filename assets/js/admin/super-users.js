@@ -4,6 +4,16 @@ import { initSidebar } from './sidebar.js';
 import { platformAuthority } from '/assets/js/platform-authority.js';
 import { isAccountRestricted } from '../account-status.js';
 
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 let currentUser = null;
 let selectedUserId = null;
 let selectedAdminId = null;
@@ -39,7 +49,7 @@ async function renderHierarchy() {
         .order('created_at', { ascending: false });
 
     if (adminError) {
-        body.innerHTML = `<tr><td colspan="5">خطأ في جلب البيانات: ${adminError.message}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="5">خطأ في جلب البيانات: ${escapeHtml(adminError.message)}</td></tr>`;
         return;
     }
 
@@ -63,17 +73,17 @@ async function renderHierarchy() {
         
         html += `
             <tr class="hierarchy-row">
-                <td><strong>👤 ${admin.full_name || admin.username || 'مسؤول'}</strong></td>
-                <td>${admin.email}</td>
+                <td><strong>👤 ${escapeHtml(admin.full_name || admin.username || 'مسؤول')}</strong></td>
+                <td>${escapeHtml(admin.email)}</td>
                 <td><span class="status-badge ${roleBadge}">${roleText}</span></td>
                 <td>${new Date(admin.created_at).toLocaleDateString('ar-EG')}</td>
                 <td>
                     <div class="btn-group">
-                        <button class="btn btn-info btn-xs details-btn" data-id="${admin.id}">التفاصيل</button>
-                        <button class="btn btn-primary btn-xs users-btn" data-id="${admin.id}">المستخدمين</button>
-                        <button class="btn btn-warning btn-xs role-btn" data-id="${admin.id}" data-role="${admin.role}">الرتبة</button>
-                        <button class="btn btn-success btn-xs points-btn" data-id="${admin.id}">النقاط</button>
-                        <button class="btn btn-danger btn-xs demote-btn" data-id="${admin.id}">إلغاء</button>
+                        <button class="btn btn-info btn-xs details-btn" data-id="${escapeHtml(admin.id)}">التفاصيل</button>
+                        <button class="btn btn-primary btn-xs users-btn" data-id="${escapeHtml(admin.id)}">المستخدمين</button>
+                        <button class="btn btn-warning btn-xs role-btn" data-id="${escapeHtml(admin.id)}" data-role="${escapeHtml(admin.role)}">الرتبة</button>
+                        <button class="btn btn-success btn-xs points-btn" data-id="${escapeHtml(admin.id)}">النقاط</button>
+                        <button class="btn btn-danger btn-xs demote-btn" data-id="${escapeHtml(admin.id)}">إلغاء</button>
                     </div>
                 </td>
             </tr>
@@ -84,12 +94,12 @@ async function renderHierarchy() {
             mySubs.forEach(sub => {
                 html += `
                     <tr>
-                        <td class="sub-user-row">└─ ${sub.full_name || sub.username || 'مستخدم تابع'}</td>
-                        <td>${sub.email}</td>
+                        <td class="sub-user-row">└─ ${escapeHtml(sub.full_name || sub.username || 'مستخدم تابع')}</td>
+                        <td>${escapeHtml(sub.email)}</td>
                         <td><span class="status-badge status-customer">مستخدم تابع</span></td>
                         <td>${new Date(sub.created_at).toLocaleDateString('ar-EG')}</td>
                         <td>
-                            <button class="btn btn-secondary btn-xs remove-sub-btn" data-id="${sub.id}">فك الارتباط</button>
+                            <button class="btn btn-secondary btn-xs remove-sub-btn" data-id="${escapeHtml(sub.id)}">فك الارتباط</button>
                         </td>
                     </tr>
                 `;
@@ -283,11 +293,11 @@ function bindActionButtons() {
             
             const content = `
                 <div class="info-grid">
-                    <div class="info-item"><span class="info-label">الاسم</span><div class="info-value">${u.full_name || 'غير محدد'}</div></div>
-                    <div class="info-item"><span class="info-label">اسم المستخدم</span><div class="info-value">${u.username || 'غير محدد'}</div></div>
+                    <div class="info-item"><span class="info-label">الاسم</span><div class="info-value">${escapeHtml(u.full_name || 'غير محدد')}</div></div>
+                    <div class="info-item"><span class="info-label">اسم المستخدم</span><div class="info-value">${escapeHtml(u.username || 'غير محدد')}</div></div>
                     <div class="info-item"><span class="info-label">تاريخ التسجيل</span><div class="info-value">${new Date(u.created_at).toLocaleDateString('ar-EG')}</div></div>
                     <div class="info-item"><span class="info-label">آخر ظهور</span><div class="info-value">${u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('ar-EG') : 'غير متوفر'}</div></div>
-                    <div class="info-item"><span class="info-label">عنوان IP الحالي</span><div class="info-value">${u.last_ip || 'غير مسجل'}</div></div>
+                    <div class="info-item"><span class="info-label">عنوان IP الحالي</span><div class="info-value">${escapeHtml(u.last_ip || 'غير مسجل')}</div></div>
                     <div class="info-item"><span class="info-label">الحالة</span><div class="info-value">${isAccountRestricted(u) ? 'محظور' : 'نشط'}</div></div>
                 </div>
             `;
@@ -366,20 +376,20 @@ async function renderSubUsersInModal() {
         .order('created_at', { ascending: false });
 
     if (error) {
-        body.innerHTML = `<tr><td colspan="4">خطأ: ${error.message}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="4">خطأ: ${escapeHtml(error.message)}</td></tr>`;
         return;
     }
 
     body.innerHTML = users?.map(u => `
         <tr>
-            <td>${u.full_name || u.username || 'بدون اسم'}</td>
-            <td>${u.email}</td>
+            <td>${escapeHtml(u.full_name || u.username || 'بدون اسم')}</td>
+            <td>${escapeHtml(u.email)}</td>
             <td>${new Date(u.created_at).toLocaleDateString('ar-EG')}</td>
             <td>
                 <div style="display: flex; gap: 5px;">
-                    <button class="btn btn-primary btn-xs sub-view-btn" data-id="${u.id}">عرض</button>
-                    <button class="btn btn-warning btn-xs sub-points-btn" data-id="${u.id}">النقاط</button>
-                    <button class="btn btn-danger btn-xs sub-delete-btn" data-id="${u.id}">حذف</button>
+                    <button class="btn btn-primary btn-xs sub-view-btn" data-id="${escapeHtml(u.id)}">عرض</button>
+                    <button class="btn btn-warning btn-xs sub-points-btn" data-id="${escapeHtml(u.id)}">النقاط</button>
+                    <button class="btn btn-danger btn-xs sub-delete-btn" data-id="${escapeHtml(u.id)}">حذف</button>
                 </div>
             </td>
         </tr>

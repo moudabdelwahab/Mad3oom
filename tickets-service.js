@@ -1,5 +1,5 @@
 import { supabase } from './api-config.js';
-import { signedUrl, signedUrls, SIGNED_URL_TTL } from './storage-urls.js';
+import { signedUrl, signedUrls, toObjectPath, SIGNED_URL_TTL } from './storage-urls.js';
 import { logActivity } from './activity-service.js';
 import { trackEmpActivity } from '/assets/js/emp-activity.js';
 import { createNotification } from './notifications-service.js';
@@ -873,8 +873,15 @@ export async function uploadTicketAttachment(ticketId, file, replyId = null) {
  * الصفوف القديمة تحمل رابطًا عامًّا مطلقًا في `file_url` والجديدة تحمل المسار
  * في `file_path`؛ `toObjectPath` يفهم الشكلين، فلا يوجد «قبل وبعد» في العرض.
  *
- * الصفوف التي ليست تخزينًا أصلًا (رابط فاتورة عامّ مثلًا) تُترك كما هي: توقيعها
- * يعيد null، فنُبقي قيمتها الأصلية بدل أن نُفقد الرابط.
+ * عند فشل التوقيع لا رجوع خام للقيمة المخزنة (R-3): قيمة مثل
+ * `javascript:…`/`data:…` في صف مكتوب مباشرة كانت تمرّ كما هي إلى href
+ * في الواجهات (توقيعها يفشل حتمًا فيُعاد الخام)، ورابط التخزين العام كان
+ * يعود للعرض رغم خصوصية المستودع. البديل null فيظهر الاسم نصًّا بلا رابط.
+ *
+ * الاستثناء الوحيد ضيّق ومثبت من الكود: صفوف فاتورة قديمة ليست تخزينًا
+ * أصلًا (005: رابط عام `https://…/invoice.html?t=…` بلا file_path، و030
+ * أبقتها كما هي) — تُبقى قيمتها فقط إن كانت http(s) مطلقة، بلا file_path،
+ * وليست رابط تخزين tickets. أي شكل آخر عند فشل التوقيع يصبح null.
  */
 export async function fetchTicketAttachments(ticketId) {
     const { data, error } = await supabase
@@ -888,7 +895,14 @@ export async function fetchTicketAttachments(ticketId) {
     if (rows.length === 0) return rows;
 
     const signed = await signedUrls('tickets', rows.map(r => r.file_path || r.file_url), SIGNED_URL_TTL);
-    return rows.map((r, i) => ({ ...r, file_url: signed[i] ?? r.file_url }));
+    return rows.map((r, i) => {
+        if (signed[i]) return { ...r, file_url: signed[i] };
+        const stored = typeof r.file_url === 'string' ? r.file_url.trim() : '';
+        const isInvoiceLink = !r.file_path
+            && /^https?:\/\//i.test(stored)
+            && !toObjectPath('tickets', stored);
+        return { ...r, file_url: isInvoiceLink ? stored : null };
+    });
 }
 
 /* ==================== سجل النشاط (Activity Timeline) ==================== */

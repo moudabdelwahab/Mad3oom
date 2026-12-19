@@ -1505,7 +1505,6 @@
     }
   });
 
-  const ROOT_DOMAIN      = 'mad3oom.com';
   // نطاقات الشركات الفرعية على md3.in: company.md3.in (قرار 2026-12-11).
   const TENANT_ROOT      = 'md3.in';
   const hostname         = window.location.hostname;
@@ -1533,33 +1532,109 @@
   // landed on admin-dashboard.html / customer-dashboard.html on THIS domain.
   const redirectTarget = new URLSearchParams(window.location.search).get('redirect');
 
-  function isAllowedRedirectTarget(url) {
+  // الأصول الخارجية الوحيدة المسموح تسليم التوكنات لها (exact-origin،
+  // https فقط، بلا منفذ غير افتراضي): wa.mad3oom.com هو مستقبِل التسليم
+  // العابر الوحيد المثبت في الكود (تعليق أعلى + روابط الشريط الجانبي).
+  // قبل ذلك كان أي *.mad3oom.com وبـhttp أيضًا يستلم access+refresh في
+  // الـhash، فنطاق فرعي اعتباطي/قديم لشركة يقدر يسرق الجلسة كاملة.
+  // نطاقات الشركات company.md3.in لا تحتاج تسليمًا: الدخول يتم على أصلها
+  // نفسه والجلسة محلية هناك، مع فحص الملكية checkSubdomainOwnership.
+  // أي وجهة عابرة أخرى (نطاق شركة ديناميكي أو خدمة منصة جديدة) محظورة
+  // هنا عمدًا حتى تتوفر آلية تبادل خادمية أحادية الاستخدام؛ لا تُضاف
+  // بقاعدة نطاق فرعي عامة.
+  const TOKEN_HANDOFF_ORIGINS = new Set(['https://wa.mad3oom.com']);
+
+  // R-2 (إغلاق P0-1): استبدال تسليم التوكنات في hash بكود تفويض قصير
+  // العمر أحادي الاستخدام عبر دالة session-handoff الخادمية (العقد وترتيب
+  // النشر في supabase/functions/session-handoff/README.md).
+  // العلم معطّل عمدًا حتى يكتمل النشر بالترتيب: جدول session_handoff_codes،
+  // ثم نشر الدالة، ثم مستقبِل wa الذي يستبدل الكود، ثم اختبار حي — وعندها
+  // فقط يُفعَّل هنا. ما دام معطّلًا يبقى التسليم الحالي بالـhash كما هو
+  // تمامًا (مرحلة انتقال موثقة، لا حل نهائي مدّعى). بعد التفعيل فشل
+  // الإصدار يسقط مغلقًا لصفحة المنصة، بلا رجوع صامت لتوكنات في الرابط.
+  const SESSION_HANDOFF_CODE_ENABLED = false;
+
+  function parseRedirectTarget(raw) {
+    if (typeof raw !== 'string' || !raw) return null;
+    // backslash أو محارف تحكم أو مسافات مموَّهة: ليست وجهات مشروعة
+    // (المنتجون المثبتون يرسلون مسارًا نسبيًا مشفَّرًا أو رابط wa الكامل).
+    if (/[\\\u0000-\u001F\u007F\s]/.test(raw)) return null;
+    let u;
     try {
-      const u = new URL(url, window.location.origin);
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-      // الأصل نفسه دائمًا (page-guard.js يرسل المسار النسبي للصفحة المحمية، مثل رابط تذكرة من البريد)
-      if (u.origin === window.location.origin) return true;
-      return u.hostname === ROOT_DOMAIN || u.hostname.endsWith('.' + ROOT_DOMAIN);
+      u = new URL(raw, window.location.origin);
     } catch {
-      return false;
+      return null;
     }
+    // userinfo مرفوض دائمًا (origin لا يشمله، فلا يكفي فحص الأصل وحده)،
+    // والمنفذ غير الافتراضي يجعل origin مختلفًا فيُرفض بمقارنة الأصل.
+    if (u.username || u.password) return null;
+    // الأصل نفسه دائمًا (page-guard.js يرسل المسار النسبي للصفحة المحمية، مثل رابط تذكرة من البريد)
+    if (u.origin === window.location.origin) return u;
+    if (u.protocol === 'https:' && TOKEN_HANDOFF_ORIGINS.has(u.origin)) return u;
+    return null;
   }
 
-  // Builds the final post-login destination: honors ?redirect= when it points
-  // to an allowed mad3oom.com (sub)domain, otherwise falls back to the
-  // role-based page on this domain. When the destination is a different
-  // origin (a split-out module's own subdomain), the freshly created session
-  // can't reach it via localStorage (each origin has its own storage), so the
-  // tokens are handed off in the URL fragment; the target app's Supabase
-  // client (detectSessionInUrl: true) picks them up and hydrates its own
-  // session automatically.
+  // Builds the final post-login destination: honors ?redirect= only for
+  // this same origin or an exact allowlisted handoff origin (above),
+  // otherwise falls back to the role-based page on this domain. When the
+  // destination is the allowlisted different origin, the freshly created
+  // session can't reach it via localStorage (each origin has its own
+  // storage), so the tokens are handed off in the URL fragment; the target
+  // app's Supabase client (detectSessionInUrl: true) picks them up and
+  // hydrates its own session automatically. Tokens are only handed off
+  // from an https page, never from an http one.
+  // R-2: عند تفعيل SESSION_HANDOFF_CODE_ENABLED (بعد نشر session-handoff
+  // ومستقبِل wa) يُستبدل ذلك بكود أحادي الاستخدام في الـfragment يُستبدل
+  // خادميًا، ولا تظهر التوكنات في الرابط أصلًا.
   async function resolveDestination(fallbackPage) {
-    if (!redirectTarget || !isAllowedRedirectTarget(redirectTarget)) {
+    const dest = parseRedirectTarget(redirectTarget);
+    if (!dest) {
       return fallbackPage;
     }
-    const dest = new URL(redirectTarget, window.location.origin);
     if (dest.origin === window.location.origin) {
       return dest.href;
+    }
+    if (window.location.protocol !== 'https:') {
+      return dest.href;
+    }
+    if (SESSION_HANDOFF_CODE_ENABLED) {
+      // R-2: الكود وحده في الـfragment؛ التوكنات تسافر في جسم POST إلى
+      // الدالة الخادمية فقط، ولا تظهر في رابط/سجل/logs. فشل الإصدار يسقط
+      // مغلقًا لصفحة المنصة (المستخدم مسجّل هنا ويقدر يعيد المحاولة) —
+      // لا رجوع لتوكنات hash بعد التفعيل.
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return fallbackPage;
+        dest.hash = ''; // الوجهة الدقيقة بلا fragment — الـfragment للكود وحده
+        const res = await withTimeout(
+          fetch(`${SUPABASE_URL}/functions/v1/session-handoff`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${session.access_token}`,
+              'apikey': SUPABASE_KEY,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              action: 'issue',
+              destination: dest.href,
+              refresh_token: session.refresh_token,
+              expires_in: session.expires_in || 3600,
+            }),
+          }),
+          8000,
+          'تسليم الجلسة'
+        );
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success || typeof data.code !== 'string' || !data.code) {
+          console.error('Session handoff issue failed:', res.status);
+          return fallbackPage;
+        }
+        dest.hash = `handoff_code=${encodeURIComponent(data.code)}`;
+        return dest.href;
+      } catch (err) {
+        console.error('Session handoff issue failed:', err?.message || err);
+        return fallbackPage;
+      }
     }
     try {
       const { data: { session } } = await supabase.auth.getSession();

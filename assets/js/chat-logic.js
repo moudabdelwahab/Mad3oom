@@ -33,18 +33,6 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-/**
- * تنقية الروابط قبل استخدامها في خصائص مثل src لمنع بروتوكولات خطيرة مثل javascript:
- */
-function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./')) {
-        return escapeHtml(trimmed);
-    }
-    return '';
-}
-
 document.addEventListener('DOMContentLoaded', async () => {
     // State
     let currentUser = null;

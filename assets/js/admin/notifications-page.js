@@ -53,12 +53,23 @@ function escapeHtml(value) {
 }
 
 function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./')) {
-        return escapeHtml(trimmed);
-    }
-    return '';
+    // SAN-02 (قرار المالك): روابط «فتح الصفحة المرتبطة» داخلية فقط.
+    // الروابط الداخلية التي ينشئها النظام فعلًا مسارات .html نسبية أو
+    // مطلقة المسار (مثل admin/tickets.html?ticket=… و/dashboard.html?…
+    // و/customer-subscriptions.html)؛ أي مخطط أو مضيف خارجي أو بروتوكول
+    // نسبي أو زوج شرطة/عكسية أو تمويه بتحكم/مسافات يُرفض، ولا تُعتبر
+    // كل قيمة تبدأ بشرطة آمنة تلقائيًا. الناتج مهرّب كما كان.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || cleaned.includes('\\') || /\s/.test(cleaned)) return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(cleaned)) return ''; // أي مخطط
+    const pathPart = cleaned.split(/[?#]/)[0];
+    if (pathPart.split('/').some((seg) => seg === '..')) return '';
+    // نسبي متعدد المقاطع: أول مقطع بلا نقطة كالمثبت (admin/…)، فلا يمر
+    // شكل شبيه بنطاق مثل external.example/x.html ولو كان نسبيًا تقنيًا.
+    if (!cleaned.startsWith('/') && pathPart.includes('/') && pathPart.split('/')[0].includes('.')) return '';
+    if (!/^(?:\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*|[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)\.html(?:[?#]\S*)?$/.test(cleaned)) return '';
+    return escapeHtml(cleaned);
 }
 
 function dayLabel(dateStr) {

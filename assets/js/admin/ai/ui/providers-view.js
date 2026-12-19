@@ -16,6 +16,29 @@ import {
     statusChip, formatNumber, formatCost, formatDate, setBusy,
 } from './shared.js';
 
+// R-7 بقايا: رابط توثيق خارجي بطبيعته (بذور الكتالوج https لأي مضيف)
+// فيبقى أي مضيف، لكن https فقط: http و//host يُرقّيان إلى https
+// (// خارجي صريح لا داخلي)، وuserinfo والشرطة العكسية والمسافة
+// والاقتباس مرفوضة، والنسبي العاري و../ مرفوضان، والداخلي / أو ./ فقط.
+// العقد: ناتج مطبّع percent-encoded بلا اقتباس/مسافة/زاوية، ويُهرَّب
+// أيضًا عند المصرف (سياق سمة) فلا كسر سمة من الناتج وحده.
+function sanitizeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned;
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
 let ctx = null;              // مرجع للحالة المشتركة من ai-admin.js
 let searchQuery = '';
 let kindFilter = 'all';
@@ -302,10 +325,11 @@ function renderDescription(providerId) {
     const box = document.getElementById('aiProviderDescription');
     const row = findProvider(ctx.catalog, providerId);
     if (!box) return;
-    if (!row?.description_ar && !row?.docs_url) { box.innerHTML = ''; return; }
+    const docsUrl = sanitizeUrl(row?.docs_url);
+    if (!row?.description_ar && !docsUrl) { box.innerHTML = ''; return; }
     box.innerHTML = `
         ${row.description_ar ? escapeHtml(row.description_ar) : ''}
-        ${row.docs_url ? ` <a href="${escapeHtml(row.docs_url)}" target="_blank" rel="noopener">التوثيق ↗</a>` : ''}`;
+        ${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">التوثيق ↗</a>` : ''}`;
 }
 
 export function openModal(integrationId = null) {

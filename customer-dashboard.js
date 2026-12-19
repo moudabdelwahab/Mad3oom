@@ -107,12 +107,33 @@ window.addEventListener('pageshow', (event) => {
 ========================================================= */
 
 function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./')) {
-        return escapeHtml(trimmed);
+    // R-7أ: مرفقات/صور التذاكر: المصادر المثبتة روابط Supabase Storage موقّعة/عامة
+    // (tickets-service/storage-urls) ورابط فاتورة قديم mad3oom.com/.online/invoice.html
+    // (migrations 005/051) ومسار داخلي. لا أي مضيف https بعد اليوم.
+    // الناتج مهرّب لسياق سمة HTML.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return escapeHtml(cleaned); // مسار داخلي على نفس الأصل
     }
-    return '';
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    const isInvoice = (parsed.hostname === 'mad3oom.com' || parsed.hostname === 'mad3oom.online')
+        && parsed.pathname === '/invoice.html';
+    if (!isStorage && !isInvoice) return '';
+    parsed.protocol = 'https:';
+    return escapeHtml(parsed.href);
 }
 
 const PRIORITY_LABELS = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };

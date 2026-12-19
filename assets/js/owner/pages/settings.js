@@ -34,6 +34,31 @@ import { resolveOtpMode, filterUsableOtpTemplates, resolveDefaultSender, mapGrap
 
 const $ = (id) => document.getElementById(id);
 
+// R-7 بقايا: شعار/favicon المنصة: المصدر المثبت الوحيد رفع platform-assets (getPublicUrl) إلى Supabase Storage
+// ومسار داخلي؛ لا صورة خارجية مثبتة. ناتج مطبّع يُهرَّب عند المصرف بـesc.
+// أي مضيف/مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛ //host خارجي
+// صريح يُرقّى https ويخضع لنفس القائمة، وhttp يُرقّى https، والشرطة
+// العكسية والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+function sanitizeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned;
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    if (!isStorage) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
 const SETTINGS_TABS = Object.freeze(['registration', 'profile', 'security', 'idle', 'whatsapp-otp', 'switches', 'platform', 'bot', 'ads',
     'branding', 'hours', 'distribution', 'retention', 'sla', 'telegram', 'rules', 'roles', 'webhooks', 'advanced', 'users']);
 
@@ -659,11 +684,11 @@ async function branding() {
             </div>
             <div class="form-grid">
                 <div class="form-field"><label>الشعار الحالي</label>
-                    <img id="brandLogoPreview" src="${esc(s.logo_url || '/assets/images/logo.png')}" alt="الشعار" style="max-height:64px">
+                    <img id="brandLogoPreview" src="${esc(sanitizeUrl(s.logo_url) || '/assets/images/logo.png')}" alt="الشعار" style="max-height:64px">
                     <label for="brandLogoInput">رفع شعار جديد</label>
                     <input class="form-control" id="brandLogoInput" type="file" accept="image/*"></div>
                 <div class="form-field"><label>الأيقونة الحالية</label>
-                    <img id="brandFaviconPreview" src="${esc(s.favicon_url || '/assets/images/logo.png')}" alt="الأيقونة" style="max-height:64px">
+                    <img id="brandFaviconPreview" src="${esc(sanitizeUrl(s.favicon_url) || '/assets/images/logo.png')}" alt="الأيقونة" style="max-height:64px">
                     <label for="brandFaviconInput">رفع أيقونة جديدة</label>
                     <input class="form-control" id="brandFaviconInput" type="file" accept="image/*"></div>
             </div>

@@ -100,7 +100,7 @@ export async function loadTicketReplies(ticketId, container) {
             return `
                 <div class="reply-item ${typeClass}">
                     <div class="reply-header">
-                        <span style="font-weight:700;">${r.profiles?.full_name || 'مستخدم'} ${typeLabel}</span>
+                        <span style="font-weight:700;">${escapeHtml(r.profiles?.full_name || 'مستخدم')} ${typeLabel}</span>
                         <span>${new Date(r.created_at).toLocaleString('ar-EG', {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -119,6 +119,45 @@ export async function loadTicketReplies(ticketId, container) {
         console.error('Error loading replies:', err);
         container.innerHTML = '<div style="color:red; text-align:center;">فشل تحميل الردود</div>';
     }
+}
+
+/**
+ * Validate a ticket image URL before assigning it to img.src / a.href.
+ * R-7أ policy (see body): Supabase Storage signed/public URLs, the legacy
+ * mad3oom.com/.online invoice link, or an internal path only. Returns a
+ * normalized URL unescaped because it is assigned as a DOM property, not
+ * injected as HTML markup (escaping would corrupt '&' in signed URLs);
+ * '' when rejected.
+ */
+function sanitizeUrl(url) {
+    // R-7أ: مرفقات/صور التذاكر: المصادر المثبتة روابط Supabase Storage موقّعة/عامة
+    // (tickets-service/storage-urls) ورابط فاتورة قديم mad3oom.com/.online/invoice.html
+    // (migrations 005/051) ومسار داخلي. لا أي مضيف https بعد اليوم.
+    // العقد: ناتج مطبّع (percent-encoded، بلا اقتباس/مسافة/زاوية) يُسند كخاصية
+    // src/href فقط، لا يُحقن داخل HTML؛ التطبيع يجعله آمنًا حتى عند الإسناد.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned; // مسار داخلي على نفس الأصل
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    const isInvoice = (parsed.hostname === 'mad3oom.com' || parsed.hostname === 'mad3oom.online')
+        && parsed.pathname === '/invoice.html';
+    if (!isStorage && !isInvoice) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
 }
 
 /**
@@ -165,14 +204,17 @@ export function populateTicketModal(ticket, elements = {}) {
     // Handle image
     const imgContainer = document.getElementById(imageContainerId);
     if (imgContainer) {
-        if (ticket.image_url) {
+        const safeImageUrl = sanitizeUrl(ticket.image_url);
+        const imgEl = document.getElementById(imageId);
+        const imgLinkEl = document.getElementById(imageLinkId);
+        if (safeImageUrl) {
             imgContainer.style.display = 'block';
-            const imgEl = document.getElementById(imageId);
-            const imgLinkEl = document.getElementById(imageLinkId);
-            if (imgEl) imgEl.src = ticket.image_url;
-            if (imgLinkEl) imgLinkEl.href = ticket.image_url;
+            if (imgEl) imgEl.src = safeImageUrl;
+            if (imgLinkEl) imgLinkEl.href = safeImageUrl;
         } else {
             imgContainer.style.display = 'none';
+            if (imgEl) imgEl.removeAttribute('src');
+            if (imgLinkEl) imgLinkEl.removeAttribute('href');
         }
     }
 }
@@ -208,9 +250,12 @@ export function showToast(message, type = 'info', duration = 3000) {
  */
 export function escapeHtml(text) {
     if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 /**

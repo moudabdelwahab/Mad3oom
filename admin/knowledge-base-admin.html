@@ -163,6 +163,16 @@
 
         let allArticles = [];
 
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         async function fetchArticles() {
             const { data, error } = await supabase
                 .from('knowledge_base')
@@ -186,22 +196,29 @@
 
             tableBody.innerHTML = allArticles.map(article => `
                 <tr>
-                    <td style="font-weight: 600;">${article.title}</td>
-                    <td><span class="badge">${article.category}</span></td>
+                    <td style="font-weight: 600;">${escapeHtml(article.title)}</td>
+                    <td><span class="badge">${escapeHtml(article.category)}</span></td>
                     <td>
                         <span class="status-badge ${article.status === 'published' && !article.is_internal ? 'status-resolved' : 'status-pending'}">
                             ${article.is_internal ? 'داخلي' : article.status === 'published' ? 'منشور' : 'مسودّة'}
                         </span>
                     </td>
-                    <td>${new Date(article.updated_at).toLocaleDateString('ar-EG')}</td>
+                    <td>${escapeHtml(new Date(article.updated_at).toLocaleDateString('ar-EG'))}</td>
                     <td>
                         <div style="display: flex; gap: 0.5rem;">
-                            <button class="btn btn-secondary btn-sm" onclick="window.editArticle('${article.id}')">تعديل</button>
-                            <button class="btn btn-danger btn-sm" onclick="window.deleteArticle('${article.id}')">حذف</button>
+                            <button class="btn btn-secondary btn-sm" data-article-id="${escapeHtml(article.id)}" data-article-action="edit">تعديل</button>
+                            <button class="btn btn-danger btn-sm" data-article-id="${escapeHtml(article.id)}" data-article-action="delete">حذف</button>
                         </div>
                     </td>
                 </tr>
             `).join('');
+
+            tableBody.querySelectorAll('[data-article-action]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (btn.dataset.articleAction === 'edit') editArticle(btn.dataset.articleId);
+                    else deleteArticle(btn.dataset.articleId);
+                });
+            });
         }
 
         addArticleBtn.onclick = () => {
@@ -243,7 +260,7 @@
             }
         };
 
-        window.editArticle = (id) => {
+        function editArticle(id) {
             const article = allArticles.find(a => a.id === id);
             if (!article) return;
 
@@ -257,15 +274,17 @@
             
             modalTitle.textContent = 'تعديل المقال';
             articleModal.classList.add('active');
-        };
+        }
+        window.editArticle = editArticle;
 
-        window.deleteArticle = async (id) => {
+        async function deleteArticle(id) {
             if (confirm('هل أنت متأكد من حذف هذا المقال؟')) {
                 const { error } = await supabase.from('knowledge_base').delete().eq('id', id);
                 if (error) alert('خطأ في الحذف: ' + error.message);
                 else fetchArticles();
             }
-        };
+        }
+        window.deleteArticle = deleteArticle;
 
         // Realtime setup
         supabase

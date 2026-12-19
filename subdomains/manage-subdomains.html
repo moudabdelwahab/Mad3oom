@@ -781,6 +781,31 @@
     return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   }
 
+  // R-7 بقايا: شعار النطاق: المصدر المثبت الوحيد رفع subdomain-logos (getPublicUrl + ?t=) إلى Supabase Storage
+  // ومسار داخلي؛ لا صورة خارجية مثبتة. ناتج مطبّع يُهرَّب عند المصرف بـescapeHtml.
+  // أي مضيف/مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛ //host خارجي
+  // صريح يُرقّى https ويخضع لنفس القائمة، وhttp يُرقّى https، والشرطة
+  // العكسية والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+  function sanitizeUrl(url) {
+      if (!url || typeof url !== 'string') return '';
+      const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+      if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+      if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+          return cleaned;
+      }
+      let parsed;
+      try {
+          parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+      } catch { return ''; }
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+          || parsed.username || parsed.password || parsed.port) return '';
+      const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+          && parsed.pathname.startsWith('/storage/v1/object/');
+      if (!isStorage) return '';
+      parsed.protocol = 'https:';
+      return parsed.href;
+  }
+
   function formatDate(iso) {
     if (!iso) return '—';
     const d = new Date(iso);
@@ -955,7 +980,7 @@
       return `
       <div class="row" data-id="${item.id}">
         <div class="cell-domain" data-label="النطاق">
-          ${item.logo_url ? `<img src="${escapeHtml(item.logo_url)}" alt="" class="domain-logo-thumb">` : ''}
+          ${sanitizeUrl(item.logo_url) ? `<img src="${escapeHtml(sanitizeUrl(item.logo_url))}" alt="" class="domain-logo-thumb">` : ''}
           <span>${escapeHtml(item.full_domain)}</span>
         </div>
         <div class="cell-client" data-label="العميل">
@@ -1220,12 +1245,13 @@
   function openLogoModal(item) {
     activeRowId = item.id;
     activeSubdomain = item.subdomain || (item.full_domain || '').split('.')[0] || null;
-    pendingLogoUrl = item.logo_url || null;
+    // قيمة مخزنة غير مطابقة لسياسة الشعار تُعامل كغياب شعار، لا تُعرض ولا تُعاد كتابتها عند الحفظ.
+    pendingLogoUrl = sanitizeUrl(item.logo_url) || null;
     logoModalError.textContent = '';
     logoModalInput.value = '';
 
     if (pendingLogoUrl) {
-      logoModalPreview.innerHTML = `<img src="${pendingLogoUrl}" alt="">`;
+      logoModalPreview.innerHTML = `<img src="${escapeHtml(pendingLogoUrl)}" alt="">`;
       logoModalPreview.classList.add('has-image');
       logoModalRemoveBtn.style.display = 'inline-block';
     } else {
@@ -1291,7 +1317,7 @@
       // نفس المسار في logo_url + كاسر كاش لأن الرابط لا يتغير عند الاستبدال.
       pendingLogoUrl = publicUrlData.publicUrl + '?t=' + Date.now();
 
-      logoModalPreview.innerHTML = `<img src="${pendingLogoUrl}" alt="">`;
+      logoModalPreview.innerHTML = `<img src="${escapeHtml(sanitizeUrl(pendingLogoUrl))}" alt="">`;
       logoModalPreview.classList.add('has-image');
       logoModalRemoveBtn.style.display = 'inline-block';
       logoModalUploadBtn.textContent = 'تغيير الصورة';

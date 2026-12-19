@@ -38,12 +38,46 @@ function escapeHtml(value) {
 }
 
 function sanitizeUrl(url) {
-    if (!url) return '';
-    const trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('./')) {
-        return escapeHtml(trimmed);
+    // R-7أ: مرفقات/صور التذاكر: المصادر المثبتة روابط Supabase Storage موقّعة/عامة
+    // (tickets-service/storage-urls) ورابط فاتورة قديم mad3oom.com/.online/invoice.html
+    // (migrations 005/051) ومسار داخلي. لا أي مضيف https بعد اليوم.
+    // الناتج مهرّب لسياق سمة HTML.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return escapeHtml(cleaned); // مسار داخلي على نفس الأصل
     }
-    return '';
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    const isInvoice = (parsed.hostname === 'mad3oom.com' || parsed.hostname === 'mad3oom.online')
+        && parsed.pathname === '/invoice.html';
+    if (!isStorage && !isInvoice) return '';
+    parsed.protocol = 'https:';
+    return escapeHtml(parsed.href);
+}
+
+// ألوان الوسوم داخل style: escapeHtml وحده لا يقيّد CSS (قيمة مثل
+// "red;position:fixed;inset:0" تخرج من خاصية اللون لخصائص أخرى).
+// نفس نمط safeColor في employee-mailbox.js: الألوان المشروعة هنا hex
+// (منتقي اللون عند الإنشاء والافتراضي #4DA3FF)؛ نسمح أيضًا بـ
+// rgb/hsl بسيط عددي، وأي شيء آخر يعود للافتراضي #4DA3FF.
+function safeColor(value) {
+    const v = String(value ?? '').trim();
+    if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?\s*(?:,\s*\d{1,3}(?:\.\d+)?%?\s*){2}(?:,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?(?:\s+\d{1,3}(?:\.\d+)?%?){2}\s*(?:\/\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    return '#4DA3FF';
 }
 
 function showToast(message, type = 'success') {
@@ -651,7 +685,7 @@ function renderTickets(tickets) {
                 ${t.reopen_count > 0 ? `<span class="pill" style="background:rgba(245,166,35,.12); color:#F5A623;">${ICONS.reopen} أُعيدت ${t.reopen_count}×</span>` : ''}
                 ${slaBadge(t)}
             </div>
-            ${tags.length ? `<div class="ticket-tags-row">${tags.map(tg => `<span class="tag-chip" style="background:${tg.color}22; color:${tg.color};">${escapeHtml(tg.name)}</span>`).join('')}</div>` : ''}
+            ${tags.length ? `<div class="ticket-tags-row">${tags.map(tg => `<span class="tag-chip" style="background:${safeColor(tg.color)}22; color:${safeColor(tg.color)};">${escapeHtml(tg.name)}</span>`).join('')}</div>` : ''}
             <div class="ticket-user-row">
                 <span style="font-size:.78rem; color:var(--color-text-secondary);">${escapeHtml(t.profiles?.full_name || 'مستخدم')}</span>
             </div>
@@ -860,7 +894,7 @@ async function showAdminTicketInPanel(ticketId) {
                 <p style="line-height:1.6; white-space:pre-wrap;">${escapeHtml(ticket.description)}</p>
             </div>
 
-            ${ticket.image_url ? `
+            ${sanitizeUrl(ticket.image_url) ? `
             <div style="margin-bottom:1.5rem;">
                 <h3 style="font-size:.88rem; color:var(--color-text-secondary); margin-bottom:.5rem;">صورة مرفقة مع التذكرة</h3>
                 <img src="${sanitizeUrl(ticket.image_url)}" style="max-width:100%; border-radius:.5rem; border:1px solid var(--color-border);">
@@ -869,7 +903,7 @@ async function showAdminTicketInPanel(ticketId) {
             <div class="detail-block">
                 <label>الوسوم</label>
                 <div id="tagsEditorRow" class="ticket-tags-row" style="margin-bottom:.6rem;">
-                    ${tags.map(tg => `<span class="tag-chip" style="background:${tg.color}22; color:${tg.color};">${escapeHtml(tg.name)}<button data-remove-tag="${escapeHtml(tg.id)}">${ICONS.close}</button></span>`).join('') || '<span style="font-size:.78rem; color:var(--color-text-3);">لا توجد وسوم</span>'}
+                    ${tags.map(tg => `<span class="tag-chip" style="background:${safeColor(tg.color)}22; color:${safeColor(tg.color)};">${escapeHtml(tg.name)}<button data-remove-tag="${escapeHtml(tg.id)}">${ICONS.close}</button></span>`).join('') || '<span style="font-size:.78rem; color:var(--color-text-3);">لا توجد وسوم</span>'}
                 </div>
                 <select id="addTagSelect" style="width:100%;">
                     <option value="">+ إضافة وسم...</option>
@@ -1339,7 +1373,7 @@ function renderTagsManagerList() {
     }
     list.innerHTML = allTags.map(t => `
         <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.6rem 0; border-bottom:1px solid var(--color-border);">
-            <span class="tag-chip" style="background:${t.color}22; color:${t.color};">${escapeHtml(t.name)}</span>
+            <span class="tag-chip" style="background:${safeColor(t.color)}22; color:${safeColor(t.color)};">${escapeHtml(t.name)}</span>
             <button data-delete-tag="${escapeHtml(t.id)}" class="icon-btn" style="color:var(--color-danger); border-color:var(--color-danger);">${ICONS.trash}</button>
         </div>`).join('');
 

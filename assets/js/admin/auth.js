@@ -1,6 +1,37 @@
 import { logout } from '/auth-client.js';
 import { guardPage } from '/assets/js/page-guard.js';
 
+function escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+}
+
+// R-7 بقايا: أفاتار الأدمن: المصدر المثبت الوحيد رفع avatars (account-service uploadAvatar/getPublicUrl) إلى Supabase Storage
+// ومسار داخلي؛ لا صورة خارجية مثبتة. الناتج مهرّب لسياق سمة HTML.
+// أي مضيف/مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛ //host خارجي
+// صريح يُرقّى https ويخضع لنفس القائمة، وhttp يُرقّى https، والشرطة
+// العكسية والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+function sanitizeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return escapeHtml(cleaned);
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    if (!isStorage) return '';
+    parsed.protocol = 'https:';
+    return escapeHtml(parsed.href);
+}
+
 /**
  * حارس صفحات لوحة الإدارة.
  *
@@ -63,12 +94,13 @@ export function updateAdminUI(user) {
         }
 
         if (adminAvatarBtn) {
-            if (profile.avatar_url) {
-                adminAvatarBtn.innerHTML = `<img src="${profile.avatar_url}" class="nav-avatar" alt="Profile">`;
+            const avatarUrl = sanitizeUrl(profile.avatar_url);
+            if (avatarUrl) {
+                adminAvatarBtn.innerHTML = `<img src="${avatarUrl}" class="nav-avatar" alt="Profile">`;
             } else {
                 const nameForInitial = profile.full_name || user.email || 'A';
                 const initial = nameForInitial.charAt(0).toUpperCase();
-                adminAvatarBtn.innerHTML = `<div class="avatar-circle">${initial}</div>`;
+                adminAvatarBtn.innerHTML = `<div class="avatar-circle">${escapeHtml(initial)}</div>`;
             }
             renderAdminUserName(adminAvatarBtn, profile.full_name || user.email || '');
         }

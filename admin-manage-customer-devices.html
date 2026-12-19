@@ -193,6 +193,16 @@
         let allDevices = [];
         let currentUser = null;
 
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             if (window.initTheme) window.initTheme();
             
@@ -307,10 +317,10 @@
                 return `
                     <div class="device-row">
                         <div class="customer-info">
-                            <div class="customer-avatar">${initials}</div>
+                            <div class="customer-avatar">${escapeHtml(initials)}</div>
                             <div class="customer-details">
-                                <h4>${customerName}</h4>
-                                <p>${customerEmail}</p>
+                                <h4>${escapeHtml(customerName)}</h4>
+                                <p>${escapeHtml(customerEmail)}</p>
                             </div>
                         </div>
                         <div>
@@ -321,29 +331,33 @@
                                         '<rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line>'
                                     }
                                 </svg>
-                                <span>${deviceName.length > 30 ? deviceName.substring(0, 30) + '...' : deviceName}</span>
+                                <span>${escapeHtml(deviceName.length > 30 ? deviceName.substring(0, 30) + '...' : deviceName)}</span>
                             </div>
                         </div>
                         <div>
-                            ${device.ip_address ? `<span class="ip-badge">${device.ip_address}</span>` : '<span style="color: var(--color-text-secondary); font-size: 0.85rem;">غير متوفر</span>'}
+                            ${device.ip_address ? `<span class="ip-badge">${escapeHtml(device.ip_address)}</span>` : '<span style="color: var(--color-text-secondary); font-size: 0.85rem;">غير متوفر</span>'}
                         </div>
                         <div style="font-size: 0.85rem; color: var(--color-text-secondary);">
-                            ${new Date(device.last_login).toLocaleString('ar-SA', { 
+                            ${escapeHtml(new Date(device.last_login).toLocaleString('ar-SA', { 
                                 year: 'numeric', 
                                 month: 'short', 
                                 day: 'numeric',
                                 hour: '2-digit',
                                 minute: '2-digit'
-                            })}
+                            }))}
                         </div>
                         <div>
-                            <button class="btn btn-sm btn-danger" onclick="window.removeCustomerDevice('${device.id}', '${customerName}')">
+                            <button class="btn btn-sm btn-danger" data-device-id="${escapeHtml(device.id)}" data-customer-name="${escapeHtml(customerName)}">
                                 حذف
                             </button>
                         </div>
                     </div>
                 `;
             }).join('');
+
+            container.querySelectorAll('[data-device-id]').forEach(btn => {
+                btn.addEventListener('click', () => removeCustomerDevice(btn.dataset.deviceId, btn.dataset.customerName));
+            });
         }
 
         function setupSearch() {
@@ -383,7 +397,7 @@
                 .subscribe();
         }
 
-        window.removeCustomerDevice = async (deviceId, customerName) => {
+        async function removeCustomerDevice(deviceId, customerName) {
             if (!confirm(`هل أنت متأكد من حذف هذا الجهاز للعميل "${customerName}"؟\n\nسيتطلب من العميل إعادة التحقق في المرة القادمة.`)) {
                 return;
             }
@@ -402,7 +416,8 @@
                 console.error('Error removing device:', error);
                 showAlert('فشل حذف الجهاز', 'error');
             }
-        };
+        }
+        window.removeCustomerDevice = removeCustomerDevice;
 
         function showAlert(message, type) {
             const alert = document.getElementById('alertMessage');

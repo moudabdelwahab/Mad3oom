@@ -185,12 +185,28 @@ const RE_RULE      = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const RE_IMAGE     = /^\s{0,3}!\[([^\]]*)\]\(([^)\s]+)\)\s*$/;
 
 /** روابط مسموحة فقط: نسبي، أو http(s)، أو mailto/tel. لا javascript: ولا data:. */
-export function safeUrl(value) {
-    const url = String(value || '').trim();
-    if (!url) return '';
-    if (/^(?:https?:|mailto:|tel:)/i.test(url)) return url;
-    if (/^[/#]/.test(url)) return url;            // مسار داخلي أو مرساة
-    return '';
+export function safeUrl(value, { contact = false } = {}) {
+    // R-7أ: روابط/صور المدونة خارجية بطبيعتها (روابط مقال خارجية بـnofollow
+    // ورسالة تحقق الغلاف «https:// أو مسار داخلي») فيبقى أي مضيف https،
+    // وhttp و//host يُرقّيان إلى https (// خارجي صريح لا داخلي)،
+    // وuserinfo والشرطة العكسية والمسافة والاقتباس مرفوضة فلا /\evil
+    // متنكّرًا كداخلي. mailto/tel لروابط النص فقط (contact) لا للصور/الغلاف.
+    // العقد: ناتج مطبّع percent-encoded بلا اقتباس/مسافة/زاوية، والمصارف
+    // تُهرّبه بـescapeHtml أيضًا.
+    const url = String(value || '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!url || /[\s\\"'<>`]/.test(url)) return '';
+    if (contact && /^(?:mailto:[^@\s]+@[^@\s]+|tel:\+?[0-9][0-9-]*)$/i.test(url)) return url;
+    if ((url.startsWith('/') && !url.startsWith('//')) || url.startsWith('./') || url.startsWith('#')) {
+        return url; // مسار داخلي أو مرساة على نفس الأصل
+    }
+    let parsed;
+    try {
+        parsed = new URL(url.startsWith('//') ? `https:${url}` : url);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
 }
 
 /**
@@ -324,9 +340,14 @@ export function renderInline(text) {
 
     // النص هنا مهروب، فالقوس في [نص](رابط) لا يمكن أن يكون وسمًا.
     html = html.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
-        const url = safeUrl(href.replace(/&amp;/g, '&'));
+        const url = safeUrl(href.replace(/&amp;/g, '&'), { contact: true });
         if (!url) return label;
-        const external = /^https?:/i.test(url) && !url.includes('mad3oom');
+        let external = false;
+        try {
+            const host = new URL(url).hostname;
+            external = host !== 'mad3oom.com' && !host.endsWith('.mad3oom.com')
+                && host !== 'mad3oom.online' && !host.endsWith('.mad3oom.online');
+        } catch { /* داخلي/mailto/tel: ليس خارجيًا */ }
         const attrs = external ? ' target="_blank" rel="noopener noreferrer nofollow"' : '';
         return `<a href="${escapeHtml(url)}"${attrs}>${label}</a>`;
     });

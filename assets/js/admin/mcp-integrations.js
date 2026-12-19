@@ -58,6 +58,46 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
+// معرّفات حقيقية داخل خصائص HTML: قائمة سماح صارمة بدل الاكتفاء
+// بالهروب. القيم المعتمة (اسم أداة) تبقى esc في خاصية مقتبسة.
+function safeId(value) {
+    const v = String(value ?? '');
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(v) ? v : '';
+}
+
+// لون داخل style: esc يمنع كسر الخاصية لكنه لا يمنع حقن CSS
+// (red;position:fixed;inset:0). hex أو rgb/hsl عددي فقط.
+function safeColor(value) {
+    const v = String(value ?? '').trim();
+    if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?\s*(?:,\s*\d{1,3}(?:\.\d+)?%?\s*){2}(?:,\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    if (/^(?:rgb|hsl)a?\(\s*\d{1,3}(?:\.\d+)?(?:deg|%)?(?:\s+\d{1,3}(?:\.\d+)?%?){2}\s*(?:\/\s*(?:0|1|0?\.\d+|\d{1,3}%))?\s*\)$/i.test(v)) return v;
+    return '#64748b';
+}
+
+// R-7 بقايا: رابط توثيق خارجي بطبيعته (بذور الكتالوج https لأي مضيف)
+// فيبقى أي مضيف، لكن https فقط: http و//host يُرقّيان إلى https
+// (// خارجي صريح لا داخلي)، وuserinfo والشرطة العكسية والمسافة
+// والاقتباس مرفوضة، والنسبي العاري و../ مرفوضان، والداخلي / أو ./ فقط.
+// العقد: ناتج مطبّع percent-encoded بلا اقتباس/مسافة/زاوية، ويُهرَّب
+// أيضًا عند المصرف (سياق سمة) فلا كسر سمة من الناتج وحده.
+function sanitizeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned;
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
 function iconMarkup(entry) {
     if (entry?.icon) {
         return `<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">${entry.icon}</svg>`;
@@ -68,7 +108,8 @@ function iconMarkup(entry) {
 function statePill(state) {
     const spinner = state === UI_STATES.CONNECTING;
     const mark = spinner ? '<span class="mi-spin"></span>' : '<span class="mi-dot"></span>';
-    return `<span class="mi-pill s-${state}">${mark}${esc(STATE_LABEL[state] || state)}</span>`;
+    const cls = Object.values(UI_STATES).includes(state) ? state : 'unknown';
+    return `<span class="mi-pill s-${cls}">${mark}${esc(STATE_LABEL[state] || state)}</span>`;
 }
 
 function relTime(iso) {
@@ -142,19 +183,19 @@ function tileBody({ entry, server, isCatalog }) {
     if (state === UI_STATES.CONNECTING) {
         acts = '<button class="mi-btn" disabled>جارٍ الربط…</button>';
     } else if (isOn) {
-        acts = `<button class="mi-btn" data-mi="detail" data-id="${esc(server.id)}">إدارة</button>
-                <button class="mi-btn ghost" data-mi="test" data-id="${esc(server.id)}">اختبار</button>`;
+        acts = `<button class="mi-btn" data-mi="detail" data-id="${safeId(server.id)}">إدارة</button>
+                <button class="mi-btn ghost" data-mi="test" data-id="${safeId(server.id)}">اختبار</button>`;
     } else if (state === UI_STATES.ERROR) {
-        acts = `<button class="mi-btn primary" data-mi="error" data-id="${esc(server.id)}">عرض المشكلة</button>
-                <button class="mi-btn ghost" data-mi="detail" data-id="${esc(server.id)}">إدارة</button>`;
+        acts = `<button class="mi-btn primary" data-mi="error" data-id="${safeId(server.id)}">عرض المشكلة</button>
+                <button class="mi-btn ghost" data-mi="detail" data-id="${safeId(server.id)}">إدارة</button>`;
     } else if (state === UI_STATES.AUTH_REQUIRED) {
-        acts = `<button class="mi-btn primary" data-mi="authorize" data-id="${esc(server.id)}">إكمال التفويض</button>
-                <button class="mi-btn ghost" data-mi="detail" data-id="${esc(server.id)}">إدارة</button>`;
+        acts = `<button class="mi-btn primary" data-mi="authorize" data-id="${safeId(server.id)}">إكمال التفويض</button>
+                <button class="mi-btn ghost" data-mi="detail" data-id="${safeId(server.id)}">إدارة</button>`;
     } else if (isCatalog) {
-        acts = `<button class="mi-btn primary" data-mi="connect" data-key="${esc(entry.key)}">ربط</button>`;
+        acts = `<button class="mi-btn primary" data-mi="connect" data-key="${safeId(entry.key)}">ربط</button>`;
     } else {
-        acts = `<button class="mi-btn primary" data-mi="test" data-id="${esc(server.id)}">ربط</button>
-                <button class="mi-btn ghost" data-mi="detail" data-id="${esc(server.id)}">إدارة</button>`;
+        acts = `<button class="mi-btn primary" data-mi="test" data-id="${safeId(server.id)}">ربط</button>
+                <button class="mi-btn ghost" data-mi="detail" data-id="${safeId(server.id)}">إدارة</button>`;
     }
 
     const name = isCatalog ? entry.name : server.name;
@@ -164,7 +205,7 @@ function tileBody({ entry, server, isCatalog }) {
 
     return `<div class="mi-tile ${isOn ? 'is-connected' : ''}">
         <div class="mi-tile-top">
-            <div class="mi-logo" style="background:${esc(color)}">${glyph}</div>
+            <div class="mi-logo" style="background:${safeColor(color)}">${glyph}</div>
             <div style="min-width:0">
                 <div class="mi-name">${esc(name)}</div>
                 <div class="mi-desc">${esc(desc)}</div>
@@ -378,7 +419,7 @@ export function openServicePicker() {
       <div class="mi-mbody">
         <input class="mi-input" id="miPickSearch" type="search" placeholder="ابحث عن خدمة…" autocomplete="off">
         <div class="mi-chips" id="miPickCats">
-          ${MCP_CATALOG_CATEGORIES.map((c) => `<button type="button" class="mi-chip" data-cat="${esc(c.key)}">${esc(c.label)}</button>`).join('')}
+          ${MCP_CATALOG_CATEGORIES.map((c) => `<button type="button" class="mi-chip" data-cat="${safeId(c.key)}">${esc(c.label)}</button>`).join('')}
         </div>
         <div id="miPickBody"></div>
       </div>
@@ -402,9 +443,9 @@ export function openServicePicker() {
 function pickerCard({ key, serverId, name, desc, color, glyph, already }) {
     const attrs = already
         ? 'disabled'
-        : key ? `data-mi="pick" data-key="${esc(key)}"` : `data-mi="pick-server" data-id="${esc(serverId)}"`;
+        : key ? `data-mi="pick" data-key="${safeId(key)}"` : `data-mi="pick-server" data-id="${safeId(serverId)}"`;
     return `<button type="button" class="mi-pick" ${attrs}>
-        <span class="mi-logo" style="background:${esc(color || '#666')}">${glyph}</span>
+        <span class="mi-logo" style="background:${safeColor(color)}">${glyph}</span>
         <span class="mi-pick-txt">
             <span class="mi-pick-n">${esc(name)}${already ? ' <span class="mi-badge-soon">مربوط</span>' : ''}</span>
             <span class="mi-pick-d">${esc(desc || '')}</span>
@@ -513,24 +554,25 @@ function connectFlow(catalogKey) {
 
     const server = findConnectedServerForCatalogEntry(entry, servers);
     const ask = credentialAsk(entry, server);
+    const docsUrl = sanitizeUrl(entry.docs_url);
 
     const fieldsHtml = ask
         ? `<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--color-border,#eee)">
              <div class="mi-label" style="margin-bottom:.5rem">${esc(ask.title)}</div>
              ${ask.fields.map((f) => `
                <div class="mi-field">
-                 <label class="mi-label" for="${f.id}">${esc(f.label)}</label>
-                 <input class="mi-input" id="${f.id}" type="${f.type}" dir="ltr" autocomplete="off"
-                        placeholder="${esc(f.placeholder || '')}" aria-describedby="${f.id}Err">
-                 <p class="mi-fielderr" id="${f.id}Err" hidden></p>
+                 <label class="mi-label" for="${esc(f.id)}">${esc(f.label)}</label>
+                 <input class="mi-input" id="${esc(f.id)}" type="${esc(f.type)}" dir="ltr" autocomplete="off"
+                        placeholder="${esc(f.placeholder || '')}" aria-describedby="${esc(f.id)}Err">
+                 <p class="mi-fielderr" id="${esc(f.id)}Err" hidden></p>
                </div>`).join('')}
-             <div class="mi-hint">${esc(ask.hint)}${entry.docs_url ? ` <a href="${esc(entry.docs_url)}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}</div>
+             <div class="mi-hint">${esc(ask.hint)}${docsUrl ? ` <a href="${esc(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}</div>
            </div>`
         : `<div class="mi-note">لن نطلب منك أي إعداد تقني. سنفتح لك صفحة ${esc(entry.name)} لتوافق، ثم نكتشف الأدوات تلقائيًا.</div>`;
 
     openModal(`
       <div class="mi-mhead">
-        <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+        <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
         <div>
           <p class="mi-mtitle">ربط ${esc(entry.name)}</p>
           <p class="mi-msub">من يستطيع استخدام هذا الاتصال؟</p>
@@ -567,7 +609,7 @@ async function runConnect(entry, ask) {
 
     openModal(`
       <div class="mi-mhead">
-        <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+        <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
         <div><p class="mi-mtitle">ربط ${esc(entry.name)}</p><p class="mi-msub" id="miStepMsg">جارٍ التنفيذ…</p></div>
       </div>
       <div class="mi-mbody">
@@ -639,7 +681,7 @@ async function runConnect(entry, ask) {
         const info = explainError(err?.message);
         openModal(`
           <div class="mi-mhead">
-            <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+            <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
             <div><p class="mi-mtitle">${esc(entry.name)}</p><p class="mi-msub">لم يكتمل الربط</p></div>
             <button class="mi-x" data-mi-close aria-label="إغلاق">&times;</button>
           </div>
@@ -651,7 +693,7 @@ async function runConnect(entry, ask) {
             <details class="mi-details"><summary>عرض التفاصيل التقنية</summary><pre>${esc(info.detail)}</pre></details>
           </div>
           <div class="mi-mfoot">
-            <button class="mi-btn primary" data-mi="connect" data-key="${esc(entry.key)}">${esc(info.action)}</button>
+            <button class="mi-btn primary" data-mi="connect" data-key="${safeId(entry.key)}">${esc(info.action)}</button>
             <button class="mi-btn" data-mi-close>إغلاق</button>
           </div>`);
         await onChanged();
@@ -663,7 +705,7 @@ function showConnected(entry, serverId) {
     const count = Array.isArray(server?.tools) ? server.tools.length : 0;
     openModal(`
       <div class="mi-mhead">
-        <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+        <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
         <div><p class="mi-mtitle">تم الربط ✓</p><p class="mi-msub">${esc(entry.name)} جاهز للاستخدام.</p></div>
         <button class="mi-x" data-mi-close aria-label="إغلاق">&times;</button>
       </div>
@@ -676,7 +718,7 @@ function showConnected(entry, serverId) {
         <div class="mi-note">اكتُشفت الأدوات تلقائيًا ضمن دورة الربط.</div>
       </div>
       <div class="mi-mfoot">
-        <button class="mi-btn primary" data-mi="detail" data-id="${esc(serverId)}">عرض الأدوات</button>
+        <button class="mi-btn primary" data-mi="detail" data-id="${safeId(serverId)}">عرض الأدوات</button>
         <button class="mi-btn" data-mi-close>تم</button>
       </div>`);
 }
@@ -693,7 +735,7 @@ function detailPanel(serverId) {
 
     openModal(`
       <div class="mi-mhead">
-        <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+        <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
         <div><p class="mi-mtitle">${esc(server.name)}</p><p class="mi-msub">إدارة الاتصال</p></div>
         <button class="mi-x" data-mi-close aria-label="إغلاق">&times;</button>
       </div>
@@ -710,7 +752,7 @@ function detailPanel(serverId) {
         ${tools.length ? `<div class="mi-tools">${tools.map((t) => `
           <div class="mi-tool">
             <input type="checkbox" ${t.enabled === false ? '' : 'checked'}
-                   data-mi="toggle" data-conn="${esc(server.connection_id)}" data-tool="${esc(t.name)}"
+                   data-mi="toggle" data-conn="${safeId(server.connection_id)}" data-tool="${esc(t.name)}"
                    aria-label="تفعيل ${esc(t.name)}">
             <span class="mi-tool-n">${esc(t.name)}</span>
             <span class="mi-tool-d">${esc(t.description || '')}</span>
@@ -728,14 +770,14 @@ function detailPanel(serverId) {
               last_error: server.last_error || null,
           }, null, 2))}</pre>
           <div class="mi-hint">للتحكّم الكامل — الرابط، نوع النقل، الترويسات، متغيّرات البيئة، أوامر التشغيل — افتح الإعدادات الكاملة.</div>
-          <button class="mi-btn" data-mi="edit" data-id="${esc(server.id)}" style="margin-top:.6rem">فتح الإعدادات الكاملة</button>
+          <button class="mi-btn" data-mi="edit" data-id="${safeId(server.id)}" style="margin-top:.6rem">فتح الإعدادات الكاملة</button>
         </details>
       </div>
       <div class="mi-mfoot">
-        <button class="mi-btn" data-mi="test" data-id="${esc(server.id)}">اختبار الاتصال</button>
+        <button class="mi-btn" data-mi="test" data-id="${safeId(server.id)}">اختبار الاتصال</button>
         ${state === UI_STATES.AUTH_REQUIRED || state === UI_STATES.ERROR
-            ? `<button class="mi-btn" data-mi="authorize" data-id="${esc(server.id)}">إعادة الربط</button>` : ''}
-        <button class="mi-btn ghost danger" data-mi="disconnect" data-id="${esc(server.id)}" style="margin-inline-start:auto">فصل</button>
+            ? `<button class="mi-btn" data-mi="authorize" data-id="${safeId(server.id)}">إعادة الربط</button>` : ''}
+        <button class="mi-btn ghost danger" data-mi="disconnect" data-id="${safeId(server.id)}" style="margin-inline-start:auto">فصل</button>
       </div>`);
 }
 
@@ -747,7 +789,7 @@ function errorPanel(serverId) {
 
     openModal(`
       <div class="mi-mhead">
-        <div class="mi-logo" style="background:${esc(entry.brandColor || '#666')}">${iconMarkup(entry)}</div>
+        <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
         <div><p class="mi-mtitle">${esc(server.name)}</p><p class="mi-msub">آخر محاولة: ${esc(relTime(server.last_checked_at))}</p></div>
         <button class="mi-x" data-mi-close aria-label="إغلاق">&times;</button>
       </div>
@@ -759,8 +801,8 @@ function errorPanel(serverId) {
         <details class="mi-details"><summary>عرض التفاصيل التقنية</summary><pre>${esc(info.detail)}</pre></details>
       </div>
       <div class="mi-mfoot">
-        <button class="mi-btn primary" data-mi="authorize" data-id="${esc(server.id)}">${esc(info.action)}</button>
-        <button class="mi-btn" data-mi="detail" data-id="${esc(server.id)}">تفاصيل الاتصال</button>
+        <button class="mi-btn primary" data-mi="authorize" data-id="${safeId(server.id)}">${esc(info.action)}</button>
+        <button class="mi-btn" data-mi="detail" data-id="${safeId(server.id)}">تفاصيل الاتصال</button>
       </div>`);
 }
 

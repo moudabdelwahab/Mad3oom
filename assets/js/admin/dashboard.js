@@ -4,6 +4,52 @@ import { initSidebar } from './sidebar.js';
 import { fetchTicketStats, subscribeToTickets, subscribeToTicketReplies, updateTicketStatus, addTicketReply, fetchTicketReplies, closeTicketWithComment } from '/tickets-service.js';
 import { impersonateUser } from './admin-utils.js';
 
+// تهريب سياقي لكل حقل يتحكم فيه العميل قبل حقنه في innerHTML
+// (نصًا وسمةً): يهرب & < > " ' ويتعامل مع null/undefined.
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// سياسة URL صورة التذكرة R-7أ قبل إسنادها إلى src/href عبر خاصية DOM
+// (لذلك لا تُهرَّب HTML هنا؛ الناتج مطبّع): تخزين Supabase أو فاتورة
+// قديمة أو مسار داخلي فقط — التفاصيل في جسم الدالة.
+function sanitizeUrl(url) {
+    // R-7أ: مرفقات/صور التذاكر: المصادر المثبتة روابط Supabase Storage موقّعة/عامة
+    // (tickets-service/storage-urls) ورابط فاتورة قديم mad3oom.com/.online/invoice.html
+    // (migrations 005/051) ومسار داخلي. لا أي مضيف https بعد اليوم.
+    // العقد: ناتج مطبّع (percent-encoded، بلا اقتباس/مسافة/زاوية) يُسند كخاصية
+    // src/href فقط، لا يُحقن داخل HTML؛ التطبيع يجعله آمنًا حتى عند الإسناد.
+    // أي مضيف آخر أو مخطط آخر أو userinfo أو منفذ غير قياسي يُرفض؛
+    // //host خارجي صريح لا داخلي فيُرقّى https ويخضع لنفس القائمة،
+    // وhttp يُرقّى https (لا مصدر http مشروع مثبت)، والشرطة العكسية
+    // والمسافة والاقتباس مرفوضة في أي موضع فلا تجاوز /\evil.
+    if (!url || typeof url !== 'string') return '';
+    const cleaned = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+    if (!cleaned || /[\s\\"'<>`]/.test(cleaned)) return '';
+    if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
+        return cleaned; // مسار داخلي على نفس الأصل
+    }
+    let parsed;
+    try {
+        parsed = new URL(cleaned.startsWith('//') ? `https:${cleaned}` : cleaned);
+    } catch { return ''; }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+        || parsed.username || parsed.password || parsed.port) return '';
+    const isStorage = parsed.hostname === 'srnelrdpqkcntbgudyto.supabase.co'
+        && parsed.pathname.startsWith('/storage/v1/object/');
+    const isInvoice = (parsed.hostname === 'mad3oom.com' || parsed.hostname === 'mad3oom.online')
+        && parsed.pathname === '/invoice.html';
+    if (!isStorage && !isInvoice) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+}
+
 let user = null;
 let currentTicketId = null;
 let repliesSubscription = null;
@@ -29,15 +75,18 @@ async function renderTickets() {
         .order('created_at', { ascending: false })
         .limit(10); 
 
-    body.innerHTML = tickets?.map(t => `
+    body.innerHTML = tickets?.map(t => {
+        // قائمة سماح لجزء الـclass: أي حالة خارج المعروفة تصبح unknown
+        const statusClass = ['open', 'in-progress', 'resolved'].includes(t.status) ? t.status : 'unknown';
+        return `
         <tr>
-            <td>${t.profiles?.full_name || 'مستخدم'}</td>
-            <td>${t.title}</td>
-            <td><span class="status-badge status-${t.status}">${t.status}</span></td>
+            <td>${escapeHtml(t.profiles?.full_name || 'مستخدم')}</td>
+            <td>${escapeHtml(t.title)}</td>
+            <td><span class="status-badge status-${statusClass}">${escapeHtml(t.status)}</span></td>
             <td>${new Date(t.created_at).toLocaleDateString('ar-EG')}</td>
-            <td><button class="btn btn-primary btn-sm view-ticket-btn" data-id="${t.id}">عرض</button></td>
+            <td><button class="btn btn-primary btn-sm view-ticket-btn" data-id="${escapeHtml(t.id)}">عرض</button></td>
         </tr>
-    `).join('') || '<tr><td colspan="5">لا توجد تذاكر</td></tr>';
+    `; }).join('') || '<tr><td colspan="5">لا توجد تذاكر</td></tr>';
 
     document.querySelectorAll('.view-ticket-btn').forEach(btn => {
         btn.onclick = () => openTicketModal(btn.dataset.id);
@@ -78,13 +127,16 @@ async function openTicketModal(ticketId) {
     const statusMap = { 'open': 'مفتوحة', 'in-progress': 'قيد التنفيذ', 'resolved': 'محلولة' };
     const statusEl = document.getElementById('modalTicketStatus');
     statusEl.innerText = statusMap[ticket.status] || ticket.status;
-    statusEl.className = `detail-value status-badge status-${ticket.status}`;
+    // قائمة سماح لجزء الـclass: أي حالة خارج المعروفة تصبح unknown
+    const statusClass = ['open', 'in-progress', 'resolved'].includes(ticket.status) ? ticket.status : 'unknown';
+    statusEl.className = `detail-value status-badge status-${statusClass}`;
 
     const imgContainer = document.getElementById('modalTicketImageContainer');
-    if (ticket.image_url) {
+    const safeImageUrl = sanitizeUrl(ticket.image_url);
+    if (safeImageUrl) {
         imgContainer.style.display = 'block';
-        document.getElementById('modalTicketImage').src = ticket.image_url;
-        document.getElementById('modalTicketImageLink').href = ticket.image_url;
+        document.getElementById('modalTicketImage').src = safeImageUrl;
+        document.getElementById('modalTicketImageLink').href = safeImageUrl;
     } else {
         imgContainer.style.display = 'none';
     }
@@ -131,10 +183,10 @@ async function loadReplies(ticketId) {
             return `
                 <div class="reply-item ${typeClass}">
                     <div class="reply-header">
-                        <span style="font-weight:700;">${r.profiles?.full_name || 'مستخدم'} ${typeLabel}</span>
+                        <span style="font-weight:700;">${escapeHtml(r.profiles?.full_name || 'مستخدم')} ${typeLabel}</span>
                         <span>${new Date(r.created_at).toLocaleString('ar-EG', {hour:'2-digit', minute:'2-digit', day:'numeric', month:'short'})}</span>
                     </div>
-                    <div class="reply-content">${r.message}</div>
+                    <div class="reply-content">${escapeHtml(r.message)}</div>
                 </div>
             `;
         }).join('');

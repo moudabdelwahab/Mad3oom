@@ -117,6 +117,18 @@
         import { impersonateUser } from './assets/js/admin/admin-utils.js';
         import { fetchTicketStats, subscribeToTickets } from './tickets-service.js';
 
+        // تهريب سياقي لكل حقل يتحكم فيه العميل قبل حقنه في innerHTML
+        // (نصًا وسمةً): يهرب & < > " ' ويتعامل مع null/undefined.
+        function escapeHtml(value) {
+            if (value === null || value === undefined) return '';
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         async function init() {
             const user = await requireAuth('admin');
             if (!user) return;
@@ -143,28 +155,35 @@
                 .order('created_at', { ascending: false });
 
             document.getElementById('admTicketsBody').innerHTML = tickets?.map(t => {
-                const ratingHtml = t.rating ? `<div class="rating-stars">${'★'.repeat(t.rating)}${'☆'.repeat(5-t.rating)}</div>` : '<span style="color:#999; font-size:0.8rem;">لا يوجد</span>';
+                const rating = Math.max(0, Math.min(5, Number(t.rating) || 0));
+                const ratingHtml = rating ? `<div class="rating-stars">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</div>` : '<span style="color:#999; font-size:0.8rem;">لا يوجد</span>';
                 const statusLabel = t.status === 'open' ? 'مفتوحة' : (t.status === 'resolved' ? 'محلولة' : 'قيد التنفيذ');
-                
+                // قائمة سماح لجزء الـclass: أي حالة خارج المعروفة تصبح unknown
+                const statusClass = ['open', 'in-progress', 'resolved'].includes(t.status) ? t.status : 'unknown';
+
                 return `
                 <tr>
                     <td>
-                        <div style="font-weight:700;">${t.profiles?.full_name || 'مستخدم ضيف'}</div>
-                        <div style="font-size:0.75rem; color:#666;">${t.profiles?.email || 'بدون بريد'}</div>
+                        <div style="font-weight:700;">${escapeHtml(t.profiles?.full_name || 'مستخدم ضيف')}</div>
+                        <div style="font-size:0.75rem; color:#666;">${escapeHtml(t.profiles?.email || 'بدون بريد')}</div>
                     </td>
                     <td>
-                        <div style="font-weight:600;">${t.title}</div>
-                        <div style="font-size:0.75rem; color:#888; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${t.description}</div>
+                        <div style="font-weight:600;">${escapeHtml(t.title)}</div>
+                        <div style="font-size:0.75rem; color:#888; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(t.description)}</div>
                     </td>
-                    <td><span class="status-badge status-${t.status}">${statusLabel}</span></td>
+                    <td><span class="status-badge status-${statusClass}">${statusLabel}</span></td>
                     <td>${ratingHtml}</td>
                     <td>${new Date(t.created_at).toLocaleDateString('ar-EG')}</td>
                     <td style="display:flex; gap:0.5rem;">
-                        <button class="btn btn-primary" onclick="impersonateUser('${t.user_id}')">عرض</button>
-                        ${t.chat_session_id ? `<a href="/admin/inbox.html?session=${encodeURIComponent(t.chat_session_id)}" class="btn btn-outline">المحادثة</a>` : ''}
+                        <button class="btn btn-primary impersonate-btn" data-user-id="${escapeHtml(t.user_id)}">عرض</button>
+                        ${t.chat_session_id ? `<a href="/admin/inbox.html?session=${escapeHtml(encodeURIComponent(t.chat_session_id))}" class="btn btn-outline">المحادثة</a>` : ''}
                     </td>
                 </tr>
             `}).join('') || '<tr><td colspan="6">لا توجد تذاكر</td></tr>';
+
+            document.querySelectorAll('.impersonate-btn').forEach(btn => {
+                btn.onclick = () => impersonateUser(btn.dataset.userId);
+            });
             
             const stats = await fetchTicketStats();
             document.getElementById('admTotal').textContent = stats.total;
