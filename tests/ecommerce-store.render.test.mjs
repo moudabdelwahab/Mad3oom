@@ -165,17 +165,16 @@ async function openDashboard(fx, hash = '', opts) {
 
 /* ── الاشتراكات ─────────────────────────────────────────────────────────── */
 
-// 162: باقة المتاجر المنفصلة أُلغيت — مزاياها في بطاقة الفائقة، وبلا بطاقة ولا زر لها.
-test('لا بطاقة باقة متاجر: بطاقة الفائقة تسرد مزايا المتجر، وجدول المقارنة يشملها', { skip: !chromiumPath }, async () => {
+// T1 (C08): Shopify مؤجل ولا يُسوَّق ضمن أي باقة — بلا بطاقة متاجر وبلا مزايا Shopify في الفائقة أو جدول المقارنة.
+test('لا بطاقة باقة متاجر: Shopify غير مسوّق في بطاقة الفائقة ولا جدول المقارنة', { skip: !chromiumPath }, async () => {
     const { page, context, errors } = await open(customerFx(), '/subscriptions.html');
     await page.waitForSelector('.pricing-card[data-plan="ultimate"]');
     assert.equal(await page.locator('.pricing-card[data-plan="store"]').count(), 0);
     assert.equal(await page.locator('[data-plan-btn="store"]').count(), 0);
     const ult = await page.locator('.pricing-card[data-plan="ultimate"]').innerText();
-    assert.match(ult, /ربط متجر Shopify/);
-    assert.match(ult, /دعم المتاجر/);
-    const row = page.locator('.comparison-table tbody tr', { hasText: 'متاجر Shopify' });
-    assert.match(await row.innerText(), /مشمول في الفائقة/);
+    assert.doesNotMatch(ult, /Shopify/);
+    assert.doesNotMatch(ult, /دعم المتاجر/);
+    assert.equal(await page.locator('.comparison-table tbody tr', { hasText: 'متاجر Shopify' }).count(), 0);
     assert.deepEqual(errors, []);
     await context.close();
 });

@@ -78,7 +78,7 @@ export const BILLING_LABELS = {
 
 // وسائل الدفع المتاحة لطلب الاشتراك
 // كل وسيلة غير "gateway" تعتبر "تحويل خارجي": تتطلب إثبات (صورة/PDF) إلزامي
-// ومراجعة من فريق الدعم خلال ساعة كحد أقصى.
+// ومراجعة من فريق الدعم خلال ساعات الدعم المعلنة دون موعد مضمون.
 export const PAYMENT_METHODS = [
     'bank_transfer',
     'cash_wallet',
@@ -90,10 +90,10 @@ export const PAYMENT_METHOD_LABELS = {
     bank_transfer: 'تحويل بنكي',
     cash_wallet: 'محفظة كاش',
     instapay: 'إنستاباي',
-    gateway: 'بوابة دفع إلكترونية (داخلية)'
+    gateway: 'بوابة دفع إلكترونية (داخلية) — غير متاحة حاليًا'
 };
 
-// وسائل التحويل الخارجي (كلها بتتطلب إثبات + مراجعة خلال ساعة)، مقابل
+// وسائل التحويل الخارجي (كلها بتتطلب إثبات + مراجعة يدوية)، مقابل
 // "gateway" اللي هي الوسيلة الداخلية الوحيدة ومش بتتطلب إثبات حاليًا.
 export const EXTERNAL_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m !== 'gateway');
 
@@ -123,7 +123,7 @@ function assertValidBillingCycle(billingCycle) {
  */
 function assertValidPaymentMethod(paymentMethod) {
     if (!paymentMethod || !PAYMENT_METHODS.includes(paymentMethod)) {
-        throw new Error('يجب اختيار وسيلة الدفع (تحويل بنكي خارجي أو بوابة دفع داخلية) قبل إرسال طلب الاشتراك.');
+        throw new Error('يجب اختيار وسيلة الدفع (تحويل بنكي أو إنستاباي أو محفظة كاش) قبل إرسال طلب الاشتراك. لا توجد بوابة دفع إلكترونية في مدعوم حاليًا.');
     }
 }
 
@@ -289,10 +289,10 @@ export async function createSubscriptionTicket(plan, billingCycle, options = {})
 
         const ticketTitle = `${isUpgrade ? 'طلب ترقية ودمج الباقة' : (isRenewal ? 'طلب تجديد اشتراك' : 'طلب اشتراك')} - ${planLabel} (${billingLabel})`;
 
-        // طلبات التحويل الخارجي تُراجَع خلال ساعة كحد أقصى؛ المهلة نفسها
+        // طلبات التحويل الخارجي تُراجَع يدويًا خلال ساعات الدعم؛ المهلة نفسها
         // يضعها الخادم على التذكرة، والسطر هنا للفريق وهو يقرأها.
         if (EXTERNAL_PAYMENT_METHODS.includes(paymentMethod)) {
-            description += `\n\n⚠️ طلب تحويل خارجي (${paymentMethodLabel}) - يجب مراجعته وتأكيده أو رفضه خلال ساعة كحد أقصى من فريق الدعم.`;
+            description += `\n\nطلب تحويل خارجي (${paymentMethodLabel}) - يُراجَع من فريق الدعم خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.`;
         }
 
         // التذكرة والطلب في نداء واحد على الخادم (migrations/069).

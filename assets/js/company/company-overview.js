@@ -105,7 +105,7 @@ export function gettingStartedSteps({ membersCount = 0, customersCount = 0, isSt
         { key: 'ticket', title: 'افتح أول تذكرة', text: 'تواصل مع فريق مدعوم بأول طلب دعم.', page: 'support', done: n(platformTicketsCount) > 0 }
     ];
     if (isStoreAccount) {
-        steps.splice(2, 0, { key: 'store', title: 'اربط متجرك', text: 'أكمل ربط متجر Shopify لتصل بياناته إلى الدعم.', page: 'shopify', done: false });
+        steps.splice(2, 0, { key: 'store', title: 'حالة تكامل Shopify', text: 'تكامل Shopify غير متاح حاليًا، ولا يُسوَّق ضمن أي باقة حتى إعلان إتاحته رسميًا.', page: 'shopify', done: false });
     }
     return steps;
 }

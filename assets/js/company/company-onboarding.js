@@ -178,7 +178,7 @@ export function openAccountTypeModal(lastRequest = null) {
                                           { disabled: pending, badge: pending && !pendingStore ? pendingBadge : '' })}
                 ${option('ecommerce_store', 'متجر إلكتروني', pendingStore
                     ? `طلب حساب المتجر «${escapeHtml(lastRequest.company_name)}» لدى فريق الإدارة الآن، وسنُخطرك فور البت فيه.`
-                    : 'لمتاجر Shopify: لوحة متجر بطلبات عملائك وعملائك ومنتجاتك داخل الدعم. تراجع الإدارة الطلب، ثم تشترك في الباقة الفائقة وتربط متجرك.',
+                    : 'تكامل Shopify غير متاح حاليًا، ولا يُسوَّق ضمن أي باقة حتى إعلان إتاحته رسميًا.',
                     { disabled: pending, badge: pendingStore ? pendingBadge : '' })}
             </div>
             ${rejected ? `
@@ -232,7 +232,7 @@ export function openCompanyModal({ plan = null, billingCycle = null, lastRequest
                 <h3 style="margin:0 0 0.25rem; font-size:1.15rem; font-weight:800;">${isStore ? 'بيانات المتجر' : 'بيانات الشركة'}</h3>
                 <p style="margin:0 0 1.25rem; font-size:0.85rem; color:var(--color-text-secondary); line-height:1.7;">
                     ${isStore
-                        ? 'أدخل البيانات القانونية لمتجرك. يراجعها فريق الإدارة، وعند الموافقة يصير حسابك حساب متجر إلكتروني بلوحة متجر. بعدها تشترك في الباقة الفائقة وتربط Shopify — لا يُربط أي متجر من هذا النموذج.'
+                        ? 'أدخل البيانات القانونية لمتجرك. يراجعها فريق الإدارة، وعند الموافقة يصير حسابك حساب متجر إلكتروني بلوحة متجر. تكامل Shopify غير متاح حاليًا، ولا يُسوَّق ضمن أي باقة حتى إعلان إتاحته رسميًا. لا يُربط أي متجر من هذا النموذج.'
                         : `أدخل البيانات القانونية الأساسية لشركتك. يراجعها فريق الإدارة، وعند الموافقة
                     يتحوّل حسابك إلى حساب شركة وتظهر لك لوحة الشركة.`}
                 </p>

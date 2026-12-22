@@ -96,12 +96,12 @@ export function cycleProgress(startIso, endIso, now = new Date()) {
  */
 const FEATURE_ROWS = [
     { key: 'tickets', label: 'تذاكر الدعم الشهرية', values: { free: '20 تذكرة', support: '300 تذكرة', ultimate: 'غير محدودة', bundle: 'غير محدودة', whatsapp: '20 تذكرة' } },
-    { key: 'chat', label: 'المحادثة مع الدعم', values: { free: 'ساعات العمل', support: '24/7', ultimate: '24/7', bundle: '24/7', whatsapp: 'ساعات العمل' } },
+    { key: 'chat', label: 'المحادثة مع الدعم', values: { free: 'الأحد–الخميس، 9ص–6م', support: 'الأحد–الخميس، 9ص–6م', ultimate: 'الأحد–الخميس، 9ص–6م', bundle: 'الأحد–الخميس، 9ص–6م', whatsapp: 'الأحد–الخميس، 9ص–6م' } },
     { key: 'subdomain', label: 'نطاق فرعي مجاني', values: { free: false, support: true, ultimate: true, bundle: true, whatsapp: false } },
     { key: 'members', label: 'أعضاء الفريق', values: { free: '1', support: 'حتى 25 عضوًا', ultimate: 'حتى 25 عضوًا', bundle: 'حتى 25 عضوًا', whatsapp: '1' } },
     { key: 'api', label: 'مفاتيح API', values: { free: false, support: true, ultimate: true, bundle: true, whatsapp: false } },
     { key: 'stats', label: 'الإحصائيات المتقدمة وسجل النشاط', values: { free: false, support: true, ultimate: true, bundle: true, whatsapp: false } },
-    { key: 'priority', label: 'الدعم الأولوي', values: { free: false, support: true, ultimate: '24/7', bundle: '24/7', whatsapp: false } },
+    { key: 'priority', label: 'الدعم الأولوي', values: { free: false, support: true, ultimate: 'الأحد–الخميس، 9ص–6م', bundle: 'الأحد–الخميس، 9ص–6م', whatsapp: false } },
     { key: 'whatsapp', label: 'واتساب بيزنس', values: { free: false, support: false, ultimate: 'مشمول — حتى إشعار آخر', bundle: true, whatsapp: true }, onlyIfIncluded: true }
 ];
 

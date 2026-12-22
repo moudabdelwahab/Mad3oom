@@ -321,7 +321,7 @@ test('فرد + تحويل بنكي + PDF ⇒ الطلب يتسجّل والإث�
     assert.equal(dialogs.length, 1);
     assert.match(dialogs[0], /تم إرسال طلب الاشتراك بنجاح/);
     assert.match(dialogs[0], /#1121/);
-    assert.match(dialogs[0], /سيتم مراجعة إثبات التحويل/);
+    assert.match(dialogs[0], /يُراجَع طلبك من فريق الدعم خلال ساعات الدعم/);
     assert.deepEqual(errors, []);
     await context.close();
 });

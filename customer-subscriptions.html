@@ -217,14 +217,14 @@
 
 
         <!-- وضع Pi (mainnet.mad3oom.com) فقط -->
-        <div class="pi-strip" role="note">
+        <div class="pi-strip" role="note" hidden style="display:none !important">
             <div class="pi-strip-mark" aria-hidden="true">
                 <svg viewBox="0 0 56 56"><circle class="track" cx="28" cy="28" r="25"/><circle class="ring" cx="28" cy="28" r="25" pathLength="100"/></svg>
                 <span>π</span>
             </div>
             <div class="pi-strip-text">
-                <strong>ادفع اشتراكك بالـPi</strong>
-                <p>بيتفعّل أول ما الدفعة تتأكد، وفاتورتك بتوصلك في تذكرة الاشتراك.</p>
+                <strong>الدفع بـ Pi Network متوقف مؤقتًا</strong>
+                <p>الدفع بـ Pi Network متوقف مؤقتًا وغير متاح حاليًا. الدفع المتاح يدوي بالتحويل مع إرفاق الإثبات، ويُفعَّل الاشتراك بعد مراجعة الإدارة.</p>
             </div>
         </div>
 
@@ -234,7 +234,7 @@
             <span class="toggle-option" data-period="yearly">سنوي</span>
         </div>
 
-        <p class="launch-offer-banner">* أسعار الإطلاق سارية لمدة 6 أشهر أو حتى الوصول للعدد المستهدف من العملاء، أيهما أقرب</p>
+        <p class="launch-offer-banner">الأسعار المعروضة هي الأسعار الحالية وقت الاشتراك، وتظهر في صفحة الاشتراكات قبل تأكيد الطلب.</p>
 
         <!-- Pricing Cards: الخطط من subscription_plans (بالجنيه)، والواتساب مخفي حاليًا -->
         <div class="pricing-grid">
@@ -270,7 +270,6 @@
                     <span class="old-price" data-monthly="1849" data-yearly="13249">1,849</span>
                 </div>
                 <span class="discount-badge"></span>
-                <span class="limited-time" style="margin-top:0.5rem;">* عرض إطلاق لفترة محدودة</span>
                 <ul class="plan-features">
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>300 تذكرة دعم شهريًا</span></li>
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>نطاق فرعي مجاني</span></li>
@@ -293,13 +292,12 @@
                     <span class="old-price" data-monthly="3949" data-yearly="30099">3,949</span>
                 </div>
                 <span class="discount-badge"></span>
-                <span class="limited-time" style="margin-top:0.5rem;">* عرض إطلاق لفترة محدودة</span>
                 <ul class="plan-features">
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>تذاكر دعم غير محدودة</span></li>
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>كل مزايا الخطة المتقدمة</span></li>
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>نطاق فرعي مجاني</span></li>
                     <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>مفاتيح API وأعضاء فريق</span></li>
-                    <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>دعم أولوية 24/7</span></li>
+                    <li class="feature"><svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>دعم أولوية خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر)</span></li>
                 </ul>
                 <button class="btn btn-primary btn-full" data-plan-btn="ultimate">اشترك الآن</button>
             </div>
@@ -317,12 +315,12 @@
                 </thead>
                 <tbody>
                     <tr><td>تذاكر الدعم الشهرية</td><td>20 تذكرة</td><td>300 تذكرة</td><td><span class="check">✓ غير محدودة</span></td></tr>
-                    <tr><td>المحادثة مع الدعم</td><td>ساعات العمل فقط</td><td>24/7</td><td>24/7</td></tr>
+                    <tr><td>المحادثة مع الدعم</td><td>الأحد–الخميس، 9ص–6م</td><td>الأحد–الخميس، 9ص–6م</td><td>الأحد–الخميس، 9ص–6م</td></tr>
                     <tr><td>نطاق فرعي مجاني</td><td><span class="cross">✗</span></td><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr>
                     <tr><td>عدد أعضاء الفريق</td><td>1</td><td>حتى 25 عضوًا</td><td>حتى 25 عضوًا</td></tr>
                     <tr><td>مفاتيح API</td><td><span class="cross">✗</span></td><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr>
                     <tr><td>الإحصائيات المتقدمة وسجل نشاط الفريق</td><td><span class="cross">✗</span></td><td><span class="check">✓</span></td><td><span class="check">✓</span></td></tr>
-                    <tr><td>الدعم الأولوي</td><td><span class="cross">✗</span></td><td><span class="check">✓</span></td><td><span class="check">✓ 24/7</span></td></tr>
+                    <tr><td>الدعم الأولوي</td><td><span class="cross">✗</span></td><td><span class="check">✓</span></td><td><span class="check">✓ الأحد–الخميس، 9ص–6م</span></td></tr>
                 </tbody>
             </table>
         </div>

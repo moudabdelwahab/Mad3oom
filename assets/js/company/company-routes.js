@@ -72,7 +72,7 @@ export const COMPANY_GROUPS = Object.freeze([
     {
         // 118/119: لحسابات المتاجر الإلكترونية وحدها (ctx.store)
         key: 'store', label: 'المتجر',
-        description: 'ربط متجرك في Shopify، وطلبات العملاء وسياقها في الدعم، وإدارة المنتجات والطلبات والمخزون، ومتابعة الإرجاع والاستبدال والإلغاء.',
+        description: 'تكامل Shopify غير متاح حاليًا، ولا يُسوَّق ضمن أي باقة حتى إعلان إتاحته رسميًا. طلبات العملاء وسياقها في الدعم، وإدارة المنتجات والطلبات والمخزون، ومتابعة الإرجاع والاستبدال والإلغاء.',
         pages: ['storeOverview', 'shopify', 'storeOrders', 'storeManage', 'storeRequests', 'storeReports']
     },
     {

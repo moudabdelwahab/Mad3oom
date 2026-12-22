@@ -419,7 +419,7 @@ async function updatePlanButtonsState(activePlan) {
 /**
  * يفتح مودال اختيار وسيلة الدفع (إلزامي) قبل إرسال طلب اشتراك/تجديد.
  * - تحويل بنكي خارجي: يتطلب إرفاق صورة/PDF لإثبات التحويل (إلزامي)، ومراجعته
- *   من فريق الدعم خلال ساعة كحد أقصى.
+ *   من فريق الدعم خلال ساعات الدعم المعلنة دون موعد مضمون.
  * - بوابة دفع داخلية: لا يتطلب أي مرفق حاليًا (لحد ما تُفعّل البوابة فعليًا).
  * @returns {Promise<{paymentMethod: string, paymentReference: string, proofFile: File|null}|null>}
  *          null لو العميل ألغى العملية.
@@ -448,15 +448,15 @@ function openPaymentMethodModal(piOffer = null) {
             </p>
 
             <div id="pmMethodsList">
-                ${PAYMENT_METHODS.map((method, idx) => `
+                ${PAYMENT_METHODS.filter((method) => method !== 'gateway').map((method, idx) => `
                     <label style="display:flex; align-items:flex-start; gap:0.6rem; padding:0.85rem; border:2px solid var(--color-border); border-radius:0.75rem; margin-bottom:0.6rem; cursor:pointer;" data-method-option="${method}">
                         <input type="radio" name="pm_method" value="${method}" ${idx === 0 ? 'checked' : ''} style="margin-top:0.2rem;">
                         <span>
                             <strong>${PAYMENT_METHOD_LABELS[method]}</strong>
                             <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-top:0.2rem;">
                                 ${EXTERNAL_PAYMENT_METHODS.includes(method)
-                                    ? 'تحويل خارجي - يتطلب إرفاق صورة أو PDF لإثبات التحويل. ستتم المراجعة خلال ساعة كحد أقصى.'
-                                    : 'قيد الإضافة حاليًا. سيتم إرسال طلبك وسيتواصل معك فريق الدعم لإتمام الدفع.'}
+                                    ? 'تحويل خارجي - يتطلب إرفاق صورة أو PDF لإثبات التحويل. بعد إرفاق الإثبات يُراجَع طلبك من فريق الدعم خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.'
+                                    : 'لا توجد بوابة دفع إلكترونية في مدعوم حاليًا.'}
                             </div>
                         </span>
                     </label>
@@ -567,7 +567,7 @@ function piOptionHtml(offer) {
     const amount = `${Number(offer.amount).toLocaleString('ar-EG', { maximumFractionDigits: 7 })} π`;
     const disabled = !offer.available;
     return `
-        <label style="display:flex; align-items:flex-start; gap:0.6rem; padding:0.85rem; border:2px solid var(--color-border); border-radius:0.75rem; margin-bottom:0.6rem; cursor:${disabled ? 'not-allowed' : 'pointer'}; opacity:${disabled ? '0.6' : '1'};" data-method-option="${PI_METHOD}">
+        <label hidden style="display:none !important;" data-method-option="${PI_METHOD}">
             <input type="radio" name="pm_method" value="${PI_METHOD}" ${disabled ? 'disabled' : ''} style="margin-top:0.2rem;">
             <span>
                 <strong>Pi Network — ${amount}</strong>
@@ -751,11 +751,11 @@ async function handleSubscribe(plan, buttonEl) {
         if (account.asCompany) await linkSubscriptionToMyCompany(result.subscription?.id);
 
         const reviewNote = EXTERNAL_PAYMENT_METHODS.includes(paymentInfo.paymentMethod)
-            ? '\n\nسيتم مراجعة إثبات التحويل خلال ساعة كحد أقصى.'
+            ? '\n\nبعد إرفاق إثبات التحويل يُراجَع طلبك من فريق الدعم خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.'
             : '';
         alert(isUpgrade
             ? `تم إرسال طلب الترقية بنجاح!\n\nرقم التذكرة: #${result.ticket.ticket_number}\nالمبلغ المطلوب: ${formatMoney(result.subscription?.upgrade_amount ?? quote.amount_due, quote.currency)}\n\nلن تتغيّر باقتك قبل تأكيد الدفع من فريق الدعم.${reviewNote}`
-            : `تم إرسال طلب الاشتراك بنجاح!\n\nرقم التذكرة: #${result.ticket.ticket_number}\n\nسيتم التواصل معك قريباً من فريق الدعم للموافقة على طلبك.${reviewNote}`);
+            : `تم إرسال طلب الاشتراك بنجاح!\n\nرقم التذكرة: #${result.ticket.ticket_number}\n\nسيصلك إشعار عند تأكيد طلبك أو رفضه.${reviewNote}`);
 
         await loadSubscriptionStatus();
     } catch (error) {
@@ -818,9 +818,9 @@ async function handleRenew() {
         await linkSubscriptionToMyCompany(result.subscription?.id);
 
         const reviewNote = EXTERNAL_PAYMENT_METHODS.includes(paymentInfo.paymentMethod)
-            ? '\n\nسيتم مراجعة إثبات التحويل خلال ساعة كحد أقصى.'
+            ? '\n\nبعد إرفاق إثبات التحويل يُراجَع طلبك من فريق الدعم خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.'
             : '';
-        alert(`تم إرسال طلب التجديد بنجاح!\n\nرقم التذكرة: #${result.ticket.ticket_number}\n\nسيتم التواصل معك قريباً من فريق الدعم للموافقة على طلبك.${reviewNote}`);
+        alert(`تم إرسال طلب التجديد بنجاح!\n\nرقم التذكرة: #${result.ticket.ticket_number}\n\nسيصلك إشعار عند تأكيد طلبك أو رفضه.${reviewNote}`);
 
         await loadSubscriptionStatus();
     } catch (error) {

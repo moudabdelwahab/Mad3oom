@@ -2048,15 +2048,15 @@ function paymentFieldsHtml() {
     return `
         <div style="margin-bottom:1rem;">
             <p style="font-size:.85rem; font-weight:700; margin:0 0 .4rem;">وسيلة الدفع</p>
-            ${PAYMENT_METHODS.map((method, idx) => `
+            ${PAYMENT_METHODS.filter((method) => method !== 'gateway').map((method, idx) => `
                 <label style="display:flex; align-items:flex-start; gap:.6rem; padding:.85rem; border:2px solid var(--color-border); border-radius:.75rem; margin-bottom:.6rem; cursor:pointer;" data-method-option="${escapeHtml(method)}">
                     <input type="radio" name="co_pay_method" value="${escapeHtml(method)}" ${idx === 0 ? 'checked' : ''} style="margin-top:.2rem;">
                     <span>
                         <strong>${escapeHtml(PAYMENT_METHOD_LABELS[method])}</strong>
                         <span style="display:block; font-size:.8rem; color:var(--color-text-secondary); margin-top:.2rem;">
                             ${EXTERNAL_PAYMENT_METHODS.includes(method)
-                                ? 'تحويل خارجي — يتطلب إرفاق صورة أو PDF لإثبات التحويل. ستتم المراجعة خلال ساعة كحد أقصى.'
-                                : 'سيتواصل معك فريق الدعم لإتمام الدفع.'}
+                                ? 'تحويل خارجي — يتطلب إرفاق صورة أو PDF لإثبات التحويل. بعد إرفاق إثبات التحويل يُراجَع طلبك من فريق الدعم خلال ساعات العمل المعلنة (الأحد إلى الخميس، 09:00–18:00 بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.'
+                                : 'لا توجد بوابة دفع إلكترونية في مدعوم حاليًا.'}
                         </span>
                     </span>
                 </label>`).join('')}
@@ -2299,7 +2299,7 @@ async function onRenewSubscription(btn) {
         });
         if (result.subscription?.id) await linkSubscriptionToCompany(result.subscription.id);
         const reviewNote = EXTERNAL_PAYMENT_METHODS.includes(renewal.paymentMethod)
-            ? '\n\nسيتم مراجعة إثبات التحويل خلال ساعة كحد أقصى.' : '';
+            ? '\n\nبعد إرفاق إثبات التحويل يُراجَع طلبك من فريق الدعم خلال ساعات العمل المعلنة (الأحد إلى الخميس، 09:00–18:00 بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.' : '';
         ui.showAlert('تم إرسال طلب التجديد',
             `رقم التذكرة: #${result.ticket?.ticket_number ?? '—'}\n\nسيتم التواصل معك قريبًا من فريق الدعم للموافقة على طلبك.${reviewNote}`, 'success');
         const refreshed = await refreshDashboardPayload();
@@ -2344,7 +2344,7 @@ async function onChangePlan(btn) {
             if (result.subscription?.id) await linkSubscriptionToCompany(result.subscription.id);
             const amount = result.subscription?.upgrade_amount ?? change.quote.amount_due;
             const reviewNote = EXTERNAL_PAYMENT_METHODS.includes(payment.paymentMethod)
-                ? '\n\nسيتم مراجعة إثبات التحويل خلال ساعة كحد أقصى.' : '';
+                ? '\n\nبعد إرفاق إثبات التحويل يُراجَع طلبك من فريق الدعم خلال ساعات العمل المعلنة (الأحد إلى الخميس، 09:00–18:00 بتوقيت مصر)، ويصلك إشعار عند التأكيد أو الرفض. لا يوجد موعد مضمون للمراجعة ما لم يُعلن داخل حسابك.' : '';
             ui.showAlert('تم إرسال طلب الترقية',
                 `رقم التذكرة: #${result.ticket?.ticket_number ?? '—'}\nالمبلغ المطلوب: ${formatMoney(amount, change.quote.currency)}\n\nلن تتغيّر باقتك قبل تأكيد الدفع من فريق الدعم.${reviewNote}`, 'success');
         } else {
