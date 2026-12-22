@@ -27,7 +27,7 @@ import {
     subscriptionActions, pendingRequestFor, quoteCodeMessage
 } from '/assets/js/company/subscription-model.js';
 import {
-    createSubscriptionTicket, getPlanPrices, getChangeQuote, submitDowngradeRequest,
+    createSubscriptionTicket, assertValidProofFile, getPlanPrices, getChangeQuote, submitDowngradeRequest,
     PAYMENT_METHODS, PAYMENT_METHOD_LABELS, EXTERNAL_PAYMENT_METHODS
 } from '/whatsapp-subscription-service.js';
 import { formatMoney } from '/assets/js/plan-pricing-model.js';
@@ -796,6 +796,7 @@ async function configureTeamTickets() {
         team: {
             canStatus: controls.canStatus,
             canAssign: controls.canAssign,
+            canReply: controls.canReply,
             assignees: controls.assignees,
             statusOptions: TEAM_STATUS_OPTIONS,
             setStatus: setCompanyTicketStatus,
@@ -2063,7 +2064,7 @@ function paymentFieldsHtml() {
         </div>
         <div id="coProofField" style="margin-bottom:1rem;">
             <label style="display:block; font-size:.85rem; font-weight:700; margin-bottom:.4rem;">صورة أو PDF لإثبات التحويل <span style="color:#e11d48;">*</span></label>
-            <input type="file" id="coProofInput" accept="image/*,application/pdf" style="width:100%;">
+            <input type="file" id="coProofInput" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" style="width:100%;">
         </div>
         <div style="margin-bottom:1rem;">
             <label style="display:block; font-size:.85rem; font-weight:700; margin-bottom:.4rem;">رقم/مرجع التحويل (اختياري)</label>
@@ -2086,10 +2087,8 @@ function readPaymentFields(box) {
         const input = box.querySelector('#coProofInput');
         proofFile = input?.files?.[0] || null;
         if (!proofFile) return showError(`إرفاق صورة أو PDF لإثبات التحويل إلزامي لوسيلة "${PAYMENT_METHOD_LABELS[selected]}".`);
-        const isImage = proofFile.type?.startsWith('image/');
-        const isPdf = proofFile.type === 'application/pdf';
-        if (!isImage && !isPdf) return showError('الملف يجب أن يكون صورة أو PDF فقط.');
-        if (proofFile.size > 8 * 1024 * 1024) return showError('حجم الملف كبير جدًا. الحد الأقصى 8 ميجابايت.');
+        try { assertValidProofFile(selected, proofFile); }
+        catch (e) { return showError(e.message); }
     }
     return {
         paymentMethod: selected,

@@ -7,6 +7,7 @@ import {
     PAYMENT_METHOD_LABELS,
     EXTERNAL_PAYMENT_METHODS,
     createSubscriptionTicket,
+    assertValidProofFile,
     getSubscriptionStatus,
     renewSubscription,
     subscribeToSubscriptionUpdates,
@@ -468,7 +469,7 @@ function openPaymentMethodModal(piOffer = null) {
 
             <div id="pmProofField" style="margin-bottom:1rem;">
                 <label style="display:block; font-size:0.85rem; font-weight:700; margin-bottom:0.4rem;">صورة أو PDF لإثبات التحويل <span style="color:#e11d48;">*</span></label>
-                <input type="file" id="pmProofInput" accept="image/*,application/pdf" style="width:100%;">
+                <input type="file" id="pmProofInput" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" style="width:100%;">
             </div>
 
             <div style="margin-bottom:1rem;">
@@ -538,15 +539,10 @@ function openPaymentMethodModal(piOffer = null) {
                     errorEl.style.display = 'block';
                     return;
                 }
-                const isImage = proofFile.type && proofFile.type.startsWith('image/');
-                const isPdf = proofFile.type === 'application/pdf';
-                if (!isImage && !isPdf) {
-                    errorEl.textContent = 'الملف يجب أن يكون صورة أو PDF فقط.';
-                    errorEl.style.display = 'block';
-                    return;
-                }
-                if (proofFile.size > 8 * 1024 * 1024) {
-                    errorEl.textContent = 'حجم الملف كبير جدًا. الحد الأقصى 8 ميجابايت.';
+                try {
+                    assertValidProofFile(selected, proofFile);
+                } catch (e) {
+                    errorEl.textContent = e.message;
                     errorEl.style.display = 'block';
                     return;
                 }

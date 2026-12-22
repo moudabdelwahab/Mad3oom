@@ -25,8 +25,11 @@
  *   assets/js/customer/portal-ui.js           حالات التحميل/الفراغ/الخطأ
  */
 
-import { fetchUserTickets, fetchMemberTickets, fetchTicketReplies, addTicketReply, reopenTicket, closeTicket }
-    from '/tickets-service.js';
+import {
+    fetchUserTickets, fetchMemberTickets, fetchTicketReplies, addTicketReply, reopenTicket, closeTicket,
+    fetchTicketAttachments, uploadTicketAttachment, validateTicketAttachmentFile,
+    TICKET_ATTACHMENT_ACCEPT, TICKET_ATTACHMENT_HINT
+} from '/tickets-service.js';
 import {
     TICKET_VIEWS, statusInfo, applyTicketView, countByView, availableActions
 } from '/assets/js/customer/ticket-view-model.js';
@@ -107,6 +110,23 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
     const el = (id) => document.getElementById(id);
     const container = () => el(spec.containerId);
     const uid = (suffix) => `${spec.key}Ticket${suffix}`;
+
+    /**
+     * هل يظهر منتقي المرفقات؟ بلا وضع فريق (مالك الشركة/عميل البوابة) الردّ
+     * نفسه متاح أصلًا فيظهر معه. في وضع فريق 098 لا يظهر إلا بصلاحية
+     * tickets.reply صراحة (team.canReply) — غيابها = لا منتقي (fail-closed)،
+     * والقاعدة تنفّذ الصلاحية عند الرفع في كل الأحوال.
+     */
+    const canAttach = () => !team || team.canReply === true;
+
+    /**
+     * هل يظهر نموذج الرد نفسه؟ في وضع فريق 098 الرد العلني يشترط
+     * tickets.reply (مع العرض قبلها في القاعدة) — صاحب العرض فقط
+     * (view/view_assigned بلا reply) لا يرى نموذجًا سيُرفض عند إرساله،
+     * بل تنبيهًا صريحًا. خارج وضع الفريق (مالك/بوابة) كما كان.
+     * الإخفاء تجربة استخدام؛ الإنفاذ في RLS عند الرد والرفع معًا.
+     */
+    const canReplyForm = () => !team || team.canReply === true;
 
     /** يرجع true عند نجاح القراءة فقط — ملخّص النظرة العامة لا يعرض أصفارًا لقراءة فشلت. */
     async function load({ focusTicketId = null, search = null } = {}) {
@@ -282,6 +302,9 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
 
             <div id="${uid('Replies')}"></div>
 
+            <div id="${uid('Attachments')}"></div>
+
+            ${canReplyForm() ? `
             <form id="${uid('ReplyForm')}" class="company-form">
                 <div class="form-field is-full">
                     <label for="${uid('ReplyText')}">${spec.canCreate ? 'إضافة ردّ' : 'الردّ على العميل'}</label>
@@ -293,6 +316,15 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
                     <p class="field-error" id="${uid('ReplyError')}" hidden></p>
                 </div>
 
+                ${canAttach() ? `
+                <div class="form-field is-full">
+                    <label for="${uid('AttachFiles')}">إرفاق ملفات مع الردّ (اختياري)</label>
+                    <input type="file" id="${uid('AttachFiles')}" class="form-control" multiple
+                           accept="${escapeHtml(TICKET_ATTACHMENT_ACCEPT)}">
+                    <p class="panel-subtitle">${escapeHtml(TICKET_ATTACHMENT_HINT)}</p>
+                    <p class="panel-subtitle" id="${uid('AttachStatus')}" role="status" aria-live="polite" hidden></p>
+                </div>` : ''}
+
                 <p class="field-error" id="${uid('StatusError')}" role="alert" hidden></p>
 
                 <div class="company-form-actions">
@@ -302,10 +334,13 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
                     ${!team && actions.canClose ? `
                     <button type="button" class="btn btn-secondary" id="${uid('CloseBtn')}">إغلاق التذكرة</button>` : ''}
                 </div>
-            </form>
+            </form>` : `
+            <p class="company-notice" id="${uid('ReplyViewOnly')}" role="status">
+                صلاحيتك على هذه التذكرة للعرض فقط — لا يمكنك الرد عليها أو إرفاق ملفات بها.
+            </p>`}
             ${team ? teamControlsHtml(ticket) : ''}`;
 
-        await renderReplies(ticketId);
+        await Promise.all([renderReplies(ticketId), renderAttachments(ticketId)]);
         // سياق ووكومرس/سلة/دفترة لتذاكر العملاء فقط؛ القاعدة تقرر من يراه
         if (spec.showsCustomer) renderTicketIntegrations(el(uid('Integrations')), ticketId);
         el(uid('ReplyForm'))?.addEventListener('submit', (e) => onReply(e, ticketId));
@@ -362,6 +397,58 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
         }
     }
 
+    /** حجم ملف بصيغة عربية مقروءة. */
+    function attachmentSize(bytes) {
+        const size = Number(bytes);
+        if (!Number.isFinite(size) || size <= 0) return '';
+        if (size < 1024) return `${size} بايت`;
+        if (size < 1048576) return `${Math.round(size / 1024)} كيلوبايت`;
+        return `${(size / 1048576).toFixed(1)} ميجابايت`;
+    }
+
+    /**
+     * قائمة مرفقات التذكرة في التفاصيل. الروابط موقّعة قصيرة الأجل من
+     * fetchTicketAttachments (وعند فشل التوقيع file_url = null فيظهر الاسم
+     * نصًّا بلا رابط — لا رجوع خام أبدًا). لا نرسم رابطًا إلا http(s).
+     */
+    async function renderAttachments(ticketId) {
+        const box = el(uid('Attachments'));
+        if (!box) return;
+
+        let attachments = [];
+        try {
+            attachments = (await fetchTicketAttachments(ticketId)) || [];
+        } catch (err) {
+            console.error(`[CompanyTickets:${spec.key}] attachments:`, err?.message || err);
+            box.innerHTML = `
+                <h3 class="panel-title">المرفقات</h3>
+                <p class="field-error" role="alert">تعذّر تحميل المرفقات. حدّث الصفحة وحاول مرة أخرى.</p>`;
+            return;
+        }
+
+        box.innerHTML = `
+            <h3 class="panel-title">المرفقات</h3>
+            ${attachments.length ? `
+            <ul class="company-sub-list">
+                ${attachments.map(a => {
+                    const url = typeof a.file_url === 'string' && /^https?:\/\//i.test(a.file_url)
+                        ? a.file_url : null;
+                    const name = escapeHtml(a.file_name || 'ملف');
+                    const meta = [attachmentSize(a.file_size), formatDate(a.created_at)]
+                        .filter(Boolean).join(' · ');
+                    return `
+                    <li class="company-sub">
+                        <div class="company-sub-main">
+                            <p class="company-sub-plan">${url
+                                ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${name}</a>`
+                                : name}</p>
+                            ${meta ? `<p class="company-sub-dates">${escapeHtml(meta)}</p>` : ''}
+                        </div>
+                    </li>`;
+                }).join('')}
+            </ul>` : '<p class="panel-subtitle">لا مرفقات على هذه التذكرة بعد.</p>'}`;
+    }
+
     async function renderReplies(ticketId) {
         const box = el(uid('Replies'));
         if (!box) return;
@@ -410,16 +497,36 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
 
     async function onReply(event, ticketId) {
         event.preventDefault();
+        // دفاع إضافي: النموذج مخفي أصلًا عن صاحب العرض فقط، ولو وصل
+        // حدث إرسال بأي طريق فلا ردّ ولا رفع بلا tickets.reply.
+        if (!canReplyForm()) return;
         const input = el(uid('ReplyText'));
         const error = el(uid('ReplyError'));
         const btn = el(uid('ReplyBtn'));
+        const fileInput = canAttach() ? el(uid('AttachFiles')) : null;
+        const attachStatus = el(uid('AttachStatus'));
+        const files = fileInput ? [...(fileInput.files || [])] : [];
         const message = input.value.trim();
 
         error.hidden = true;
+        if (attachStatus) attachStatus.hidden = true;
         if (message.length < 2) {
             error.textContent = 'اكتب ردًّا أولًا';
             error.hidden = false;
             return;
+        }
+
+        // فحص الملفات قبل إنشاء الرد: ملف مرفوض الحجم/النوع يوقف الإرسال
+        // كله برسالة عربية، فلا يُحفظ ردّ ثم يفاجأ المستخدم بفشل مرفقاته
+        // ولا يضطر لإعادة إرسال الرد نفسه.
+        for (const file of files) {
+            try {
+                validateTicketAttachmentFile(file);
+            } catch (err) {
+                error.textContent = err?.message || 'أحد الملفات المختارة غير صالح.';
+                error.hidden = false;
+                return;
+            }
         }
 
         const original = btn.textContent;
@@ -427,11 +534,44 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
         btn.textContent = 'جارٍ الإرسال…';
 
         try {
-            await addTicketReply(ticketId, message, false, { autoTransition: spec.autoTransition });
+            const reply = await addTicketReply(ticketId, message, false, { autoTransition: spec.autoTransition });
             input.value = '';
+
+            // الرفع بعد الرد ومرتبط به (reply_id) وبمسار عمق 3 يوافق
+            // سياسة 098 لفريق الشركة (و030 لغيره). متسلسل حتى يكون
+            // التقدّم والخطأ لكل ملف واضحين باسمه.
+            const failures = [];
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                if (attachStatus) {
+                    attachStatus.textContent = `جارٍ رفع الملف ${i + 1} من ${files.length}: «${file.name}»…`;
+                    attachStatus.hidden = false;
+                }
+                btn.textContent = `جارٍ رفع المرفقات (${i + 1}/${files.length})…`;
+                try {
+                    await uploadTicketAttachment(ticketId, file, reply?.id || null, { companyPath: true });
+                } catch (err) {
+                    failures.push(`تعذّر رفع «${file.name}»: ${err?.message || 'حاول مرة أخرى.'}`);
+                }
+            }
+
             // الحالة قد تتغيّر بالردّ (إعادة فتح)، فنعيد القراءة من المصدر
             tickets = await loadRows();
             render();
+
+            if (failures.length) {
+                // الردّ حُفظ فعلًا — نقول ذلك صراحة ونسمّي كل ملف فشل،
+                // في موضعه بعد إعادة الرسم حتى لا تضيع الرسالة.
+                const status = el(uid('AttachStatus'));
+                const text = `تم إرسال الردّ، لكن ${failures.length} من ${files.length} مرفق لم يُرفع. ${failures.join(' ')}`;
+                if (status) {
+                    status.textContent = text;
+                    status.hidden = false;
+                }
+                ui?.showToast?.(text, 'error');
+            } else if (files.length) {
+                ui?.showToast?.(`تم إرسال الردّ ورفع ${files.length} مرفق.`, 'success');
+            }
         } catch (err) {
             // الفشل يظل رسالة في مكانه — بلا أي تحويل
             error.textContent = err?.message || 'تعذّر إرسال الردّ. حاول مرة أخرى.';
@@ -545,7 +685,11 @@ export function createTicketStream(stream, { userId, onNewTicket, keep = null } 
     }
 
     // rows() تسمح للتقارير بقراءة نفس الصفوف المعروضة، بلا جلب ثانٍ
-    /** 098: مصدر الصفوف وأدوات الفريق بعد قراءة الصلاحيات من القاعدة. */
+    /**
+     * 098: مصدر الصفوف وأدوات الفريق بعد قراءة الصلاحيات من القاعدة.
+     * team.canReply يعكس صلاحية tickets.reply: بدونه لا يظهر منتقي
+     * المرفقات لأعضاء الفريق (انظر canAttach).
+     */
     function configure({ load: loader = null, team: teamTools = null } = {}) {
         source = loader;
         team = teamTools;

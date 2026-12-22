@@ -38,6 +38,8 @@ import {
     fetchTicketRating,
     submitTicketRating,
     uploadTicketAttachment,
+    validateTicketAttachmentFile,
+    TICKET_ATTACHMENT_ACCEPT,
     reopenTicket,
     closeTicket
 } from './tickets-service.js';
@@ -2182,6 +2184,35 @@ function meter(percent, tone = '') {
     const attachmentsInput = document.getElementById('userTicketAttachments');
     const attachmentsChips = document.getElementById('ticketAttachmentsChips');
 
+    // تضييق منتقي الملفات للأنواع المعتمدة فقط (قرار المالك 2026-12-22):
+    // قيمة accept في HTML أوسع (image/* و.log) — تُستبدل هنا من نفس قائمة
+    // الحارس، فلا يُعرَض GIF/SVG/HEIC/BMP/LOG أصلًا في نافذة الاختيار.
+    if (attachmentsInput) attachmentsInput.accept = TICKET_ATTACHMENT_ACCEPT;
+
+    const ATTACHMENT_TYPES_AR =
+        'PNG، JPG، JPEG، WEBP، PDF، DOC، DOCX، XLS، XLSX، PPT، PPTX، TXT، CSV';
+
+    // فحص ملف مرفق قبل إضافته/قبل إنشاء التذكرة: حد العميل الأشد 5MB
+    // أولًا، ثم حارس tickets-service (الامتداد + مطابقة MIME). أي رفض
+    // يرمي رسالة عربية تسمّي الأنواع المسموحة والحد الفعلي هنا (5MB)،
+    // لا حد الحارس العام (10MB) حتى لا تتضارب الرسالة مع الحد المطبَّق.
+    function validateCustomerAttachment(file) {
+        if (file && typeof file.size === 'number' && file.size > MAX_ATTACHMENT_BYTES) {
+            throw new Error(
+                `الملف «${file.name}» أكبر من الحد المسموح (5 ميجابايت) ولم يُضَف. ` +
+                `الأنواع المسموحة: ${ATTACHMENT_TYPES_AR}.`
+            );
+        }
+        try {
+            validateTicketAttachmentFile(file);
+        } catch {
+            throw new Error(
+                `نوع الملف «${file?.name || 'غير معروف'}» غير مسموح ولم يُضَف. ` +
+                `الأنواع المسموحة: ${ATTACHMENT_TYPES_AR}، والحد الأقصى 5 ميجابايت للملف الواحد.`
+            );
+        }
+    }
+
     function renderAttachmentChips() {
         if (!attachmentsChips) return;
         attachmentsChips.innerHTML = pendingAttachments.map((file, index) => `
@@ -2197,8 +2228,10 @@ function meter(percent, tone = '') {
                 ui.showToast(`الحد الأقصى ${MAX_ATTACHMENTS} ملفات`, 'warning');
                 break;
             }
-            if (file.size > MAX_ATTACHMENT_BYTES) {
-                ui.showToast(`الملف "${file.name}" أكبر من 5 ميجابايت ولم يُضَف`, 'warning');
+            try {
+                validateCustomerAttachment(file);
+            } catch (err) {
+                ui.showToast(err.message, 'warning', 6000);
                 continue;
             }
             pendingAttachments.push(file);
@@ -2239,6 +2272,19 @@ function meter(percent, tone = '') {
             hasError = true;
         }
         if (hasError) return;
+
+        // إعادة فحص كل المرفقات المعلّقة قبل إنشاء التذكرة: ملف غير صالح
+        // يُلغي الإنشاء بالكامل هنا، فلا تُنشأ تذكرة ثم يفشل رفع مرفقها.
+        if (cx.allow_ticket_attachments && pendingAttachments.length) {
+            for (const file of pendingAttachments) {
+                try {
+                    validateCustomerAttachment(file);
+                } catch (err) {
+                    ui.showToast(err.message, 'warning', 6000);
+                    return;
+                }
+            }
+        }
 
         if (settings.limits?.prevent_duplicate_tickets) {
             const normalized = title.toLowerCase();

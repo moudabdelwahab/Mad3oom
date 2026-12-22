@@ -1,5 +1,5 @@
 import { supabase } from './api-config.js';
-import { signedUrl, signedUrls, toObjectPath, SIGNED_URL_TTL } from './storage-urls.js';
+import { toObjectPath, SIGNED_URL_TTL } from './storage-urls.js';
 import { logActivity } from './activity-service.js';
 import { trackEmpActivity } from '/assets/js/emp-activity.js';
 import { createNotification } from './notifications-service.js';
@@ -551,14 +551,18 @@ export async function addTicketReply(ticketId, message, isInternal = false, { au
     const user = await getCurrentUser();
     if (!user) throw new Error('User not authenticated');
 
-    const { error } = await supabase
+    // نرجع صف الرد المُدخل (id على الأقل) حتى يستطيع المستدعي ربط مرفقات
+    // بالرد الذي أنشأه للتو. متوافق رجعيًا: المستدعون القائمون يتجاهلون القيمة.
+    const { data: insertedReply, error } = await supabase
         .from('ticket_replies')
         .insert({
             ticket_id: ticketId,
             user_id: user.id,
             message: message,
             is_internal: isInternal
-        });
+        })
+        .select('id')
+        .single();
 
     if (error) throw error;
 
@@ -647,6 +651,8 @@ export async function addTicketReply(ticketId, message, isInternal = false, { au
     await logActivity('ticket_reply', { ticket_id: ticketId, is_internal: isInternal });
     // نشاط موظف (emp_ops) — best-effort، وبلا أثر إن لم تكن الصفحة مهيأة.
     trackEmpActivity('ticket_reply', { entityType: 'ticket', entityId: ticketId });
+
+    return insertedReply;
 }
 
 /**
@@ -815,21 +821,131 @@ export async function removeTagFromTicket(ticketId, tagId) {
 
 /* ==================== مرفقات متعددة ==================== */
 
+/** حد حجم مرفق التذكرة الواحد (10MB) — يعكس حد الـbucket في القاعدة. */
+export const TICKET_ATTACHMENT_MAX_BYTES = 10485760;
+
+/**
+ * الامتدادات المسموحة لمرفقات التذاكر وأنواع MIME المقبولة لكل امتداد.
+ * SVG/HTML/ZIP والملفات التنفيذية مستبعدة عمدًا (قرار المالك 2026-12-22).
+ * هذا حارس عميل للتجربة فقط — الإنفاذ الحقيقي في القاعدة (حد الـbucket
+ * وسياسات RLS)، فلا يُعتمد عليه وحده أمنيًا.
+ */
+export const TICKET_ATTACHMENT_TYPES = Object.freeze({
+    png: ['image/png'],
+    jpg: ['image/jpeg'],
+    jpeg: ['image/jpeg'],
+    webp: ['image/webp'],
+    pdf: ['application/pdf'],
+    doc: ['application/msword'],
+    docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    xls: ['application/vnd.ms-excel'],
+    xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+    ppt: ['application/vnd.ms-powerpoint'],
+    pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    txt: ['text/plain'],
+    // بعض الأنظمة تُبلّغ CSV بنوع Excel القديم
+    csv: ['text/csv', 'application/vnd.ms-excel']
+});
+
+/** قيمة accept لحقل اختيار الملفات — من نفس القائمة أعلاه، بلا نسخة ثانية. */
+export const TICKET_ATTACHMENT_ACCEPT = Object.keys(TICKET_ATTACHMENT_TYPES)
+    .map(ext => `.${ext}`).join(',');
+
+/** نص تلميح عربي موحّد للواجهات: الحد والأنواع المسموحة. */
+export const TICKET_ATTACHMENT_HINT =
+    'الحد الأقصى 10 ميجابايت للملف الواحد. الأنواع المسموحة: PNG، JPG، JPEG، WEBP، PDF، DOC، DOCX، XLS، XLSX، PPT، PPTX، TXT، CSV.';
+
+/**
+ * فحص حجم/نوع ملف مرفق قبل الرفع. يرمي خطأ عربيًا واضحًا عند الرفض.
+ * الامتداد إلزامي من القائمة؛ نوع MIME إن أبلغه المتصفح يجب أن يطابق
+ * الامتداد (النوع الفارغ يُقبل اعتمادًا على الامتداد وحده).
+ */
+export function validateTicketAttachmentFile(file) {
+    const name = String(file?.name || '');
+    if (!file || typeof file.size !== 'number' || file.size <= 0) {
+        throw new Error(`الملف «${name || 'غير معروف'}» فارغ أو غير صالح. اختر ملفًا آخر.`);
+    }
+    if (file.size > TICKET_ATTACHMENT_MAX_BYTES) {
+        throw new Error(`الملف «${name}» أكبر من الحد المسموح (10 ميجابايت). اختر ملفًا أصغر.`);
+    }
+    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+    const allowedMimes = TICKET_ATTACHMENT_TYPES[ext];
+    if (!allowedMimes) {
+        throw new Error(`نوع الملف «${name}» غير مسموح. ${TICKET_ATTACHMENT_HINT}`);
+    }
+    const mime = String(file.type || '').split(';')[0].trim().toLowerCase();
+    if (mime && !allowedMimes.includes(mime)) {
+        throw new Error(`نوع الملف «${name}» (${mime}) لا يطابق امتداده وغير مسموح. ${TICKET_ATTACHMENT_HINT}`);
+    }
+}
+
+/**
+ * توقيع روابط مرفقات التذاكر بتنزيل قسري: خيار download في
+ * createSignedUrl(s) يجعل التخزين يقدّم الكائن بـ
+ * Content-Disposition: attachment، فلا يُعرض محتوى مرفق مضلّل النوع
+ * (تنفيذي/SVG/HTML أُعيدت تسميته) داخل المتصفح على أصل التخزين.
+ * هذا تخفيف تقديم لا فحص محتوى — فحص magic-byte متابعة مجدولة موثقة.
+ * التوقيع نفسه يمر بـRLS على storage.objects كما كان؛ وفشل أي عنصر
+ * يعيد null له وحده بلا رجوع خام (نفس عقد storage-urls.js، وdownload
+ * غير متاح في مساعداتها فالتوقيع هنا مباشرة لمرفقات التذاكر فقط).
+ */
+async function signedAttachmentUrl(path) {
+    if (!path) return null;
+    const { data, error } = await supabase.storage.from('tickets')
+        .createSignedUrl(path, SIGNED_URL_TTL, { download: true });
+    if (error) {
+        console.warn(`[tickets-service] تعذّر توقيع مرفق tickets/${path}:`, error.message);
+        return null;
+    }
+    return data?.signedUrl ?? null;
+}
+
+async function signedAttachmentUrls(values) {
+    const paths = values.map(v => toObjectPath('tickets', v));
+    const wanted = paths.filter(Boolean);
+    if (wanted.length === 0) return paths.map(() => null);
+
+    const { data, error } = await supabase.storage.from('tickets')
+        .createSignedUrls(wanted, SIGNED_URL_TTL, { download: true });
+    if (error) {
+        console.warn('[tickets-service] تعذّر توقيع دفعة مرفقات:', error.message);
+        return paths.map(() => null);
+    }
+
+    const byPath = new Map();
+    (data ?? []).forEach((row, i) => {
+        const key = row?.path ?? wanted[i];
+        if (key) byPath.set(key, row?.signedUrl ?? null);
+    });
+    return paths.map(p => (p ? (byPath.get(p) ?? null) : null));
+}
+
 /**
  * رفع مرفق واحد للتذكرة (يُستدعى مرة لكل ملف عند اختيار عدة ملفات)
  * يخزن الملف في bucket "tickets" الموجود مسبقاً، ويربطه بصف في ticket_attachments.
+ *
+ * companyPath=true لمسار فريق الشركة: المسار بعمق 3
+ * `${user.id}/${ticketId}/<file>` ليتوافق مع سياسة 098
+ * (company_team_ticket_upload: foldername[1] = auth.uid() وفحص صلاحية
+ * الرد على التذكرة في foldername[2] عبر storage_ticket_id) — بلا أي
+ * تخفيف لسياسات RLS. المسار الافتراضي بعمق 2 كما كان للأدمن/العميل.
  */
-export async function uploadTicketAttachment(ticketId, file, replyId = null) {
+export async function uploadTicketAttachment(ticketId, file, replyId = null, { companyPath = false } = {}) {
     const user = await getCurrentUser();
     if (!user) throw new Error('User not authenticated');
 
+    validateTicketAttachmentFile(file);
+
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `${ticketId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
+    const fileName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
+    const path = companyPath
+        ? `${user.id}/${ticketId}/${fileName}`
+        : `${ticketId}/${fileName}`;
 
     const { error: uploadError } = await supabase.storage.from('tickets').upload(path, file, {
         cacheControl: '3600',
         upsert: false,
-        contentType: file.type || undefined
+        contentType: TICKET_ATTACHMENT_TYPES[file.name.split('.').pop().toLowerCase()]?.[0] || undefined
     });
     if (uploadError) throw uploadError;
 
@@ -852,16 +968,29 @@ export async function uploadTicketAttachment(ticketId, file, replyId = null) {
             file_path: path,
             file_name: file.name,
             file_size: file.size,
-            mime_type: file.type || null,
+            mime_type: TICKET_ATTACHMENT_TYPES[file.name.split('.').pop().toLowerCase()]?.[0] || null,
             uploaded_by: user.id
         })
         .select()
         .single();
 
-    if (error) throw error;
+    if (error) {
+        // تنظيف يتيم: الملف رُفع للتخزين لكن صفّه لم يُدخل، فلا نترك
+        // كائنًا بلا صف يشير إليه. best-effort — فشل التنظيف لا يحجب
+        // الخطأ الأصلي عن المستدعي.
+        try {
+            const { error: cleanupError } = await supabase.storage.from('tickets').remove([path]);
+            if (cleanupError) {
+                console.error('Failed to remove orphan ticket attachment object:', cleanupError);
+            }
+        } catch (cleanupErr) {
+            console.error('Failed to remove orphan ticket attachment object:', cleanupErr);
+        }
+        throw error;
+    }
 
     // الرد يحمل رابطًا صالحًا للعرض فورًا، بنفس اسم الحقل الذي تقرؤه الواجهات.
-    return { ...data, file_url: await signedUrl('tickets', data.file_path) };
+    return { ...data, file_url: await signedAttachmentUrl(data.file_path) };
 }
 
 /**
@@ -894,7 +1023,7 @@ export async function fetchTicketAttachments(ticketId) {
     const rows = data || [];
     if (rows.length === 0) return rows;
 
-    const signed = await signedUrls('tickets', rows.map(r => r.file_path || r.file_url), SIGNED_URL_TTL);
+    const signed = await signedAttachmentUrls(rows.map(r => r.file_path || r.file_url));
     return rows.map((r, i) => {
         if (signed[i]) return { ...r, file_url: signed[i] };
         const stored = typeof r.file_url === 'string' ? r.file_url.trim() : '';

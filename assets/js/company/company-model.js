@@ -376,7 +376,7 @@ export const TEAM_STATUS_OPTIONS = Object.freeze([
  * المفتاح مطفأ أو قبل 098: لا شيء (يبقى القسم كما كان: تذاكر التابعين للمالك).
  */
 export function teamTicketControls(payload) {
-    const off = { enabled: false, companyId: null, canStatus: false, canAssign: false, assignees: [] };
+    const off = { enabled: false, companyId: null, canStatus: false, canAssign: false, canReply: false, assignees: [] };
     if (!payload || payload.enabled !== true || !payload.company_id) return off;
     const perms = payload.permissions || {};
     return {
@@ -384,6 +384,7 @@ export function teamTicketControls(payload) {
         companyId: String(payload.company_id),
         canStatus: perms['tickets.status'] === true,
         canAssign: perms['tickets.assign'] === true,
+        canReply: perms['tickets.reply'] === true,
         assignees: Array.isArray(payload.assignees)
             ? payload.assignees.filter(a => a && a.id).map(a => ({ id: String(a.id), name: String(a.name || '—') }))
             : []

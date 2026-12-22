@@ -55,7 +55,7 @@
 
 import { supabase } from '/api-config.js';
 import { createNotification } from '/notifications-service.js';
-import { uploadTicketAttachment } from '/tickets-service.js';
+import { uploadTicketAttachment, validateTicketAttachmentFile } from '/tickets-service.js';
 import { PLAN_LABELS as CATALOG_LABELS } from '/assets/js/plan-pricing-model.js';
 
 // 'ultimate' (الخطة الفائقة) من migrations/063. واتساب والشاملة باقيتان هنا لأن
@@ -97,9 +97,21 @@ export const PAYMENT_METHOD_LABELS = {
 // "gateway" اللي هي الوسيلة الداخلية الوحيدة ومش بتتطلب إثبات حاليًا.
 export const EXTERNAL_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m !== 'gateway');
 
-// أنواع الملفات المسموح بها كإثبات تحويل، وحجمها الأقصى
-const PROOF_ALLOWED_MIME_PREFIXES = ['image/'];
-const PROOF_ALLOWED_MIME_EXACT = ['application/pdf'];
+// أنواع الملفات المسموح بها كإثبات تحويل، وحجمها الأقصى.
+// إثبات التحويل صورة أو PDF فقط، ومن الأنواع المعتمدة للمرفقات حصرًا
+// (قرار المالك 2026-12-22): PNG/JPG/JPEG/WEBP/PDF — لا GIF/SVG/HEIC/BMP
+// ولا أي image/* عام. القبول السابق لأي image/ كان يمرّر تلك الأنواع ثم
+// يرفضها حارس الرفع بعد إنشاء الطلب فيُلغى الطلب؛ الآن تُرفض قبل الإنشاء.
+export const PROOF_ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'pdf'];
+
+/** قيمة accept لحقل اختيار إثبات التحويل — تستخدمها الواجهات بدل image/*. */
+export const PROOF_FILE_ACCEPT =
+    '.png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf';
+
+/** نص تلميح/رفض عربي موحّد: الأنواع المسموحة وحد الإثبات الأشد (8MB). */
+export const PROOF_FILE_HINT =
+    'الأنواع المسموحة لإثبات التحويل: PNG، JPG، JPEG، WEBP، PDF، والحد الأقصى 8 ميجابايت.';
+
 const PROOF_MAX_SIZE_BYTES = 8 * 1024 * 1024; // 8MB
 
 // مهلة الساعة لمراجعة التحويل الخارجي يضعها الخادم على تذكرة الطلب (069).
@@ -130,25 +142,43 @@ function assertValidPaymentMethod(paymentMethod) {
 /**
  * لو وسيلة الدفع "تحويل بنكي خارجي"، إرفاق صورة أو PDF لإثبات التحويل إلزامي.
  * وسيلة "بوابة الدفع الداخلية" لسه مش شرط ليها إثبات (لحد ما تتفعّل فعليًا).
+ *
+ * يُستدعى في أول createSubscriptionTicket قبل أي إنشاء (تذكرة/طلب)،
+ * فالملف غير الصالح يُلغي العملية بالكامل ولا يترك طلبًا يُلغى بعد إنشائه.
+ * مُصدَّرة لتناديها الواجهات عند اختيار الملف قبل الإرسال أصلًا.
  */
-function assertValidProofFile(paymentMethod, proofFile) {
+export function assertValidProofFile(paymentMethod, proofFile) {
     if (!EXTERNAL_PAYMENT_METHODS.includes(paymentMethod)) return;
 
     if (!proofFile) {
-        throw new Error('التحويل البنكي الخارجي يتطلب إرفاق صورة أو ملف PDF لإثبات التحويل.');
+        throw new Error(`التحويل الخارجي يتطلب إرفاق إثبات تحويل. ${PROOF_FILE_HINT}`);
     }
 
-    const mimeType = proofFile.type || '';
-    const isAllowedType =
-        PROOF_ALLOWED_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix)) ||
-        PROOF_ALLOWED_MIME_EXACT.includes(mimeType);
-
-    if (!isAllowedType) {
-        throw new Error('إثبات التحويل يجب أن يكون صورة (JPG/PNG...) أو ملف PDF فقط.');
+    // حد الإثبات الأشد (8MB) قبل حارس المرفقات العام (10MB) حتى تسمّي
+    // رسالة الرفض الحد المطبَّق فعليًا هنا.
+    if (typeof proofFile.size === 'number' && proofFile.size > PROOF_MAX_SIZE_BYTES) {
+        throw new Error(
+            `الملف «${proofFile.name || 'غير معروف'}» أكبر من الحد المسموح لإثبات التحويل. ${PROOF_FILE_HINT}`
+        );
     }
 
-    if (proofFile.size > PROOF_MAX_SIZE_BYTES) {
-        throw new Error('حجم ملف إثبات التحويل كبير جدًا. الحد الأقصى 8 ميجابايت.');
+    const ext = String(proofFile.name || '').includes('.')
+        ? String(proofFile.name).split('.').pop().toLowerCase()
+        : '';
+    if (!PROOF_ALLOWED_EXTENSIONS.includes(ext)) {
+        throw new Error(
+            `نوع ملف إثبات التحويل «${proofFile.name || 'غير معروف'}» غير مسموح. ${PROOF_FILE_HINT}`
+        );
+    }
+
+    // حارس المرفقات نفسه (فراغ الملف + مطابقة MIME للامتداد) قبل الإنشاء،
+    // لا عند الرفع بعد إنشاء الطلب.
+    try {
+        validateTicketAttachmentFile(proofFile);
+    } catch {
+        throw new Error(
+            `ملف إثبات التحويل «${proofFile.name || 'غير معروف'}» غير صالح أو نوعه لا يطابق امتداده. ${PROOF_FILE_HINT}`
+        );
     }
 }
 
