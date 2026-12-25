@@ -15,7 +15,7 @@ import {
     getUpgradeQuote,
     getPlanPrices
 } from '/whatsapp-subscription-service.js';
-import { formatMoney, currencySymbol, discountPercent } from '/assets/js/plan-pricing-model.js';
+import { formatMoney, currencySymbol, discountPercent, PLAN_PRICES_EGP, isSalePlanKey } from '/assets/js/plan-pricing-model.js';
 // الدفع بعملة Pi (داخل Pi Browser فقط). بعد الإتمام يُرسَل طلب الاشتراك المعتاد
 // بمرجع الدفعة، فالتفعيل يبقى بمراجعة الإدارة كأي وسيلة أخرى.
 import { getPiOffer, payWithPi } from '/assets/js/pi-checkout.js';
@@ -53,8 +53,8 @@ let unsubscribeRealtime = null;
 
 document.addEventListener('DOMContentLoaded', async function () {
     initThemeToggle();
-    // الأسعار تُحمَّل من قاعدة البيانات قبل أي رسم: القيم المكتوبة في HTML
-    // بقت مجرد قيمة ظاهرة لحظة التحميل الأولى، مش مصدر فوترة.
+    // أسعار العرض من المصدر الوحيد في الواجهة (plan-pricing-model.js)
+    // قبل أي رسم؛ قيم HTML مطابقة لها كقيمة أولى فقط.
     await loadPricesFromDatabase();
     initBillingToggle();
     initPlanButtons();
@@ -63,61 +63,46 @@ document.addEventListener('DOMContentLoaded', async function () {
 });
 
 /**
- * يملأ أسعار البطاقات من subscription_plans.
- * قبل كده كان السعر مكتوبًا في سمتَي data-monthly/data-yearly في صفحتين
- * منفصلتين، فأي تغيير سعر كان لازم يتعمل في مكانين ومفيش ضمان إنهم متطابقين
- * ولا إن القاعدة تعرفهم أصلًا.
+ * يملأ أسعار بطاقات البيع من المصدر الوحيد في الواجهة PLAN_PRICES_EGP
+ * (المتقدمة والفائقة بالجنيه فقط). لا تُعرض أسعار واتساب/الشاملة/المتجر
+ * ولا أسعار قديمة من قاعدة البيانات قبل تحديثها خادميًا.
  */
 async function loadPricesFromDatabase() {
     const plans = await getPlanPrices();
-    if (!plans.length) return; // فشل التحميل: تُترك القيم الظاهرة كما هي
 
-    for (const plan of plans) {
-        const card = document.querySelector(`.pricing-card[data-plan="${plan.key}"]`);
+    for (const [key, prices] of Object.entries(PLAN_PRICES_EGP)) {
+        const card = document.querySelector(`.pricing-card[data-plan="${key}"]`);
         if (!card) continue;
-
         const amountEl = card.querySelector('.amount');
-        if (amountEl && plan.price_monthly != null && plan.price_yearly != null) {
-            amountEl.dataset.monthly = String(plan.price_monthly);
-            amountEl.dataset.yearly = String(plan.price_yearly);
+        if (amountEl) {
+            amountEl.dataset.monthly = String(prices.monthly);
+            amountEl.dataset.yearly = String(prices.yearly);
         }
         const currencyEl = card.querySelector('.currency');
-        if (currencyEl && plan.currency) {
-            currencyEl.textContent = currencySymbol(plan.currency);
-        }
+        if (currencyEl) currencyEl.textContent = currencySymbol('EGP');
     }
 
-    if (isPiMode()) await applyPiPrices(plans);
+    if (isPiMode()) applyPiUnavailable();
     updatePricing(getActiveBillingCycle());
+    return plans;
 }
 
 /**
- * وضع Pi (mainnet.mad3oom.com): شروط إدراج Mainnet تمنع أي عملة غير Pi، فالبطاقات
- * تعرض سعر Pi من pi_plan_prices بدل الجنيه، وبلا «السعر القديم» والخصم.
- * الخطة اللي ملهاش سعر بالـPi بتتعلَّم غير متاحة.
+ * وضع Pi: الدفع بـ Pi Network غير متاح للعملاء الجدد حاليًا، فلا تُعرض
+ * أسعار Pi ولا تُباع باقة به. البطاقات تُعلَّم غير متاحة بهذه الوسيلة.
  */
-async function applyPiPrices(plans) {
-    const { data: prices } = await supabase.from('pi_plan_prices')
-        .select('plan_id, price_monthly_pi, price_yearly_pi');
-    const byPlan = new Map((prices || []).map(p => [p.plan_id, p]));
-
-    document.querySelectorAll('.pricing-card[data-plan] .currency').forEach(el => { el.textContent = 'π'; });
-    for (const plan of plans) {
-        const card = document.querySelector(`.pricing-card[data-plan="${plan.key}"]`);
-        if (!card) continue;
-        const price = byPlan.get(plan.id);
+function applyPiUnavailable() {
+    document.querySelectorAll('.pricing-card[data-plan]').forEach(card => {
+        if (!isSalePlanKey(card.dataset.plan)) return;
         const amountEl = card.querySelector('.amount');
         card.querySelector('.old-price')?.remove();
         card.querySelector('.discount-badge')?.remove();
-        if (amountEl && price?.price_monthly_pi && price?.price_yearly_pi) {
-            amountEl.dataset.monthly = String(Number(price.price_monthly_pi));
-            amountEl.dataset.yearly = String(Number(price.price_yearly_pi));
-        } else if (amountEl) {
+        if (amountEl) {
             amountEl.dataset.monthly = amountEl.dataset.yearly = '';
             amountEl.textContent = '—';
-            card.dataset.piUnavailable = '1';
         }
-    }
+        card.dataset.piUnavailable = '1';
+    });
 }
 
 const PI_UNAVAILABLE_MESSAGES = {
@@ -449,7 +434,7 @@ function openPaymentMethodModal(piOffer = null) {
             </p>
 
             <div id="pmMethodsList">
-                ${PAYMENT_METHODS.filter((method) => method !== 'gateway').map((method, idx) => `
+                ${PAYMENT_METHODS.map((method, idx) => `
                     <label style="display:flex; align-items:flex-start; gap:0.6rem; padding:0.85rem; border:2px solid var(--color-border); border-radius:0.75rem; margin-bottom:0.6rem; cursor:pointer;" data-method-option="${method}">
                         <input type="radio" name="pm_method" value="${method}" ${idx === 0 ? 'checked' : ''} style="margin-top:0.2rem;">
                         <span>

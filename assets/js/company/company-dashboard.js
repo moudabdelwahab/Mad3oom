@@ -30,7 +30,7 @@ import {
     createSubscriptionTicket, assertValidProofFile, getPlanPrices, getChangeQuote, submitDowngradeRequest,
     PAYMENT_METHODS, PAYMENT_METHOD_LABELS, EXTERNAL_PAYMENT_METHODS
 } from '/whatsapp-subscription-service.js';
-import { formatMoney } from '/assets/js/plan-pricing-model.js';
+import { formatMoney, isSalePlanKey, planPriceEgp } from '/assets/js/plan-pricing-model.js';
 import {
     isRefundablePlan, REFUND_RULES_TEXT, REFUND_TRANSFER_METHODS,
     REFUND_TRANSFER_METHOD_LABELS, refundQuoteView, refundRequestArgs,
@@ -2167,9 +2167,10 @@ function openCompanyPaymentModal(title) {
 
 /** اختيار باقة أخرى من أسعار القاعدة — لا أسعار مكتوبة في الواجهة. */
 function openPlanPickerModal(currentPlan, plans) {
-    // 'store' باقة متجر (118: audience=ecommerce_store) تُدار من قسم المتجر
-    // لا من اشتراكات الشركة — فلا تظهر هدفًا لتغيير الباقة هنا.
-    const others = (plans || []).filter(p => p.key !== currentPlan && p.key !== 'store');
+    // أهداف تغيير الباقة للبيع الجديد: المتقدمة والفائقة فقط. واتساب
+    // والشاملة والمتجر غير متاحة للعملاء الجدد حاليًا، فلا تظهر هنا؛
+    // الاشتراك القائم نفسه وعرضه لا يتأثران.
+    const others = (plans || []).filter(p => p.key !== currentPlan && isSalePlanKey(p.key));
     const { box, close, promise } = buildCompanyModal('تغيير الباقة', `
         <p style="margin:0 0 1rem; font-size:.85rem; color:var(--color-text-secondary); line-height:1.8;">
             اختر الباقة الجديدة. القاعدة هي التي تقرّر إن كانت ترقية أم تخفيضًا،
@@ -2179,7 +2180,7 @@ function openPlanPickerModal(currentPlan, plans) {
             <button type="button" data-pick-plan="${escapeHtml(p.key)}" data-plan-name="${escapeHtml(p.name_ar || p.name || p.key)}"
                     style="display:flex; justify-content:space-between; gap:1rem; width:100%; text-align:start; padding:.85rem; margin-bottom:.6rem; border:1px solid var(--color-border); border-radius:.75rem; background:transparent; color:var(--color-text); font-family:inherit; cursor:pointer;">
                 <strong>${escapeHtml(p.name_ar || p.name || p.key)}</strong>
-                <span style="color:var(--color-text-secondary); font-size:.85rem;">${escapeHtml(formatMoney(p.price_monthly, p.currency))} شهريًا · ${escapeHtml(formatMoney(p.price_yearly, p.currency))} سنويًا</span>
+                <span style="color:var(--color-text-secondary); font-size:.85rem;">${escapeHtml(formatMoney(planPriceEgp(p.key, 'monthly')?.amount, 'EGP'))} شهريًا · ${escapeHtml(formatMoney(planPriceEgp(p.key, 'yearly')?.amount, 'EGP'))} سنويًا</span>
             </button>`).join('') : '<p class="company-notice">لا توجد باقات أخرى مفعّلة حاليًا.</p>'}
         <div style="display:flex; gap:.6rem;">
             <button type="button" class="btn" data-modal-cancel style="flex:1;">إلغاء</button>

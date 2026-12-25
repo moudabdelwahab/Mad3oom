@@ -2,12 +2,78 @@
  * plan-pricing-model.js — أسماء الخطط وأسعارها ورصيد التذاكر كدوال خالصة.
  *
  * بلا DOM وبلا شبكة، فيُختبر بمعزل (tests/plan-pricing-model.test.mjs).
- * الأسعار نفسها مصدرها subscription_plans، ورصيد التذاكر مصدره
- * my_ticket_wallet() — هنا العرض فقط.
+ * أسعار البيع للعملاء الجدد مصدرها الوحيد في الواجهة PLAN_PRICES_EGP هنا
+ * (ويجب أن تطابق subscription_plans خادميًا)، ورصيد التذاكر مصدره
+ * my_ticket_wallet(). سعر اشتراك قائم يُقرأ من price_snapshot لا من هنا.
  */
 
-/** الخطط المعروضة للبيع. واتساب والشاملة مخفيتان حاليًا (مشتركوهما يجددون كالمعتاد). */
+/** الخطط المعروضة للبيع للعملاء الجدد: المتقدمة والفائقة فقط. */
 export const SALE_PLAN_KEYS = ['support', 'ultimate'];
+
+/** أسعار البيع المعتمدة بالجنيه المصري — المصدر الوحيد في الواجهة. */
+export const PLAN_PRICES_EGP = Object.freeze({
+    support: Object.freeze({ monthly: 1599, yearly: 15990 }),
+    ultimate: Object.freeze({ monthly: 2599, yearly: 25990 })
+});
+
+/** خطط مغلقة البيع للعملاء الجدد حاليًا؛ حقوق مشتركيها القائمين محفوظة لنهاية مددهم. */
+export const UNAVAILABLE_PLAN_KEYS = ['whatsapp', 'bundle', 'store'];
+export const UNAVAILABLE_FOR_NEW_CUSTOMERS = 'غير متاح للعملاء الجدد حاليًا';
+
+export function isSalePlanKey(key) {
+    return SALE_PLAN_KEYS.includes(key);
+}
+
+/** سعر بيع خطة جديدة بالجنيه، أو null لخطة غير معروضة للبيع. */
+export function planPriceEgp(key, cycle = 'monthly') {
+    const prices = PLAN_PRICES_EGP[key];
+    if (!prices) return null;
+    return { amount: cycle === 'yearly' ? prices.yearly : prices.monthly, currency: 'EGP' };
+}
+
+function snapshotMoney(snapshot, raw) {
+    if (raw === null || raw === undefined || raw === '' || Number.isNaN(Number(raw))) return null;
+    return { amount: Number(raw), currency: snapshot.currency || 'EGP' };
+}
+
+/**
+ * المحصَّل فعليًا عن صف الاشتراك نفسه (amount): شراء/تجديد = السعر كاملًا،
+ * ترقية = الفرق النسبي، خفض/تجربة/منح = صفر. هذا مبلغ مدفوع، لا سعر باقة.
+ * المحاسبة والفاتورة تقرآن هذا المعنى؛ لا يُعرض «سعر باقتك».
+ */
+export function snapshotPaidAmount(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return null;
+    return snapshotMoney(snapshot,
+        snapshot.amount ?? snapshot.paid_amount ?? snapshot.amount_paid ?? snapshot.price ?? snapshot.total);
+}
+
+/** @deprecated اسم قديم بمعنى المحصَّل — استخدم snapshotPaidAmount أو snapshotPlanPrice. */
+export function snapshotPrice(snapshot) {
+    return snapshotPaidAmount(snapshot);
+}
+
+/**
+ * «سعر باقتك» لاشتراك قائم: سعر الباقة المجمّد في snapshot
+ * (list_price/to_price، أو plan_price_* حسب الدورة)، لا المحصَّل عن الصف —
+ * فبعد ترقية لا يظهر الفرق، وبعد خفض/تجربة لا يظهر صفر. صف تاريخي
+ * شراء/تجديد بلا list_price: amount هو سعر باقته وقتها. غير ذلك null
+ * بلا اختراع من سعر الخطة الحالي.
+ */
+export function snapshotPlanPrice(snapshot, cycle) {
+    if (!snapshot || typeof snapshot !== 'object') return null;
+    const period = cycle || snapshot.period || snapshot.billing_cycle;
+    const list = snapshot.list_price ?? snapshot.to_price
+        ?? (period === 'yearly' ? snapshot.plan_price_yearly : snapshot.plan_price_monthly)
+        ?? snapshot.plan_price_monthly;
+    const fromList = snapshotMoney(snapshot, list);
+    if (fromList) return fromList;
+    const source = snapshot.source
+        || (snapshot.trial ? 'trial' : snapshot.exception ? 'grant' : null);
+    if (source === 'trial' || source === 'grant' || source === 'upgrade' || source === 'downgrade') {
+        return null;
+    }
+    return snapshotPaidAmount(snapshot);
+}
 
 export const PLAN_LABELS = {
     free: 'الخطة المجانية',
@@ -24,7 +90,7 @@ export function currencySymbol(currency) {
     return CURRENCY_SYMBOLS[currency] || currency || '';
 }
 
-/** «9,999 ج.م» / «$20». الجنيه بعد الرقم، والدولار قبله. */
+/** «1,599 ج.م». الجنيه بعد الرقم. */
 export function formatMoney(amount, currency = 'EGP') {
     if (amount === null || amount === undefined || amount === '' || Number.isNaN(Number(amount))) return '—';
     const n = Number(amount);
@@ -102,17 +168,24 @@ const FEATURE_ROWS = [
     { key: 'api', label: 'مفاتيح API', values: { free: false, support: true, ultimate: true, bundle: true, whatsapp: false } },
     { key: 'stats', label: 'الإحصائيات المتقدمة وسجل النشاط', values: { free: false, support: true, ultimate: true, bundle: true, whatsapp: false } },
     { key: 'priority', label: 'الدعم الأولوي', values: { free: false, support: true, ultimate: 'الأحد–الخميس، 9ص–6م', bundle: 'الأحد–الخميس، 9ص–6م', whatsapp: false } },
-    { key: 'whatsapp', label: 'واتساب بيزنس', values: { free: false, support: false, ultimate: 'مشمول — حتى إشعار آخر', bundle: true, whatsapp: true }, onlyIfIncluded: true }
+    { key: 'whatsapp', label: 'واتساب بيزنس', values: { free: false, support: false, ultimate: 'غير متاح للعملاء الجدد حاليًا — الحقوق القائمة محفوظة لنهاية مدتها', bundle: true, whatsapp: true }, onlyIfIncluded: true }
 ];
 
-/** @returns {Array<{label, included:boolean, value:string|null}>} */
+/**
+ * @returns {Array<{label, included:boolean, value:string|null}>}
+ * قيمة نصية تبدأ بـ«غير متاح» ليست ميزة مشمولة: تُعرض بعلامة عدم
+ * الشمول مع نصّها التوضيحي (واتساب في الفائقة للجدد)، فلا تظهر أبدًا
+ * كميزة متاحة لعميل جديد. باقة صاحبها يملكها فعلًا (bundle/whatsapp)
+ * قيمتها true فتبقى مشمولة كما هي — الحق القائم لا يُخفى.
+ */
 export function planFeatureRows(planKey) {
     const key = FEATURE_ROWS[0].values[planKey] !== undefined ? planKey : 'free';
     return FEATURE_ROWS
         .filter(r => !r.onlyIfIncluded || r.values[key])
         .map(r => {
             const v = r.values[key];
-            return { label: r.label, included: v !== false, value: typeof v === 'string' ? v : null };
+            const unavailable = typeof v === 'string' && v.startsWith('غير متاح');
+            return { label: r.label, included: v !== false && !unavailable, value: typeof v === 'string' ? v : null };
         });
 }
 

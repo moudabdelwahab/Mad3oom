@@ -1,6 +1,8 @@
 /**
  * Subscription Service
- * Manages subscription requests for all plans (support / whatsapp / bundle).
+ * Manages subscription requests. New sale at the reduced launch is
+ * support / ultimate only; whatsapp / bundle / store are closed to new
+ * sale (existing subscriptions preserved to the end of their term).
  *
  * NOTE: kept at this file path (/whatsapp-subscription-service.js) so any other
  * page that already imports from here keeps working. Internally it is now
@@ -58,9 +60,18 @@ import { createNotification } from '/notifications-service.js';
 import { uploadTicketAttachment, validateTicketAttachmentFile } from '/tickets-service.js';
 import { PLAN_LABELS as CATALOG_LABELS } from '/assets/js/plan-pricing-model.js';
 
-// 'ultimate' (الخطة الفائقة) من migrations/063. واتساب والشاملة باقيتان هنا لأن
-// مشتركيهما الحاليين يجددون، لكنهما مخفيتان من صفحات البيع (SALE_PLAN_KEYS).
-export const PLANS = ['support', 'ultimate', 'whatsapp', 'bundle'];
+// كل الباقات المعروفة لعرض الاشتراكات القائمة وإدارتها (منها المغلق بيعه).
+// البيع الجديد عند الإطلاق المختصر (قرار المالك 2026-12-22) لباقتين فقط
+// بالأسعار المعتمدة بالجنيه؛ واتساب/الشاملة/المتجر مغلقة للجدد إنشاءً
+// وتجديدًا وترقيةً وتخفيضًا إليها، والقائم محفوظ حتى نهاية مدته المدفوعة
+// بلا إلغاء أو ترحيل صامت. تأكيد طلب معلّق قائم وعرضه لا يُمسان هنا.
+export const PLANS = ['support', 'ultimate', 'whatsapp', 'bundle', 'store'];
+export const SALE_PLANS = ['support', 'ultimate'];
+export const CLOSED_NEW_SALE_PLANS = ['whatsapp', 'bundle', 'store'];
+export const APPROVED_PLAN_PRICES = Object.freeze({
+    support: Object.freeze({ monthly: 1599, yearly: 15990, currency: 'EGP' }),
+    ultimate: Object.freeze({ monthly: 2599, yearly: 25990, currency: 'EGP' })
+});
 export const BILLING_CYCLES = ['monthly', 'yearly'];
 
 export const PLAN_LABELS = {
@@ -76,26 +87,31 @@ export const BILLING_LABELS = {
     yearly: 'سنوي'
 };
 
-// وسائل الدفع المتاحة لطلب الاشتراك
-// كل وسيلة غير "gateway" تعتبر "تحويل خارجي": تتطلب إثبات (صورة/PDF) إلزامي
-// ومراجعة من فريق الدعم خلال ساعات الدعم المعلنة دون موعد مضمون.
+// وسائل الدفع المتاحة لطلب اشتراك جديد: تحويل يدوي فقط، كلها "تحويل
+// خارجي" تتطلب إثبات (صورة/PDF) إلزامي ومراجعة من فريق الدعم خلال
+// ساعات الدعم المعلنة دون موعد مضمون. لا بوابة دفع إلكترونية في
+// مدعوم حاليًا (قرار المالك 2026-12-22: البوابة الوهمية ملغاة)، فـ
+// 'gateway' ليست قيمة مقبولة لأي طلب جديد — كانت مقبولة هنا رغم
+// إخفائها من الواجهات، فتمرّ بلا إثبات ولا مراجعة تحويل.
 export const PAYMENT_METHODS = [
     'bank_transfer',
     'cash_wallet',
-    'instapay',
-    'gateway'
+    'instapay'
 ];
 
+// تسميات العرض، ومنها التاريخية فقط: 'gateway' و'pi' لعرض طلبات
+// قديمة مسجّلة بهما كما هي، لا لاختيارهما في طلب جديد. تسوية Pi
+// القائمة ومساراتها لا تُمَس هنا.
 export const PAYMENT_METHOD_LABELS = {
     bank_transfer: 'تحويل بنكي',
     cash_wallet: 'محفظة كاش',
     instapay: 'إنستاباي',
-    gateway: 'بوابة دفع إلكترونية (داخلية) — غير متاحة حاليًا'
+    gateway: 'بوابة دفع إلكترونية (داخلية) — غير متاحة حاليًا',
+    pi: 'Pi Network'
 };
 
-// وسائل التحويل الخارجي (كلها بتتطلب إثبات + مراجعة يدوية)، مقابل
-// "gateway" اللي هي الوسيلة الداخلية الوحيدة ومش بتتطلب إثبات حاليًا.
-export const EXTERNAL_PAYMENT_METHODS = PAYMENT_METHODS.filter((m) => m !== 'gateway');
+// كل وسائل الطلب الجديد تحويل خارجي (إثبات + مراجعة يدوية).
+export const EXTERNAL_PAYMENT_METHODS = [...PAYMENT_METHODS];
 
 // أنواع الملفات المسموح بها كإثبات تحويل، وحجمها الأقصى.
 // إثبات التحويل صورة أو PDF فقط، ومن الأنواع المعتمدة للمرفقات حصرًا
@@ -123,6 +139,23 @@ function assertValidPlan(plan) {
     }
 }
 
+/** رسالة إغلاق موحدة: لا بيع جديد لباقة مؤجلة، والقائم محفوظ لنهاية مدته. */
+export function closedPlanMessage(plan) {
+    return `باقة "${PLAN_LABELS[plan] || plan}" غير متاحة للعملاء الجدد حاليًا ولا يمكن إنشاء أو تجديد طلب لها. الاشتراكات القائمة محفوظة حتى نهاية مدتها. الباقات المتاحة: المتقدمة والفائقة.`;
+}
+
+export function isPlanSellable(plan) {
+    return SALE_PLANS.includes(plan);
+}
+
+/** حارس البيع الجديد قبل أي نداء خادم: إنشاء/تجديد/ترقية/تخفيض لباقة مغلقة مرفوض. */
+export function assertPlanSellable(plan) {
+    assertValidPlan(plan);
+    if (!isPlanSellable(plan)) {
+        throw new Error(closedPlanMessage(plan));
+    }
+}
+
 function assertValidBillingCycle(billingCycle) {
     if (!BILLING_CYCLES.includes(billingCycle)) {
         throw new Error(`Invalid billing cycle: ${billingCycle}. Expected one of: ${BILLING_CYCLES.join(', ')}`);
@@ -140,15 +173,18 @@ function assertValidPaymentMethod(paymentMethod) {
 }
 
 /**
- * لو وسيلة الدفع "تحويل بنكي خارجي"، إرفاق صورة أو PDF لإثبات التحويل إلزامي.
- * وسيلة "بوابة الدفع الداخلية" لسه مش شرط ليها إثبات (لحد ما تتفعّل فعليًا).
+ * إرفاق صورة أو PDF لإثبات التحويل إلزامي لكل وسيلة طلب جديد، وكلها
+ * تحويل خارجي. أي وسيلة خارجها ('gateway'/'pi'/غير معروفة) مرفوضة
+ * هنا أيضًا، فلا تمرّ بلا إثبات من أي مسار ينادي هذا الحارس وحده.
  *
  * يُستدعى في أول createSubscriptionTicket قبل أي إنشاء (تذكرة/طلب)،
  * فالملف غير الصالح يُلغي العملية بالكامل ولا يترك طلبًا يُلغى بعد إنشائه.
  * مُصدَّرة لتناديها الواجهات عند اختيار الملف قبل الإرسال أصلًا.
  */
 export function assertValidProofFile(paymentMethod, proofFile) {
-    if (!EXTERNAL_PAYMENT_METHODS.includes(paymentMethod)) return;
+    if (!EXTERNAL_PAYMENT_METHODS.includes(paymentMethod)) {
+        throw new Error('يجب اختيار وسيلة الدفع (تحويل بنكي أو إنستاباي أو محفظة كاش) قبل إرسال طلب الاشتراك. لا توجد بوابة دفع إلكترونية في مدعوم حاليًا.');
+    }
 
     if (!proofFile) {
         throw new Error(`التحويل الخارجي يتطلب إرفاق إثبات تحويل. ${PROOF_FILE_HINT}`);
@@ -224,7 +260,7 @@ async function recomputeAccess(userId) {
 
 /**
  * Create a subscription request ticket for any plan.
- * @param {string} plan - 'support' | 'whatsapp' | 'bundle'
+ * @param {string} plan - 'support' | 'ultimate' (البيع الجديد فقط)
  * @param {string} billingCycle - 'monthly' | 'yearly'
  * @param {Object} options
  * @param {boolean} [options.isRenewal=false] - لو true، بيتم اعتباره طلب تجديد
@@ -232,12 +268,12 @@ async function recomputeAccess(userId) {
  *        (لو موجود) بدلاً من احتسابها من الآن.
  * @param {string} options.paymentMethod - إحدى قيم PAYMENT_METHODS (إلزامي).
  * @param {string} [options.paymentReference] - رقم/مرجع التحويل أو ملاحظة اختيارية من العميل.
- * @param {File} [options.proofFile] - صورة أو PDF لإثبات التحويل. إلزامي لو
- *        أي وسيلة غير 'gateway' (تحويل خارجي)، ويُتجاهل تمامًا لو 'gateway'.
+ * @param {File} [options.proofFile] - صورة أو PDF لإثبات التحويل، إلزامي
+ *        لكل وسائل الطلب الجديد (كلها تحويل خارجي بمراجعة يدوية).
  * @returns {Promise<Object>} - { success, ticket, subscription }
  */
 export async function createSubscriptionTicket(plan, billingCycle, options = {}) {
-    assertValidPlan(plan);
+    assertPlanSellable(plan);
     assertValidBillingCycle(billingCycle);
     assertValidPaymentMethod(options.paymentMethod);
     assertValidProofFile(options.paymentMethod, options.proofFile);
@@ -408,6 +444,9 @@ export async function createSubscriptionTicket(plan, billingCycle, options = {})
  * @returns {Promise<{allowed: boolean, code: string, reason: string}>}
  */
 export async function checkPurchaseAllowed(plan, isRenewal = false) {
+    if (!isPlanSellable(plan)) {
+        return { allowed: false, code: 'plan_not_for_sale', reason: closedPlanMessage(plan) };
+    }
     try {
         const { data, error } = await supabase
             .rpc('subscription_purchase_check', { p_plan: plan, p_is_renewal: isRenewal });
@@ -444,6 +483,7 @@ export async function getOwnedFeatures() {
  * @returns {Promise<Object|null>}
  */
 export async function getUpgradeQuote(plan) {
+    if (!isPlanSellable(plan)) return { eligible: false, code: 'plan_not_for_sale' };
     try {
         const { data, error } = await supabase.rpc('subscription_upgrade_quote', { p_plan: plan });
         if (error) throw error;
@@ -462,6 +502,7 @@ export async function getUpgradeQuote(plan) {
  * @returns {Promise<Object|null>}
  */
 export async function getDowngradeQuote(plan) {
+    if (!isPlanSellable(plan)) return { eligible: false, code: 'plan_not_for_sale' };
     try {
         const { data, error } = await supabase.rpc('subscription_downgrade_quote', { p_plan: plan });
         if (error) throw error;
@@ -496,6 +537,7 @@ export async function getChangeQuote(plan) {
  * @returns {Promise<{success: boolean, ticket: Object, subscription: Object}>}
  */
 export async function submitDowngradeRequest(plan) {
+    assertPlanSellable(plan);
     const quote = await getDowngradeQuote(plan);
     if (!quote || quote.eligible !== true) {
         throw new Error(quote && quote.code ? `لا يمكن تخفيض اشتراكك إلى هذه الباقة (${quote.code}).` : 'تعذّر حساب عرض التخفيض.');
@@ -539,7 +581,14 @@ export async function getPlanPrices() {
             .eq('is_active', true)
             .order('sort_order');
         if (error) throw error;
-        return data || [];
+        return (data || [])
+            .filter((row) => isPlanSellable(row.key))
+            .map((row) => ({
+                ...row,
+                price_monthly: APPROVED_PLAN_PRICES[row.key].monthly,
+                price_yearly: APPROVED_PLAN_PRICES[row.key].yearly,
+                currency: APPROVED_PLAN_PRICES[row.key].currency
+            }));
     } catch (error) {
         console.error('Error fetching plan prices:', error);
         return [];
@@ -657,7 +706,7 @@ export function calculateDaysRemaining(endDate) {
  * @param {Object} paymentInfo - نفس خيارات الدفع المطلوبة في createSubscriptionTicket
  * @param {string} paymentInfo.paymentMethod - إحدى قيم PAYMENT_METHODS (إلزامي)
  * @param {string} [paymentInfo.paymentReference]
- * @param {File} [paymentInfo.proofFile] - إلزامي لأي وسيلة تحويل خارجي (كل شيء عدا 'gateway')
+ * @param {File} [paymentInfo.proofFile] - إلزامي لكل وسائل الطلب الجديد (تحويل خارجي)
  * @returns {Promise<Object>}
  */
 export async function renewSubscription(plan, billingCycle, paymentInfo = {}) {
@@ -763,7 +812,9 @@ export async function expireSubscription(subscriptionId) {
             await createNotification({
                 userId: subscription.user_id,
                 title: 'انتهى اشتراكك',
-                message: `انتهت صلاحية اشتراكك (${PLAN_LABELS[subscription.plan] || subscription.plan}). يمكنك التجديد من صفحة الاشتراكات.`,
+                message: isPlanSellable(subscription.plan)
+                    ? `انتهت صلاحية اشتراكك (${PLAN_LABELS[subscription.plan] || subscription.plan}). يمكنك التجديد من صفحة الاشتراكات.`
+                    : `انتهت صلاحية اشتراكك (${PLAN_LABELS[subscription.plan] || subscription.plan}). هذه الباقة غير متاحة للتجديد حاليًا، والباقات المتاحة هي المتقدمة والفائقة من صفحة الاشتراكات.`,
                 type: 'warning',
                 link: '/customer-subscriptions.html'
             });

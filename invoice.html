@@ -127,11 +127,21 @@ function esc(v) {
   }[c]));
 }
 
+// عملة موثّقة فقط: رمز ISO من ثلاثة أحرف مسجّل على الفاتورة نفسها.
+// غيابها أو فسادها لا يُستبدل بـUSD ولا بـEGP ولا يُحوَّل المبلغ —
+// تُعرض حالة «عملة غير موثّقة» ولا تُقدَّم الفاتورة كموثّقة بالكامل.
+function documentedCurrency(currency) {
+  const code = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
 function money(value, currency) {
   const n = Number(value);
   if (!isFinite(n)) return '—';
+  const code = documentedCurrency(currency);
+  const label = code ? ({ EGP: 'ج.م', USD: 'USD' })[code] || code : 'عملة غير موثّقة';
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    + ' ' + esc(({ EGP: 'ج.م', USD: 'USD' })[currency || 'USD'] || currency);
+    + ' ' + esc(label);
 }
 
 function row(label, value) {
@@ -155,14 +165,19 @@ function renderInvoice(inv) {
   const plan = PLAN_LABELS[inv.plan] || inv.plan;
   const cycle = CYCLE_LABELS[inv.billing_cycle] || inv.billing_cycle;
   const planLine = plan ? plan + (cycle && cycle !== '—' ? ` — ${cycle}` : '') : null;
+  const currencyOk = documentedCurrency(inv.currency) !== null;
 
   content.innerHTML = `
-    <div class="verdict verdict--ok">
+    <div class="verdict ${currencyOk ? 'verdict--ok' : 'verdict--bad'}">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.5 2.5L16 9.5"></path>
+        ${currencyOk
+          ? '<circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.5 2.5L16 9.5"></path>'
+          : '<circle cx="12" cy="12" r="9"></circle><path d="M12 8v5"></path><path d="M12 16.5h.01"></path>'}
       </svg>
-      فاتورة موثّقة وصادرة عن منصة مدعوم
+      ${currencyOk
+        ? 'فاتورة موثّقة وصادرة عن منصة مدعوم'
+        : 'فاتورة مسجّلة لدى منصة مدعوم، لكن عملتها غير موثّقة — لا تعتمد المبلغ حتى تتواصل مع الدعم'}
     </div>
     <div class="body">
       <dl>

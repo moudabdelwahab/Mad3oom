@@ -58,7 +58,9 @@ export async function choosePurchaseAccount({ plan, billingCycle } = {}) {
     const choice = await openAccountTypeModal(lastRequest);
     if (choice === PURCHASE_AS.individual) return { proceed: true, asCompany: false };
     if (choice === PURCHASE_AS.company) await openCompanyModal({ plan, billingCycle, lastRequest });
-    if (choice === PURCHASE_AS.store) await openCompanyModal({ plan, billingCycle, lastRequest, kind: PURCHASE_AS.store });
+    // المتجر الإلكتروني غير متاح للعملاء الجدد حاليًا: لا يُفتح طلب متجر جديد
+    // من الواجهة. طلب قائم قيد المراجعة يبقى معروضًا بحالته، وحسابات
+    // المتاجر القائمة لا تتأثر (مسار hasCompany أعلاه).
     return { proceed: false, asCompany: false };
 }
 
@@ -168,7 +170,7 @@ export function openAccountTypeModal(lastRequest = null) {
             : 'أرسل بيانات شركتك ليراجعها فريق الإدارة، وعند الموافقة يتحوّل حسابك إلى حساب شركة وتكمل الاشتراك باسمها.';
 
         box.innerHTML = `
-            <h3 style="margin:0 0 0.25rem; font-size:1.15rem; font-weight:800;">هل تشترك كفرد أم كشركة أم كمتجر إلكتروني؟</h3>
+            <h3 style="margin:0 0 0.25rem; font-size:1.15rem; font-weight:800;">هل تشترك كفرد أم كشركة؟</h3>
             <p style="margin:0 0 1.25rem; font-size:0.85rem; color:var(--color-text-secondary); line-height:1.7;">
                 اختر نوع الحساب الذي سيُفعَّل عليه الاشتراك.
             </p>
@@ -178,8 +180,8 @@ export function openAccountTypeModal(lastRequest = null) {
                                           { disabled: pending, badge: pending && !pendingStore ? pendingBadge : '' })}
                 ${option('ecommerce_store', 'متجر إلكتروني', pendingStore
                     ? `طلب حساب المتجر «${escapeHtml(lastRequest.company_name)}» لدى فريق الإدارة الآن، وسنُخطرك فور البت فيه.`
-                    : 'تكامل Shopify غير متاح حاليًا، ولا يُسوَّق ضمن أي باقة حتى إعلان إتاحته رسميًا.',
-                    { disabled: pending, badge: pendingStore ? pendingBadge : '' })}
+                    : 'غير متاح للعملاء الجدد حاليًا.',
+                    { disabled: true, badge: pendingStore ? pendingBadge : '' })}
             </div>
             ${rejected ? `
             <p data-rejected-note style="margin:1rem 0 0; padding:0.75rem 0.9rem; border-radius:0.6rem; font-size:0.8rem; line-height:1.7;

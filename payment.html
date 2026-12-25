@@ -211,7 +211,7 @@
     </div>
 
     <script type="module">
-        import { SUPABASE_CONFIG } from './supabase-config.js';
+        import { PLAN_LABELS, isSalePlanKey, planPriceEgp } from './assets/js/plan-pricing-model.js';
 
         // لا بوابة دفع إلكترونية هنا: الدفع اليدوي (تحويل بنكي / محفظة كاش /
         // إنستاباي) هو المسار الحي، وطلبه يُرسَل من صفحة الاشتراكات مع إثبات
@@ -239,26 +239,17 @@
 
             if (period) document.getElementById('selectedPeriod').textContent = period === 'yearly' ? 'سنوي' : 'شهري';
 
-            // السعر من جدول subscription_plans الحي (نفس مصدر صفحة الاشتراكات)
-            // — بلا أي سعر مكتوب في الصفحة. القراءة مجهولة مسموحة حيًا
-            // (board_anon_read_subscription_plans).
-            if (plan) {
-                try {
-                    const res = await fetch(
-                        `${SUPABASE_CONFIG.url}/rest/v1/subscription_plans?select=key,name_ar,price_monthly,price_yearly&key=eq.${encodeURIComponent(plan)}&is_active=eq.true`,
-                        { headers: { apikey: SUPABASE_CONFIG.anonKey, Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}` } }
-                    );
-                    const rows = await res.json();
-                    const row = Array.isArray(rows) ? rows[0] : null;
-                    if (row) {
-                        document.getElementById('selectedPlan').textContent = row.name_ar || row.key;
-                        const price = period === 'yearly' ? row.price_yearly : row.price_monthly;
-                        const formatted = formatEgp(price);
-                        if (formatted) totalEl.textContent = formatted;
-                    }
-                } catch (e) {
-                    console.error('Price lookup failed:', e);
-                }
+            // البيع للعملاء الجدد: المتقدمة والفائقة فقط، والمبلغ من المصدر
+            // الوحيد في الواجهة (plan-pricing-model.js). واتساب والشاملة
+            // والمتجر غير متاحة للعملاء الجدد حاليًا فلا يُعرض لها سعر.
+            if (plan && isSalePlanKey(plan)) {
+                document.getElementById('selectedPlan').textContent = PLAN_LABELS[plan] || plan;
+                const price = planPriceEgp(plan, period === 'yearly' ? 'yearly' : 'monthly');
+                const formatted = price ? formatEgp(price.amount) : null;
+                if (formatted) totalEl.textContent = formatted;
+            } else if (plan) {
+                document.getElementById('selectedPlan').textContent = PLAN_LABELS[plan] || plan;
+                totalEl.textContent = 'غير متاح للعملاء الجدد حاليًا';
             }
 
             // بلا خطة معروفة أو بلا سعر حي: لا رقم مخترَع — السعر الحالي في

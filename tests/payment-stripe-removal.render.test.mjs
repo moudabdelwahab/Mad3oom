@@ -69,12 +69,10 @@ const PAGE_CODE = codeOnly(PAGE);
 // المسح نفسه في هذا الملف.
 const CHECKOUT_CALL = new RegExp('stripe' + '-' + 'checkout');
 
-// الأسعار الحية كما في subscription_plans (تُقرأ من الصفحة عبر REST).
+// أسعار البيع المعتمدة (المصدر الوحيد في الواجهة plan-pricing-model.js).
 const PLANS = {
-    support: { key: 'support', name_ar: 'الخطة المتقدمة', price_monthly: 999, price_yearly: 9999 },
-    ultimate: { key: 'ultimate', name_ar: 'الخطة الفائقة', price_monthly: 1999, price_yearly: 19999 },
-    whatsapp: { key: 'whatsapp', name_ar: 'واتساب بيزنس', price_monthly: 1299, price_yearly: 12999 },
-    bundle: { key: 'bundle', name_ar: 'الباقة الشاملة', price_monthly: 2099, price_yearly: 22999 }
+    support: { key: 'support', name_ar: 'الخطة المتقدمة', price_monthly: 1599, price_yearly: 15990 },
+    ultimate: { key: 'ultimate', name_ar: 'الخطة الفائقة', price_monthly: 2599, price_yearly: 25990 }
 };
 
 const chromiumPath = resolveChromium();
@@ -131,7 +129,7 @@ test('payment.html بلا Stripe وبلا نداء checkout وبلا أسعار 
     assert.doesNotMatch(PAGE_CODE, /\$\d/, 'ما زال أي مبلغ بالدولار في الكود');
     assert.match(PAGE_CODE, /data-method="bank_transfer"/, 'لا بطاقة تحويل يدوي');
     assert.match(PAGE_CODE, /goToSubscriptions/, 'لا انتقال لصفحة الاشتراكات');
-    assert.match(PAGE_CODE, /subscription_plans/, 'السعر لا يُقرأ من subscription_plans الحي');
+    assert.match(PAGE_CODE, /plan-pricing-model/, 'السعر لا يأتي من المصدر الوحيد في الواجهة');
 });
 
 test('لا نداء الدفع القديم في أي ملف كود بالمستودع', () => {
@@ -151,9 +149,9 @@ test('لا نداء الدفع القديم في أي ملف كود بالمست
 
 /* ── ② عرض: سعر حي بالجنيه + تحويل يدوي وحده ─────────────────────────── */
 
-test('شهري: الإجمالي 999 ج.م للخطة المتقدمة، ووسيلة الدفع تحويل يدوي وحده', { skip: !chromiumPath }, async () => {
+test('شهري: الإجمالي 1,599 ج.م للخطة المتقدمة، ووسيلة الدفع تحويل يدوي وحده', { skip: !chromiumPath }, async () => {
     const { page, context, errors, requests } = await openPayment('?plan=support&period=monthly');
-    assert.equal(await page.textContent('#totalAmount'), '999 ج.م');
+    assert.equal(await page.textContent('#totalAmount'), '1,599 ج.م');
     assert.equal(await page.textContent('#selectedPlan'), 'الخطة المتقدمة');
     assert.equal(await page.textContent('#selectedPeriod'), 'شهري');
     const cards = page.locator('.method-card');
@@ -168,9 +166,9 @@ test('شهري: الإجمالي 999 ج.م للخطة المتقدمة، ووس�
     await context.close();
 });
 
-test('سنوي: الإجمالي 19,999 ج.م للخطة الفائقة', { skip: !chromiumPath }, async () => {
+test('سنوي: الإجمالي 25,990 ج.م للخطة الفائقة', { skip: !chromiumPath }, async () => {
     const { page, context, errors } = await openPayment('?plan=ultimate&period=yearly');
-    assert.equal(await page.textContent('#totalAmount'), '19,999 ج.م');
+    assert.equal(await page.textContent('#totalAmount'), '25,990 ج.م');
     assert.equal(await page.textContent('#selectedPlan'), 'الخطة الفائقة');
     assert.equal(await page.textContent('#selectedPeriod'), 'سنوي');
     assert.deepEqual(errors, []);

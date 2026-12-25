@@ -4,7 +4,7 @@
  * دوال خالصة فقط — بلا DOM وبلا شبكة — فيُختبر المنطق بمعزل:
  *   • developers-model: نقاط النهاية وأدوات MCP والحدود وWebhooks.
  *   • api-token-model: بيئة المفتاح (ساندبوكس API).
- *   • plan-pricing-model: واتساب مشمول في الفائقة حتى إشعار آخر.
+ *   • plan-pricing-model: واتساب غير متاح للجدد، والحق القائم محفوظ.
  *   • فحوص ساكنة على HTML: سطر واتساب في بطاقة الفائقة وجدول المقارنة،
  *     وحقل بيئة المفتاح وتنبيه الساندبوكس في نافذة إنشاء المفتاح.
  */
@@ -164,12 +164,13 @@ test('تحقّق النموذج يقبل البيئتين ويرفض غيرهم�
 
 /* ── الأسعار: واتساب في الفائقة ────────────────────────────────────────── */
 
-test('الفائقة تشمل واتساب حتى إشعار آخر، والبيع لم يتغير', () => {
+test('واتساب غير متاح للجدد في الفائقة، والحق القائم محفوظ', () => {
     assert.deepEqual(SALE_PLAN_KEYS, ['support', 'ultimate']);
     const ultimate = planFeatureRows('ultimate');
     const wa = ultimate.find(r => r.label === 'واتساب بيزنس');
-    assert.ok(wa && wa.included, 'واتساب غير مشمول في الفائقة');
-    assert.match(wa.value || '', /حتى إشعار آخر/);
+    assert.ok(wa, 'سطر واتساب غائب من مزايا الفائقة');
+    assert.match(wa.value || '', /غير متاح للعملاء الجدد حاليًا/);
+    assert.match(wa.value || '', /الحقوق القائمة محفوظة/);
     assert.ok(planFeatureRows('bundle').some(r => r.label === 'واتساب بيزنس' && r.included));
     assert.ok(!planFeatureRows('support').some(r => r.label === 'واتساب بيزنس' && r.included));
     assert.ok(!planFeatureRows('free').some(r => r.label === 'واتساب بيزنس'));
@@ -180,9 +181,9 @@ test('الفائقة تشمل واتساب حتى إشعار آخر، والبي
 test('صفحة الأسعار: واتساب في بطاقة الفائقة وجدول المقارنة', () => {
     const html = fs.readFileSync(path.join(ROOT, 'subscriptions.html'), 'utf8');
     const ultimateCard = html.slice(html.indexOf('data-plan="ultimate"'), html.indexOf('data-plan="store"'));
-    assert.match(ultimateCard, /واتساب بيزنس مشمول — حتى إشعار آخر/);
-    assert.match(ultimateCard, /data-monthly="1999" data-yearly="19999"/, 'سعر الفائقة لم يتغير');
-    assert.match(html, /<td>واتساب بيزنس<\/td><td><span class="cross">✗<\/span><\/td><td><span class="cross">✗<\/span><\/td><td><span class="check">✓ مشمول — حتى إشعار آخر<\/span><\/td>/);
+    assert.match(ultimateCard, /واتساب بيزنس: غير متاح للعملاء الجدد حاليًا/);
+    assert.match(ultimateCard, /data-monthly="2599" data-yearly="25990"/, 'سعر الفائقة المعتمد غائب');
+    assert.match(html, /<td>واتساب بيزنس<\/td><td><span class="cross">✗<\/span><\/td><td><span class="cross">✗<\/span><\/td><td><span class="cross">✗ غير متاح للعملاء الجدد حاليًا<\/span><\/td>/);
 });
 
 test('نافذة إنشاء المفتاح: حقل بيئة وتنبيه ساندبوكس صريح', () => {

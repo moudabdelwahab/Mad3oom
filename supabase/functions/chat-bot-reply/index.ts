@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { PLAN_TEXT, DISCOUNT_TEXT } from "./pricing-replies.js";
 
 // ============================================================
 // chat-bot-reply
@@ -232,64 +233,24 @@ const PRICING_GENERAL_PATTERNS = [
 ];
 
 const PLAN_FREE_PATTERNS = ["مجاني", "مجانا", "فري", "free", "بدون مقابل", "من غير فلوس"];
-const PLAN_SUPPORT_PATTERNS = ["دعم فني", "خطه الدعم", "تذاكر فقط", "support plan", "تيكتس", "خطه التذاكر"];
+const PLAN_SUPPORT_PATTERNS = ["دعم فني", "خطه الدعم", "تذاكر فقط", "support plan", "تيكتس", "خطه التذاكر", "المتقدمه", "متقدمه"];
+const PLAN_ULTIMATE_PATTERNS = ["الفائقه", "فائقه", "ultimate"];
+const PLAN_STORE_PATTERNS = ["متجر", "المتاجر", "store", "shopify"];
+const PLAN_PI_PATTERNS = ["pi network", "باي نتورك", "الدفع بباي", "pi payment"];
 const PLAN_WHATSAPP_PATTERNS = ["واتساب", "whatsapp", "وتساب", "واتس", "خطه الواتساب"];
-const PLAN_BUNDLE_PATTERNS = ["باقه", "الباقه الشامله", "bundle", "الاتنين", "دعم وواتساب", "كومبو", "الشامله", "الباقه الكبيره"];
+// بلا "باقه" العامة: «باقة المتقدمة/الفائقة» يجب أن تصل لباقتها لا لرد الإغلاق.
+const PLAN_BUNDLE_PATTERNS = ["الباقه الشامله", "bundle", "الاتنين", "دعم وواتساب", "كومبو", "الشامله", "الباقه الكبيره"];
 const DISCOUNT_PATTERNS = ["خصم", "عرض", "تخفيض", "offer", "discount", "عروض", "فيه تخفيضات", "عروض الاطلاق"];
 const ENTERPRISE_PATTERNS = ["شركات", "شركه", "enterprise", "مؤسسه", "بيزنس", "عندي شركه"];
 const COMPARE_PATTERNS = ["فرق", "مقارنه", "ايه الفرق", "بين الخطط", "compare", "ايه احسن خطه"];
 
-// ===================== ردود الاشتراكات =====================
-const PLAN_TEXT: Record<string, string> = {
-  free: `الخطة المجانية [[icon:gift]] من غير ما تدفع ولا جنيه:
-• نظام تذاكر أساسي
-• محادثة مع الدعم في ساعات العمل
-• تقدر تبلغ عن أي مشكلة
-• بتجمع نقاط على كل بلاغ
-متاحة دايمًا من غير ما تنتهي.`,
+// ردود الأسعار في pricing-replies.js: باقتان بالجنيه، والمغلق للجدد بلا سعر.
 
-  support: `خطة "الدعم الفني" [[icon:ticket]] بـ 15$/شهر بدل 25$ (خصم 40%)، أو 150$/سنة بدل 180$ (خصم 17%):
-• تذاكر دعم غير محدودة يوميًا
-• نطاق فرعي مجاني زي company.md3.in
-• مدير واحد + لغاية 25 عضو
-• إحصائيات متقدمة وسجل نشاط للفريق`,
-
-  whatsapp: `خطة "واتساب" [[icon:whatsapp]] بـ 20$/شهر بدل 30$ (خصم 33%)، أو 200$/سنة بدل 240$ (خصم 17%):
-• تربط رقم الواتساب بتاعك بالمنصة
-• تستقبل وترد على رسائل العملاء من لوحة التحكم
-• إشعارات فورية بأي رسالة جديدة
-• تقدر تضيف خدمة الرد الآلي بعدين
-ولو اشتركت بالرد الآلي مع الخطة الشهرية بتاخد 14 يوم إضافي مجانًا، أو 3 شهور زيادة لو سنوي [[icon:gift]]`,
-
-  bundle: `الباقة الشاملة "دعم فني + واتساب" [[icon:growth]] وهي الأكتر توفيرًا، بـ 30$/شهر بدل 55$ (خصم 45%)، أو 330$/سنة بدل 660$ (خصم 50%):
-• كل مميزات الدعم الفني + الواتساب مع بعض
-• دعم أولوية 24/7
-• نقاط مكافآت مضاعفة
-• شارة خاصة على بروفايلك`,
-
-  enterprise: `بالنسبة للشركات [[icon:briefcase]] عندنا خطط مخصصة (مستخدمين مش محدودين، دعم مخصص 24/7، API وتكامل مع أنظمتك، SLA). التفاصيل والأسعار هيتم الإعلان عنها قريبًا، تحب أفتحلك تذكرة عشان فريق المبيعات يتواصل معاك؟`,
-
-  compare: `هاديلك خلاصة سريعة:
-[[icon:gift]] مجاني: تذاكر أساسية بس + دعم في ساعات العمل
-[[icon:ticket]] دعم فني (15$/شهر): تذاكر غير محدودة + نطاق فرعي + فريق لغاية 25 عضو
-[[icon:whatsapp]] واتساب (20$/شهر): ربط رقم واتساب بالمنصة بس من غير نظام تذاكر
-[[icon:growth]] الباقة الشاملة (30$/شهر): كل حاجة مع بعض + أولوية 24/7 + شارة خاصة وأفضل توفير`,
-
-  general: `عندنا 4 خطط:
-[[icon:gift]] مجاني — 0$
-[[icon:ticket]] الدعم الفني — 15$/شهر (بدل 25$)
-[[icon:whatsapp]] واتساب — 20$/شهر (بدل 30$)
-[[icon:growth]] دعم فني + واتساب (الأشمل) — 30$/شهر (بدل 55$، أكبر خصم وأوفر باقة)
-كله متاح شهري أو سنوي بخصم إضافي.`,
-};
-
-const PLATFORM_INFO_TEXT = `منصة مدعوم [[icon:star]] هي منصة لإدارة الدعم الفني وواتساب بزنس في مكان واحد:
-• نظام تذاكر لمتابعة مشاكل عملائك
-• ربط رقم واتساب وإدارة الرسائل من لوحة تحكم واحدة
-• رد آلي ذكي على رسائل واتساب
-• محادثة مباشرة (لايف شات) مع العملاء
-• نظام نقاط ومكافآت
-• قاعدة معرفة لمقالات المساعدة`;
+const PLATFORM_INFO_TEXT = `منصة مدعوم [[icon:star]] هي منصة لإدارة الدعم الفني وخدمة العملاء في مكان واحد:
+• نظام تذاكر لمتابعة طلبات ومشاكل عملائك
+• محادثات مع العملاء من لوحة تحكم واحدة
+• قاعدة معرفة لمقالات المساعدة
+الباقات المتاحة للاشتراك الجديد حاليًا: المتقدمة والفائقة. اكتب «الأسعار» للتفاصيل.`;
 
 const TICKET_STATUS_LABELS: Record<string, string> = {
   open: "مفتوحة [[icon:dot-yellow]]",
@@ -299,7 +260,7 @@ const TICKET_STATUS_LABELS: Record<string, string> = {
   rejected: "مرفوضة [[icon:dot-red]]",
 };
 
-const SUB_PLAN_LABELS: Record<string, string> = { support: "الدعم الفني", whatsapp: "واتساب", bundle: "الباقة الشاملة (دعم + واتساب)" };
+const SUB_PLAN_LABELS: Record<string, string> = { support: "الخطة المتقدمة", ultimate: "الخطة الفائقة", whatsapp: "واتساب", bundle: "الباقة الشاملة (دعم + واتساب)", store: "باقة المتاجر الإلكترونية" };
 const SUB_STATUS_LABELS: Record<string, string> = {
   active: "فعّال [[icon:dot-green]]",
   expired: "منتهي [[icon:dot-red]]",
@@ -371,14 +332,12 @@ function getPricingReply(normalizedText: string): string | null {
   if (matchAny(normalizedText, COMPARE_PATTERNS)) return PLAN_TEXT.compare;
   if (matchAny(normalizedText, PLAN_BUNDLE_PATTERNS)) return PLAN_TEXT.bundle;
   if (matchAny(normalizedText, PLAN_WHATSAPP_PATTERNS)) return PLAN_TEXT.whatsapp;
+  if (matchAny(normalizedText, PLAN_STORE_PATTERNS)) return PLAN_TEXT.store;
+  if (matchAny(normalizedText, PLAN_PI_PATTERNS)) return PLAN_TEXT.pi;
+  if (matchAny(normalizedText, PLAN_ULTIMATE_PATTERNS)) return PLAN_TEXT.ultimate;
   if (matchAny(normalizedText, PLAN_SUPPORT_PATTERNS)) return PLAN_TEXT.support;
   if (matchAny(normalizedText, PLAN_FREE_PATTERNS)) return PLAN_TEXT.free;
-  if (matchAny(normalizedText, DISCOUNT_PATTERNS)) {
-    return `عروض الإطلاق الحالية [[icon:percent]] (سارية 6 شهور أو لحد ما نوصل لعدد العملاء المستهدف):
-• الدعم الفني: خصم 40% شهري / 17% سنوي
-• واتساب: خصم 33% شهري / 17% سنوي
-• الباقة الشاملة: خصم 45% شهري / 50% سنوي (أكبر خصم!)`;
-  }
+  if (matchAny(normalizedText, DISCOUNT_PATTERNS)) return DISCOUNT_TEXT;
   if (matchAny(normalizedText, PRICING_GENERAL_PATTERNS)) return PLAN_TEXT.general;
   return null;
 }

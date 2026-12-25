@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    SALE_PLAN_KEYS, PLAN_LABELS, formatMoney, discountPercent, yearlySavingPercent,
+    SALE_PLAN_KEYS, PLAN_LABELS, PLAN_PRICES_EGP, UNAVAILABLE_PLAN_KEYS,
+    isSalePlanKey, planPriceEgp, snapshotPrice, snapshotPlanPrice, snapshotPaidAmount,
+    formatMoney, discountPercent, yearlySavingPercent,
     walletView, resetText, cycleProgress
 } from '../assets/js/plan-pricing-model.js';
 
@@ -11,19 +13,65 @@ test('الخطط المعروضة للبيع: المتقدمة والفائقة 
     assert.equal(PLAN_LABELS.ultimate, 'الخطة الفائقة');
 });
 
-test('تنسيق المبالغ بالجنيه والدولار', () => {
-    assert.equal(formatMoney(999, 'EGP'), '999 ج.م');
-    assert.equal(formatMoney(19999, 'EGP'), '19,999 ج.م');
+test('أسعار البيع المعتمدة من المصدر الوحيد في الواجهة', () => {
+    assert.deepEqual(PLAN_PRICES_EGP, {
+        support: { monthly: 1599, yearly: 15990 },
+        ultimate: { monthly: 2599, yearly: 25990 }
+    });
+    assert.deepEqual(planPriceEgp('support', 'monthly'), { amount: 1599, currency: 'EGP' });
+    assert.deepEqual(planPriceEgp('ultimate', 'yearly'), { amount: 25990, currency: 'EGP' });
+    for (const key of UNAVAILABLE_PLAN_KEYS) {
+        assert.equal(isSalePlanKey(key), false, key);
+        assert.equal(planPriceEgp(key, 'monthly'), null, key);
+    }
+});
+
+test('سعر الاشتراك القائم من price_snapshot فقط', () => {
+    assert.deepEqual(snapshotPrice({ amount: 999, currency: 'EGP' }), { amount: 999, currency: 'EGP' });
+    assert.deepEqual(snapshotPrice({ amount: 0, trial: true }), { amount: 0, currency: 'EGP' });
+    assert.equal(snapshotPrice(null), null);
+    assert.equal(snapshotPrice({}), null);
+    assert.equal(snapshotPrice({ list_price: 2599 }), null);
+});
+
+test('D3: سعر الباقة من list_price والمحصَّل من amount — لا خلط بينهما', () => {
+    // ترقية: المحصَّل فرق، وسعر الباقة كامل
+    const upgrade = { source: 'upgrade', amount: 500, list_price: 2599, paid_total: 2099, currency: 'EGP' };
+    assert.deepEqual(snapshotPlanPrice(upgrade, 'monthly'), { amount: 2599, currency: 'EGP' });
+    assert.deepEqual(snapshotPaidAmount(upgrade), { amount: 500, currency: 'EGP' });
+    // خفض/تجربة/منح: المحصَّل صفر، وسعر الباقة لا يظهر صفرًا
+    const downgrade = { source: 'downgrade', amount: 0, list_price: 1599, currency: 'EGP' };
+    assert.deepEqual(snapshotPlanPrice(downgrade, 'monthly'), { amount: 1599, currency: 'EGP' });
+    assert.deepEqual(snapshotPaidAmount(downgrade), { amount: 0, currency: 'EGP' });
+    const trial = { source: 'trial', trial: true, amount: 0, list_price: 2599, plan_price_monthly: 2599, currency: 'EGP' };
+    assert.deepEqual(snapshotPlanPrice(trial), { amount: 2599, currency: 'EGP' });
+    assert.deepEqual(snapshotPaidAmount(trial), { amount: 0, currency: 'EGP' });
+    // سنوي من plan_price_yearly، وتاريخي شراء بلا list_price بسعره وقتها
+    assert.deepEqual(
+        snapshotPlanPrice({ source: 'purchase', amount: 25990, plan_price_monthly: 2599, plan_price_yearly: 25990 }, 'yearly'),
+        { amount: 25990, currency: 'EGP' });
+    assert.deepEqual(snapshotPlanPrice({ amount: 999, currency: 'EGP' }, 'monthly'),
+        { amount: 999, currency: 'EGP' });
+    // ترقية تاريخية بـto_price، ومنح بلا سعر موثّق لا يُخترع
+    assert.deepEqual(snapshotPlanPrice({ amount: 500, to_price: 1999 }, 'monthly'),
+        { amount: 1999, currency: 'EGP' });
+    assert.equal(snapshotPlanPrice({ source: 'grant', amount: 0 }), null);
+    assert.equal(snapshotPlanPrice(null), null);
+    assert.equal(snapshotPaidAmount({ list_price: 2599 }), null);
+});
+
+test('تنسيق المبالغ بالجنيه', () => {
+    assert.equal(formatMoney(1599, 'EGP'), '1,599 ج.م');
+    assert.equal(formatMoney(25990, 'EGP'), '25,990 ج.م');
     assert.equal(formatMoney(12.5, 'EGP'), '12.5 ج.م');
-    assert.equal(formatMoney(20, 'USD'), '$20');
     assert.equal(formatMoney(null), '—');
 });
 
 test('الخصومات', () => {
-    assert.equal(discountPercent(1849, 999), 46);
-    assert.equal(discountPercent(999, 999), null);
-    assert.equal(yearlySavingPercent(999, 9999), 17);
-    assert.equal(yearlySavingPercent(1999, 19999), 17);
+    assert.equal(discountPercent(2000, 1500), 25);
+    assert.equal(discountPercent(1599, 1599), null);
+    assert.equal(yearlySavingPercent(1599, 15990), 17);
+    assert.equal(yearlySavingPercent(2599, 25990), 17);
 });
 
 const NOW = new Date('2026-10-05T10:00:00Z');
@@ -69,10 +117,12 @@ test('مزايا كل خطة', () => {
     assert.equal(planFeatureRows('support')[0].value, '300 تذكرة');
     assert.equal(planFeatureRows('ultimate')[0].value, 'غير محدودة');
     assert.ok(planFeatureRows('bundle').some(r => r.label === 'واتساب بيزنس' && r.included));
-    // 141: واتساب مشمول في الفائقة حتى إشعار آخر — بلا تغيير سعر
+    // الإطلاق المختصر: واتساب غير متاح للجدد، والحق القائم محفوظ لنهاية مدته
     const ultimateWa = planFeatureRows('ultimate').find(r => r.label === 'واتساب بيزنس');
-    assert.ok(ultimateWa && ultimateWa.included);
-    assert.match(ultimateWa.value || '', /حتى إشعار آخر/);
+    assert.ok(ultimateWa);
+    assert.equal(ultimateWa.included, false, 'واتساب لا يظهر ميزة مشمولة في الفائقة للجدد');
+    assert.match(ultimateWa.value || '', /غير متاح للعملاء الجدد حاليًا/);
+    assert.match(ultimateWa.value || '', /الحقوق القائمة محفوظة/);
     assert.equal(planFeatureRows('unknown')[0].value, '20 تذكرة');
 });
 

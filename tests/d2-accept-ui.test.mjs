@@ -193,5 +193,6 @@ test('سلوك فحص الإثبات: GIF/SVG/HEIC/BMP/مستند/كبير يُ�
         file('a.webp', 'image/webp'), file('a.pdf', 'application/pdf')]) {
         assertValidProofFile('bank_transfer', ok); // لا يرمي
     }
-    assertValidProofFile('gateway', null); // البوابة لا تتطلب إثباتًا
+    // T2-final: لا بوابة دفع لطلب جديد — 'gateway' مرفوضة لا تمرّ بلا إثبات
+    assert.throws(() => assertValidProofFile('gateway', null), /لا توجد بوابة دفع إلكترونية/);
 });

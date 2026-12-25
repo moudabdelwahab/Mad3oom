@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { PI_CLOSED_MESSAGE, PI_NEW_SALES_ENABLED, piAvailableForNewSale, piNewPaymentAllowed } from "./sale-policy.js";
 
 /**
  * pi-payments — الموافقة والإتمام من جهة الخادم لمدفوعات Pi (U2A).
@@ -21,6 +22,9 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
  *   • الموافقة تفحص قبل أي خصم أن الاشتراك مسموح (subscription_purchase_check).
  *   • الإتمام يسوّي الدفعة على الخادم: تذكرة + تفعيل + فاتورة (migrations/116)،
  *     فلا يعتمد إنشاء الاشتراك على بقاء الصفحة مفتوحة بعد محفظة Pi.
+ *   • بيع Pi للجدد مغلق عند الإطلاق المختصر (sale-policy.js): "approve"
+ *     مرفوضة قبل أي خصم و"config" غير متاحة، بينما إتمام/تسوية/إلغاء
+ *     دفعات قائمة وبياناتها محفوظة كما هي.
  */
 
 const PI_API = "https://api.minepi.com/v2";
@@ -142,7 +146,8 @@ Deno.serve(async (req: Request) => {
   // ── إتاحة الدفع لصفحة الاشتراكات: لأي مسجّل، بلا تفاصيل المفتاح ─────────
   if (action === "config") {
     return json({
-      available: ENABLED[network] && Boolean(key),
+      available: piAvailableForNewSale(ENABLED[network], Boolean(key)),
+      new_sales_enabled: PI_NEW_SALES_ENABLED,
       network,
       pi_linked: Boolean(user.user_metadata?.pi_uid),
     });
@@ -159,7 +164,7 @@ Deno.serve(async (req: Request) => {
         const probe = await piFetch("/payments/incomplete_server_payments", KEYS[n]);
         key_valid = probe.status !== 401 && probe.status !== 403;
       }
-      return { enabled: ENABLED[n], key_configured: Boolean(KEYS[n]), key_valid };
+      return { enabled: ENABLED[n], new_sales_enabled: PI_NEW_SALES_ENABLED, key_configured: Boolean(KEYS[n]), key_valid };
     };
     const [testnet, mainnet] = await Promise.all([describe("testnet"), describe("mainnet")]);
     return json({ testnet, mainnet });
@@ -170,6 +175,9 @@ Deno.serve(async (req: Request) => {
 
   // ── الموافقة ─────────────────────────────────────────────────────────────
   if (action === "approve") {
+    // إغلاق البيع الجديد قبل قراءة أي دفعة أو خصم: لا اعتماد جديد،
+    // والدفعات القائمة تُستكمل/تُسوّى/تُلغى بمساراتها أدناه.
+    if (!piNewPaymentAllowed()) return json({ error: PI_CLOSED_MESSAGE, code: "pi_new_sales_closed" }, 403);
     if (!key) return json({ error: "Pi payments are not configured" }, 503);
     if (!ENABLED[network]) return json({ error: "Pi payments are disabled" }, 403);
 

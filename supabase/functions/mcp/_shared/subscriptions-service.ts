@@ -1,22 +1,21 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import type { Actor } from "./actor.ts";
 import { subscriptionListOwner, subscriptionVisibleTo } from "./subscription-access.js";
+import { approvedPrice, assertPlanSellable, sellablePlanCatalog, sellablePlanFeatures } from "./plan-sale-policy.js";
 
 export class ForbiddenError extends Error { constructor(m?: string) { super(m); this.name = "ForbiddenError"; } }
 export class NotFoundError extends Error { constructor(m?: string) { super(m); this.name = "NotFoundError"; } }
 
-const PLANS = ["support", "whatsapp", "bundle"];
 const BILLING_CYCLES = ["monthly", "yearly"];
-const PLAN_LABELS: Record<string, string> = { support: "الدعم الفني", whatsapp: "واتساب", bundle: "دعم فني + واتساب" };
+// أسماء كل الباقات لعرض الاشتراكات القائمة (منها المغلق بيعه للجدد)؛
+// البيع نفسه محكوم بـ plan-sale-policy.js: support/ultimate فقط.
+const PLAN_LABELS: Record<string, string> = { support: "الخطة المتقدمة", ultimate: "الخطة الفائقة", whatsapp: "واتساب", bundle: "الباقة الشاملة", store: "باقة المتاجر الإلكترونية" };
 const BILLING_LABELS: Record<string, string> = { monthly: "شهري", yearly: "سنوي" };
 
 function db() {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 }
 
-function assertValidPlan(plan: string) {
-  if (!PLANS.includes(plan)) throw new Error(`plan غير صالح. القيم المسموحة: ${PLANS.join(", ")}`);
-}
 function assertValidBillingCycle(cycle: string) {
   if (!BILLING_CYCLES.includes(cycle)) throw new Error(`billing_cycle غير صالح. القيم المسموحة: ${BILLING_CYCLES.join(", ")}`);
 }
@@ -74,11 +73,16 @@ export async function listSubscriptionPlans() {
   if (error) throw error;
   const { data: features, error: featErr } = await supabase.from("plan_features").select("*");
   if (featErr) throw featErr;
-  return (plans || []).map((p: any) => ({ ...p, features: (features || []).filter((f: any) => f.plan_id === p.id) }));
+  // كتالوج بيع فقط: الباقتان المعتمدتان بأسعارهما المعتمدة بالجنيه ووصف
+  // مزاياهما الموحّد، ولا تُعرض باقة مغلقة للجدد ولا سعر قديم ولا مفتاح
+  // واتساب/متجر مشمولًا في الفائقة من صف لم يُرحَّل بعد.
+  return sellablePlanCatalog(plans || []).map((p: any) => ({ ...p, features: sellablePlanFeatures((features || []).filter((f: any) => f.plan_id === p.id)) }));
 }
 
 async function createSubscriptionRequest(actor: Actor, plan: string, billingCycle: string, isRenewal: boolean) {
-  assertValidPlan(plan);
+  // إغلاق البيع الجديد قبل أي قراءة أو كتابة: whatsapp/bundle/store/pi
+  // مرفوضة إنشاءً وتجديدًا، والقائم محفوظ لنهاية مدته دون مساس.
+  assertPlanSellable(plan);
   assertValidBillingCycle(billingCycle);
   const supabase = db();
 
@@ -99,17 +103,19 @@ async function createSubscriptionRequest(actor: Actor, plan: string, billingCycl
   const planLabel = PLAN_LABELS[plan];
   const billingLabel = BILLING_LABELS[billingCycle];
   const durationLabel = billingCycle === "yearly" ? "سنة واحدة" : "شهر واحد";
+  const price = approvedPrice(plan, billingCycle);
+  const priceLine = price ? `\nالمبلغ: ${price.amount.toLocaleString("en-US")} ج.م (تحويل يدوي بعد مراجعة فريق الدعم، بلا تفعيل تلقائي)` : "";
 
   const placeholderStart = new Date();
   const placeholderEnd = addBillingPeriod(placeholderStart, billingCycle);
 
   let description: string;
   if (isRenewal && previousEndDate) {
-    description = `طلب تجديد اشتراك\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nاشتراكك الحالي ينتهي في: ${previousEndDate.toLocaleString("ar-EG")}\nسيتم تمديد الاشتراك لمدة ${durationLabel} إضافية بدءًا من تاريخ الانتهاء الحالي عند تأكيد الطلب من فريق الدعم.`;
+    description = `طلب تجديد اشتراك\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nاشتراكك الحالي ينتهي في: ${previousEndDate.toLocaleString("ar-EG")}\nسيتم تمديد الاشتراك لمدة ${durationLabel} إضافية بدءًا من تاريخ الانتهاء الحالي عند تأكيد الطلب من فريق الدعم.${priceLine}`;
   } else if (isRenewal) {
-    description = `طلب تجديد اشتراك\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nملاحظة: لم يتم العثور على اشتراك نشط حالي لهذه الخطة، سيتم احتساب المدة من تاريخ تأكيد الطلب.`;
+    description = `طلب تجديد اشتراك\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nملاحظة: لم يتم العثور على اشتراك نشط حالي لهذه الخطة، سيتم احتساب المدة من تاريخ تأكيد الطلب.${priceLine}`;
   } else {
-    description = `طلب اشتراك جديد\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nسيتم احتساب تاريخ البداية والنهاية الفعلي عند تأكيد الطلب من فريق الدعم.`;
+    description = `طلب اشتراك جديد\n\nالخطة: ${planLabel}\nنوع الفترة: ${billingLabel}\nالمدة: ${durationLabel}\nسيتم احتساب تاريخ البداية والنهاية الفعلي عند تأكيد الطلب من فريق الدعم.${priceLine}`;
   }
 
   const { data: ticket, error: ticketError } = await supabase.from("tickets").insert({ user_id: actor.id, title: `${isRenewal ? "طلب تجديد اشتراك" : "طلب اشتراك"} - ${planLabel} (${billingLabel})`, description, status: "open", priority: "high", category: "subscription" }).select().single();

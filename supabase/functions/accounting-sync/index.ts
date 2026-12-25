@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { resolveInvoiceAmount } from "./invoice-policy.js";
 
 // ============================================================
 // accounting-sync
@@ -10,8 +11,9 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 //   1. customers — كل profile له اشتراك يصير عميلاً في المحاسبة،
 //      مربوطاً بـ external_id = profiles.id.
 //   2. invoices  — كل اشتراك مؤكَّد (active/expired) ينتج فاتورة
-//      واحدة. السعر من كتالوج service_plans في المحاسبة، لأن
-//      whatsapp_subscriptions لا تحمل مبلغاً.
+//      واحدة بمبلغ price_snapshot بالجنيه، أو من كتالوج service_plans
+//      فقط إن طابق السعر المعتمد بالجنيه حرفيًا (invoice-policy.js).
+//      غير ذلك تُتخطى الفاتورة بسبب مُبلَّغ: لا فاتورة تناقض التحويل.
 //   3. outbox    — الفواتير الصادرة تُسجَّل هنا (ويصدر رمزها العام)،
 //      ثم يُكتب رابطها العام في المحاسبة ليُطبع كـ QR. الإرفاق داخل
 //      التذكرة لم يعد هنا: يتم بزر «إرفاق فاتورة» في لوحة التذاكر
@@ -153,13 +155,15 @@ Deno.serve(async (req) => {
     failed_event_ids: [] as string[],
     /** باقات في الاشتراكات بلا مقابل في كتالوج المحاسبة. */
     unknown_plans: [] as string[],
+    /** أسباب تخطي إصدار فاتورة تلقائية (مواءمة الجنيه) بعدّاداتها. */
+    invoice_skip_reasons: {} as Record<string, number>,
   };
 
   try {
     // ---------- 1) العملاء ----------
     let subsQuery = mad3oom
       .from("whatsapp_subscriptions")
-      .select("id, user_id, ticket_id, plan, billing_cycle, status, start_date, end_date")
+      .select("id, user_id, ticket_id, plan, billing_cycle, status, start_date, end_date, price_snapshot")
       .in("status", BILLABLE_STATUSES);
     if (subscriptionId) subsQuery = subsQuery.eq("id", subscriptionId);
     const { data: subs, error: subsErr } = await subsQuery;
@@ -218,8 +222,22 @@ Deno.serve(async (req) => {
       const customerId = customerByExternal.get(String(sub.user_id));
       const plan = planMap.get(planKey(sub.plan, sub.billing_cycle));
 
-      if (!customerId || !plan) {
+      if (!customerId) {
         report.invoices_skipped++;
+        continue;
+      }
+
+      // المبلغ من snapshot بالجنيه أو كتالوج موائم حرفيًا فقط؛ وحضور
+      // صف كتالوج بسعر/عملة مخالفين لا يصنع فاتورة مناقضة للتحويل.
+      // غياب الصف نفسه يوقف الإصدار (plan_id قد يكون إلزاميًا في
+      // مشروع المحاسبة، وكسر المزامنة كلها أسوأ من تخطي فاتورة).
+      const resolved = plan
+        ? resolveInvoiceAmount(sub, plan)
+        : { skip: true as const, reason: "catalog_row_missing" };
+      if ("skip" in resolved) {
+        report.invoices_skipped++;
+        report.invoice_skip_reasons[resolved.reason] =
+          (report.invoice_skip_reasons[resolved.reason] ?? 0) + 1;
         if (!plan) {
           const key = `${sub.plan}/${sub.billing_cycle}`;
           if (!report.unknown_plans.includes(key)) report.unknown_plans.push(key);
@@ -227,7 +245,7 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const total = Number(plan.price ?? 0);
+      const total = resolved.amount;
       const issueDate = String(sub.start_date ?? "").slice(0, 10) || null;
 
       const res = await accounting("invoices?on_conflict=external_subscription_id", {
@@ -241,10 +259,10 @@ Deno.serve(async (req) => {
           subtotal: total,
           tax_amount: 0,
           total,
-          currency: plan.currency ?? "USD",
+          currency: resolved.currency,
           status: "sent",
           source: "mad3oom",
-          plan_id: plan.id,
+          plan_id: plan!.id,
           external_ticket_id: sub.ticket_id ?? null,
           external_subscription_id: sub.id,
         }]),

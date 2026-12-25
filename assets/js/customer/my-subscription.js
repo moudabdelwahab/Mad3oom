@@ -14,7 +14,8 @@ import { initCustomerSidebar, initCompanyShell } from '/assets/js/customer-sideb
 import { fetchTicketWallet, renderWalletPanel } from '/assets/js/ticket-wallet.js';
 import { PAYMENT_METHOD_LABELS } from '/whatsapp-subscription-service.js';
 import {
-    PLAN_LABELS, formatMoney, walletView, cycleProgress, planFeatureRows, nextPlanKey, subscriptionStatus
+    PLAN_LABELS, formatMoney, walletView, cycleProgress, planFeatureRows, nextPlanKey, subscriptionStatus,
+    planPriceEgp, snapshotPlanPrice, snapshotPaidAmount
 } from '/assets/js/plan-pricing-model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,17 +44,16 @@ async function loadData() {
         fetchTicketWallet().catch((err) => { console.error('[MySubscription] wallet:', err); walletFailed = true; return null; }),
         supabase.from('subscription_plans').select('key, name_ar, price_monthly, price_yearly, currency').then(r => r.data || []),
         supabase.from('whatsapp_subscriptions')
-            .select('id, plan, status, billing_cycle, start_date, end_date, created_at, is_renewal, payment_method, upgrade_amount, upgraded_from_subscription_id, price_snapshot')
+            .select('id, plan, status, billing_cycle, start_date, end_date, created_at, is_renewal, payment_method, upgrade_amount, upgraded_from_subscription_id, downgraded_from_subscription_id, price_snapshot')
             .order('created_at', { ascending: false })
             .then(r => r.data || [])
     ]);
     return { wallet, walletFailed, plans, history };
 }
 
-function priceOf(plans, key, cycle) {
-    const p = plans.find(x => x.key === key);
-    if (!p) return null;
-    return { amount: cycle === 'yearly' ? p.price_yearly : p.price_monthly, currency: p.currency };
+// سعر بيع جديد (ترقية) من المصدر الوحيد في الواجهة، لا من سعر قاعدة قديم.
+function priceOf(_plans, key, cycle) {
+    return planPriceEgp(key, cycle);
 }
 
 function planCard({ wallet, walletFailed, plans, history }) {
@@ -80,7 +80,10 @@ function planCard({ wallet, walletFailed, plans, history }) {
     const current = !isFree ? history.find(h => h.id === wallet.subscription_id) : null;
     const status = subscriptionStatus(isFree ? null : (current || { status: 'active', end_date: wallet.subscription_end }));
     const cycle = current?.billing_cycle || wallet?.billing_cycle || 'monthly';
-    const price = isFree ? null : priceOf(plans, planKey, cycle);
+    // «سعر باقتك» هو سعر الباقة المجمّد في snapshot (list_price)، لا
+    // المحصَّل عن الصف (amount: فرق ترقية أو صفر خفض/تجربة) ولا سعر
+    // الخطة الحالي؛ وبلا snapshot موثّق لا يُخترع مبلغ.
+    const price = isFree ? null : snapshotPlanPrice(current?.price_snapshot, cycle);
     const pending = history.find(h => h.status === 'pending');
     const next = nextPlanKey(planKey);
 
@@ -122,7 +125,7 @@ function planCard({ wallet, walletFailed, plans, history }) {
                 <div>
                     <div class="ms-eyebrow">خطتك الحالية</div>
                     <div class="ms-plan-name">${esc(wallet?.plan_name_ar || PLAN_LABELS[planKey])}</div>
-                    <div class="ms-price">${price ? `${esc(formatMoney(price.amount, price.currency))} ${esc(CYCLE[cycle] || '')}` : 'مجانًا'}</div>
+                    <div class="ms-price">${isFree ? 'مجانًا' : price ? `${esc(formatMoney(price.amount, price.currency))} ${esc(CYCLE[cycle] || '')}` : 'السعر المدفوع غير موثّق في سجل الاشتراك'}</div>
                 </div>
                 <span class="ms-pill tone-${status.tone}">${esc(status.label)}</span>
             </div>
@@ -149,7 +152,7 @@ function featuresCard(planKey, plans) {
     const next = nextPlanKey(planKey);
     const nextPrice = next ? priceOf(plans, next, 'monthly') : null;
     const nextLine = next === 'ultimate'
-        ? 'تذاكر غير محدودة ودعم أولوية خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر) وواتساب بيزنس مشمول حتى إشعار آخر'
+        ? 'تذاكر غير محدودة ودعم أولوية خلال ساعات الدعم (الأحد–الخميس، 9 صباحًا–6 مساءً بتوقيت مصر). واتساب بيزنس غير متاح للعملاء الجدد حاليًا'
         : '300 تذكرة شهريًا، ونطاق فرعي، وأعضاء فريق، ومفاتيح API';
     return `
         <section class="ms-card">
@@ -164,12 +167,15 @@ function featuresCard(planKey, plans) {
         </section>`;
 }
 
-function historyCard(history, plans) {
-    const kind = (h) => (h.upgraded_from_subscription_id ? 'ترقية' : h.is_renewal ? 'تجديد' : 'اشتراك جديد');
+function historyCard(history, _plans) {
+    const kind = (h) => (h.upgraded_from_subscription_id ? 'ترقية'
+        : h.downgraded_from_subscription_id ? 'خفض'
+        : h.is_renewal ? 'تجديد' : 'اشتراك جديد');
+    // عمود «المبلغ» = المحصَّل عن هذا الطلب فقط (فرق ترقية، وصفر خفض/تجربة).
     const amount = (h) => {
         if (h.upgrade_amount != null) return formatMoney(h.upgrade_amount, h.price_snapshot?.currency || 'EGP');
-        const p = priceOf(plans, h.plan, h.billing_cycle);
-        return p ? formatMoney(p.amount, p.currency) : '—';
+        const paid = snapshotPaidAmount(h.price_snapshot);
+        return paid ? formatMoney(paid.amount, paid.currency) : '—';
     };
     return `
         <section class="ms-card">
