@@ -804,7 +804,7 @@ export function previewView(op, preview) {
     const tables = [];
     if (Array.isArray(p.changes) && p.changes.length && 'location_name' in p.changes[0]) {
         tables.push({ head: ['الموقع', 'الحالي في Shopify', 'رأيتَه', 'بعد التعديل'], rows: p.changes.map((c) => [c.location_name || '—', fmt(c.current),
-            c.stale ? `${fmt(c.expected)} ⚠ تغيّر` : fmt(c.expected), fmt(c.after)]), warn: p.changes.some((c) => c.stale) ? 'تغيّرت الكمية في Shopify بعد ما رأيتَه — سيرفض Shopify التعديل. حدّث الكمية الحالية.' : null });
+            c.stale ? `${fmt(c.expected)} — تغيّر` : fmt(c.expected), fmt(c.after)]), warn: p.changes.some((c) => c.stale) ? 'تغيّرت الكمية في Shopify بعد ما رأيتَه — سيرفض Shopify التعديل. حدّث الكمية الحالية.' : null });
     }
     if (Array.isArray(p.changes) && p.changes.length && 'price_from' in p.changes[0]) {
         tables.push({ head: ['المتغير', 'السعر الحالي', 'السعر الجديد'], rows: p.changes.map((c) => [c.title || '—', fmt(c.price_from), c.price_to === null ? 'بلا تغيير' : fmt(c.price_to)]) });

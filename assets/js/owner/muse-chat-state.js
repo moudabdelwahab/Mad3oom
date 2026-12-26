@@ -458,7 +458,7 @@ export function mergeMessages(existing, incoming, limit = MESSAGES_LIMIT) {
  * التفاعل هنا لمالك واحد (التجربة على حساب محمود فقط)، فالمحفوظ قائمة
  * إيموجي بلا عدد ولا هوية مرسِل.
  */
-export const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
+export const REACTION_EMOJIS = ['\u2764\uFE0F', '\u{1F44D}', '\u{1F602}', '\u{1F62E}', '\u{1F622}', '\u{1F525}'];
 
 /**
  * تبديل تفاعل على رسالة: إضافته إن غاب، وإزالته إن وُجد. ترجع نسخة جديدة

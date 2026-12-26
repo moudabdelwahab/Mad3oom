@@ -329,7 +329,7 @@ function renderDescription(providerId) {
     if (!row?.description_ar && !docsUrl) { box.innerHTML = ''; return; }
     box.innerHTML = `
         ${row.description_ar ? escapeHtml(row.description_ar) : ''}
-        ${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">التوثيق ↗</a>` : ''}`;
+        ${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">التوثيق <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></svg></a>` : ''}`;
 }
 
 export function openModal(integrationId = null) {

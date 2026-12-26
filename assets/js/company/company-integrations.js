@@ -137,7 +137,7 @@ function capsHtml(caps) {
     return `<ul class="ihub-caps" aria-label="القدرات">
         ${caps.map((cap) => `
         <li class="${cap.available ? 'is-on' : 'is-off'}" data-cap="${cap.key}">
-            <span aria-hidden="true">${cap.available ? '✓' : '✕'}</span>
+            <span aria-hidden="true">${cap.available ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="m4.5 12.5 5 5 10-11"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true" style="vertical-align:-2px"><path d="M5 5l14 14M19 5L5 19"/></svg>'}</span>
             <span>${escapeHtml(cap.name)}</span>
             <span class="ihub-cap-state">${escapeHtml(cap.state)}</span>
         </li>`).join('')}

@@ -413,7 +413,7 @@ async function openProduct(id) {
               actionButton('metafield.set', { owner_id: id }, { onDone: reopen }),
               p.status !== 'ARCHIVED' ? actionButton('product.archive', { id }, { onDone: reopen }) : '',
               actionButton('product.delete', { id }, { onDone: () => { $('smDetail').innerHTML = ''; runProducts(); } }))}
-        ${pubs ? `<p class="field-hint">القنوات: ${esc(pubs.map((x) => `${x.title}${x.published ? ' ✓' : ''}`).join('، ') || '—')}</p>` : ''}
+        ${pubs ? `<p class="field-hint">القنوات: ${pubs.map((x) => `${esc(x.title)}${x.published ? ' <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="m4.5 12.5 5 5 10-11"/></svg>' : ''}`).join('، ') || '—'}</p>` : ''}
         <h3 class="panel-title">المتغيرات</h3>
         ${table(['المتغير', 'SKU', 'السعر', 'قبل الخصم', 'المخزون', ''], (p.variants || []).map((v) => [esc(v.title), `<span dir="ltr">${esc(v.sku || '—')}</span>`,
             esc(v.price ?? '—'), esc(v.compare_at_price ?? '—'), esc(v.inventory_quantity ?? '—'),

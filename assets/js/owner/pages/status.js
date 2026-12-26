@@ -388,7 +388,7 @@ function renderServices() {
             <p style="font-size: 0.95rem; color: var(--color-text-secondary); line-height: 1.5;">${esc(s.description || 'لا يوجد وصف متاح')}</p>
             ${sig ? `
             <div style="background: rgba(217, 83, 79, 0.08); border: 1px solid rgba(217, 83, 79, 0.35); border-radius: 0.75rem; padding: 0.75rem 1rem; margin: 0.75rem 0;">
-                <span class="status-badge status-danger">⚠️ ${esc(num(sig.errors_24h))} خطأ خلال 24 ساعة${(Number(sig.errors_1h) || 0) > 0 ? ` · ${esc(num(sig.errors_1h))} في الساعة الأخيرة` : ''}</span>
+                <span class="status-badge status-danger"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg> ${esc(num(sig.errors_24h))} خطأ خلال 24 ساعة${(Number(sig.errors_1h) || 0) > 0 ? ` · ${esc(num(sig.errors_1h))} في الساعة الأخيرة` : ''}</span>
                 ${sig.latest_message ? `<p style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0.6rem 0 0; overflow-wrap: anywhere;">${esc(truncate(redactSecrets(sig.latest_message), 140))}</p>` : ''}
                 ${sig.latest_at ? `<p style="font-size: 0.85rem; color: var(--color-text-secondary); font-weight: 600; margin: 0.4rem 0 0;">آخر خطأ ${esc(formatCairo(sig.latest_at))}</p>` : ''}
             </div>` : ''}
@@ -411,7 +411,7 @@ function renderServices() {
  * وإن تجاوز 7 أيام يُوسم «بيانات قديمة».
  */
 function footerTime(s, sig) {
-    if (sig?.latest_at) return `⚠️ آخر خطأ ${esc(formatCairo(sig.latest_at))}`;
+    if (sig?.latest_at) return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg> آخر خطأ ${esc(formatCairo(sig.latest_at))}`;
     if (s.last_checked) {
         const stale = Date.now() - new Date(s.last_checked).getTime() > STALE_AFTER_MS;
         return stale
@@ -508,7 +508,7 @@ function renderIncidents() {
                 </span>
             </div>
             <p style="font-size: 1rem; color: var(--color-text-secondary); margin-bottom: 1rem; line-height: 1.6;">${esc(inc.description || '')}</p>
-            <div style="font-size: 0.85rem; color: #999; font-weight: 600;">🗓️ ${esc(formatCairo(inc.created_at))}</div>
+            <div style="font-size: 0.85rem; color: #999; font-weight: 600;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> ${esc(formatCairo(inc.created_at))}</div>
         </div>`).join('');
 }
 

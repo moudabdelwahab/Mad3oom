@@ -273,7 +273,7 @@ const PAGE_SIZE = 12;
             <div class="alert-item alert-item--warning">
                 <span class="alert-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="8" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
                 <div class="alert-body">
-                    <p class="alert-title">⚠️ يوجد عطل حالي في ${escapeHtml(match.service.name)}</p>
+                    <p class="alert-title">يوجد عطل حالي في ${escapeHtml(match.service.name)}</p>
                     <p class="alert-text">
                         ${escapeHtml(match.info.label)}${match.startedAt ? ` — بدأت ${escapeHtml(timeAgo(match.startedAt))}` : ''}.
                         فريقنا يعمل على حل المشكلة.

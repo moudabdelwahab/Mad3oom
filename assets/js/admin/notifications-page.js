@@ -354,8 +354,8 @@ function renderDetail(n) {
             <p style="line-height:1.8;color:var(--color-text);white-space:pre-wrap;margin-bottom:1.5rem;">${escapeHtml(n.message)}</p>
 
             <div style="display:flex;flex-wrap:wrap;gap:0.75rem;font-size:0.82rem;color:var(--color-text-secondary);border-top:1px solid var(--color-border);border-bottom:1px solid var(--color-border);padding:1rem 0;margin-bottom:1.5rem;">
-                <span>📅 ${fullDateTime(n.created_at)}</span>
-                <span>${n.is_read ? '✔ مقروء' : '● غير مقروء'}</span>
+                <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> ${fullDateTime(n.created_at)}</span>
+                <span>${n.is_read ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M20 6 9 17l-5-5"/></svg> مقروء' : '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/></svg> غير مقروء'}</span>
             </div>
 
             <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">

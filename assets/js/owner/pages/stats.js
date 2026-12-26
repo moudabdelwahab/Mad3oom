@@ -5,7 +5,7 @@
  * سياقه عبر owner_capability(). لا جدول هنا تشترط سياسته الرتبة الحرفية 'admin' (user_wallets،
  * chat_messages)، فلا رقم يُعرض صفرًا كاذبًا لأن القاعدة حجبته.
  */
-import { supabase, bootOwnerPage, esc, num, kpis, bars, errorBlock, when } from '/assets/js/owner/owner-page.js';
+import { supabase, bootOwnerPage, esc, num, bars, errorBlock, when } from '/assets/js/owner/owner-page.js';
 import { ROLE_LABELS, TICKET_STATUS_LABELS, SUB_STATUS_LABELS, RESTRICTED_BAN_STATUSES } from '/assets/js/owner/owner-labels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,21 +94,78 @@ async function companies() {
 
 const settle = (p) => p.then(value => ({ value }), error => ({ error: error?.message || String(error) }));
 
+const C = { blue: '#1d6fe0', violet: '#7c5cd6', teal: '#0d9488', green: '#16a34a', amber: '#d97706', rose: '#e11d48' };
+const dash = (v) => (v === null || v === undefined ? '—' : num(v));
+
 async function render() {
     $('statsRefresh').disabled = true;
     const [acc, tix, subs, act, comp] = await Promise.all(
         [accounts(), tickets(), subscriptions(), activity(), companies()].map(settle));
+    const S = window.Mad3oomStats;
+    const actSeries = act.value ? act.value.map(d => d.value) : null;
+    const actTotal = actSeries ? actSeries.reduce((a, b) => a + b, 0) : null;
+    // مقارنة حقيقية من السلسلة نفسها: آخر 7 أيام مقابل السبعة التي قبلها.
+    let actDelta = null;
+    if (actSeries && actSeries.length === 14) {
+        const prev = actSeries.slice(0, 7).reduce((a, b) => a + b, 0);
+        const last = actSeries.slice(7).reduce((a, b) => a + b, 0);
+        if (prev > 0) {
+            const pct = Math.round((last - prev) / prev * 100);
+            actDelta = { delta: `${Math.abs(pct)}% عن الأسبوع السابق`, deltaUp: pct >= 0 };
+        }
+    }
 
-    $('statsKpis').innerHTML = kpis([
-        ['الحسابات', acc.value ? num(acc.value.total) : '—', ''],
-        ['حسابات جديدة (30 يومًا)', acc.value ? num(acc.value.fresh) : '—', 'kpi--info'],
-        ['عليها قيد حظر', acc.value ? num(acc.value.restricted) : '—', acc.value?.restricted ? 'kpi--warning' : ''],
-        ['الشركات', comp.value === null || comp.value === undefined ? '—' : num(comp.value), ''],
-        ['تذاكر مفتوحة', tix.value ? num(tix.value.open) : '—', 'kpi--info'],
-        ['متأخرة عن موعد الحل', tix.value ? num(tix.value.overdue) : '—', tix.value?.overdue ? 'kpi--danger' : ''],
-        ['اشتراكات فعّالة', subs.value ? num(subs.value.active) : '—', 'kpi--success'],
-        ['تنتهي خلال 7 أيام', subs.value ? num(subs.value.expiring) : '—', subs.value?.expiring ? 'kpi--warning' : '']
-    ]);
+    // البطاقات الكبيرة: sparkline للنشاط فقط — السلسلة اليومية الحقيقية الوحيدة
+    // التي تجلبها الصفحة؛ بقية المؤشرات أعداد لحظية بلا سلسلة فلا خط مخترع لها.
+    $('statsKpis').innerHTML = [
+        S.kpiCard({
+            label: 'الحسابات', icon: 'users', color: C.blue, unit: 'حساب',
+            value: acc.value ? num(acc.value.total) : '—',
+            delta: acc.value?.fresh ? `${num(acc.value.fresh)} حساب جديد آخر 30 يومًا` : null, deltaUp: true
+        }),
+        S.kpiCard({
+            label: 'اشتراكات فعّالة', icon: 'crown', color: C.violet, unit: 'اشتراك',
+            value: subs.value ? num(subs.value.active) : '—',
+            delta: subs.value?.expiring ? `${num(subs.value.expiring)} تنتهي خلال 7 أيام` : null, deltaUp: false
+        }),
+        S.kpiCard({
+            label: 'تذاكر مفتوحة', icon: 'ticket', color: C.teal, unit: 'تذكرة',
+            value: tix.value ? num(tix.value.open) : '—',
+            delta: tix.value?.overdue ? `${num(tix.value.overdue)} متأخرة عن موعد الحل` : null, deltaUp: false
+        }),
+        S.kpiCard({
+            label: 'أحداث النشاط — 14 يومًا', icon: 'activity', color: C.green, unit: 'حدث',
+            value: dash(actTotal), spark: actSeries || undefined, ...(actDelta || {})
+        })
+    ].join('');
+
+    const resolved = tix.value?.byStatus.find(s => s.label === TICKET_STATUS_LABELS.resolved)?.value;
+    $('statsSmall').innerHTML = [
+        S.kpiCard({ label: 'الشركات', icon: 'building', color: C.blue, unit: 'شركة', value: dash(comp.value) }),
+        S.kpiCard({ label: 'حسابات جديدة (30 يومًا)', icon: 'users', color: C.teal, unit: 'حساب', value: acc.value ? num(acc.value.fresh) : '—' }),
+        S.kpiCard({ label: 'عليها قيد حظر', icon: 'shield', color: acc.value?.restricted ? C.amber : C.green, unit: 'حساب', value: acc.value ? num(acc.value.restricted) : '—' }),
+        S.kpiCard({ label: 'تنتهي خلال 7 أيام', icon: 'calendar', color: subs.value?.expiring ? C.amber : C.green, unit: 'اشتراك', value: subs.value ? num(subs.value.expiring) : '—' }),
+        S.kpiCard({ label: 'تذاكر غير مسندة', icon: 'inbox', color: C.violet, unit: 'تذكرة', value: tix.value ? num(tix.value.unassigned) : '—' }),
+        S.kpiCard({ label: 'أولوية عالية مفتوحة', icon: 'alert', color: tix.value?.high ? C.rose : C.green, unit: 'تذكرة', value: tix.value ? num(tix.value.high) : '—' }),
+        S.kpiCard({ label: 'متأخرة عن موعد الحل', icon: 'clock', color: tix.value?.overdue ? C.rose : C.green, unit: 'تذكرة', value: tix.value ? num(tix.value.overdue) : '—' }),
+        S.kpiCard({ label: 'تذاكر محلولة', icon: 'check', color: C.green, unit: 'تذكرة', value: dash(resolved) })
+    ].join('');
+
+    // القمع من الأعداد الحقيقية نفسها: حسابات ثم شركات ثم اشتراكات فعّالة.
+    if (acc.value && subs.value && comp.value !== null && comp.value !== undefined) {
+        const stages = [
+            { label: 'الحسابات', value: acc.value.total },
+            { label: 'الشركات', value: comp.value },
+            { label: 'اشتراكات فعّالة', short: 'فعّالة', value: subs.value.active }
+        ];
+        const legend = stages.map(s => {
+            const pct = stages[0].value ? (s.value / stages[0].value * 100) : 0;
+            return `<div><b>${pct % 1 ? pct.toFixed(1) : pct.toFixed(0)}%</b> ${esc(s.label)} — ${esc(num(s.value))}</div>`;
+        }).join('');
+        $('statsFunnel').innerHTML = `<div class="md-funnel-legend">${legend}</div>${S.funnel(stages.map(s => ({ label: s.short || s.label, value: s.value })), C.teal)}`;
+    } else {
+        $('statsFunnel').innerHTML = errorBlock(acc.error || subs.error || comp.error || 'تعذّرت قراءة أحد مصادر القمع.');
+    }
 
     $('statsRoles').innerHTML = acc.error ? errorBlock(acc.error) : bars(acc.value.byRole);
     $('statsTickets').innerHTML = tix.error ? errorBlock(tix.error) : `${bars(tix.value.byStatus)}
@@ -116,7 +173,9 @@ async function render() {
         · <a href="/owner/tickets.html">فتح التذاكر</a></p>`;
     $('statsSubs').innerHTML = subs.error ? errorBlock(subs.error) : `${bars(subs.value.byStatus)}
         ${subs.value.byPlan.length ? `<h3 class="owner-subsection-label">الفعّالة حسب الباقة</h3>${bars(subs.value.byPlan)}` : ''}`;
-    $('statsActivity').innerHTML = act.error ? errorBlock(act.error) : bars(act.value);
+    $('statsActivity').innerHTML = act.error ? errorBlock(act.error)
+        : `${S.trend(act.value.map(d => ({ label: d.label.split(' ').pop(), value: d.value })), C.green, (n) => num(n))}
+           <details><summary>القيم اليومية</summary><div class="md-funnel-legend">${act.value.map(d => `<div><b>${esc(num(d.value))}</b> ${esc(d.label)}</div>`).join('')}</div></details>`;
     $('statsUpdated').textContent = `آخر تحديث: ${when(new Date())}`;
     $('statsRefresh').disabled = false;
 }

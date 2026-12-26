@@ -142,7 +142,7 @@ async function loadCompanies() {
                 const sections = SECTION_KEYS.map(k => {
                     const on = r.sections?.[k] === true;
                     const label = HR_SECTION_LABELS[k]?.label || k;
-                    return `<span class="hr-section-chip ${on ? 'on' : 'off'}" title="${esc(label)}">${esc(label)}: ${on ? '✓' : '—'}</span>`;
+                    return `<span class="hr-section-chip ${on ? 'on' : 'off'}" title="${esc(label)}">${esc(label)}: ${on ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="m4.5 12.5 5 5 10-11"/></svg>' : '—'}</span>`;
                 }).join(' ');
                 const overrides = Array.isArray(r.overrides) ? r.overrides : [];
                 const suspended = overrides.filter(o => o.status === 'suspended').map(o => HR_SECTION_LABELS[o.feature_key]?.label || o.feature_key).join('، ');

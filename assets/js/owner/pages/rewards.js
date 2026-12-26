@@ -114,7 +114,7 @@ function renderWallets() {
             <td>${esc(num(w.available_points))}</td>
             <td>${esc(num(w.pending_points))}</td>
             <td>${esc(w.membership_level || '—')}</td>
-            <td>${w.is_pro ? '⭐ Pro' : '—'}</td>
+            <td>${w.is_pro ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg> Pro' : '—'}</td>
             <td>${w.is_frozen ? '<span class="status-badge status-danger">مجمّدة</span>' : '<span class="status-badge status-resolved">نشطة</span>'}</td>
             <td style="font-size: 0.85rem; color: var(--color-text-secondary);">${esc(when(w.updated_at))}</td>
             <td>

@@ -279,19 +279,19 @@ function renderConnectorGrid() {
             ? `<button class="btn btn-primary" data-mcp-action="add">+ إضافة خادم مخصّص</button>`
             : server
                 ? `
-                    ${readyForQuickLogin ? `<button class="btn btn-primary" data-mcp-action="quick-oauth" data-mcp-id="${safeId(server.id)}">🔐 تسجيل الدخول</button>` : ''}
+                    ${readyForQuickLogin ? `<button class="btn btn-primary" data-mcp-action="quick-oauth" data-mcp-id="${safeId(server.id)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2.5"/></svg> تسجيل الدخول</button>` : ''}
                     ${manageButtons}
                     ${isConnected ? `<button class="btn btn-disconnect" data-mcp-action="disconnect" data-mcp-id="${safeId(server.id)}">فصل</button>` : ''}
                   `
                 : isOauthType
-                    ? `<button class="btn btn-primary" data-mcp-action="connect-catalog" data-mcp-key="${safeId(c.key)}">🔐 ربط الحساب (تسجيل الدخول)</button>`
+                    ? `<button class="btn btn-primary" data-mcp-action="connect-catalog" data-mcp-key="${safeId(c.key)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2.5"/></svg> ربط الحساب (تسجيل الدخول)</button>`
                     : `<button class="btn btn-primary" data-mcp-action="connect-catalog" data-mcp-key="${safeId(c.key)}">ربط (Connect)</button>`;
 
         const metaExtra = !server
             ? ''
             : isOauthConnector
-                ? `<span title="OAuth Connector - REST فقط">🔐 OAuth فقط (بدون أدوات MCP)</span>`
-                : `<span>🛠️ ${toolCount} أداة</span>`;
+                ? `<span title="OAuth Connector - REST فقط"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2.5"/></svg> OAuth فقط (بدون أدوات MCP)</span>`
+                : `<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3Z"/></svg> ${toolCount} أداة</span>`;
 
         const docsUrl = sanitizeUrl(c.docs_url);
 
@@ -308,7 +308,7 @@ function renderConnectorGrid() {
                 ${connectorStatusChip(server)}
                 ${metaExtra}
             </div>
-            ${!isConnected && !readyForQuickLogin && c.setup_note ? `<div class="connector-setup-note">${escapeHtml(c.setup_note)}${docsUrl ? `<br><a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener" class="connector-docs-link">📖 خطوات الإعداد بالتفصيل ↗</a>` : ''}</div>` : ''}
+            ${!isConnected && !readyForQuickLogin && c.setup_note ? `<div class="connector-setup-note">${escapeHtml(c.setup_note)}${docsUrl ? `<br><a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener" class="connector-docs-link"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg> خطوات الإعداد بالتفصيل <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></svg></a>` : ''}</div>` : ''}
             <div class="connector-actions">${actions}</div>
         </div>`;
     }).join('');
@@ -320,7 +320,7 @@ function renderConnectorGrid() {
         const isConnected = s.status === MCP_STATUSES.CONNECTED;
         const isOauthConnector = s.connector_type === 'oauth_connector';
         const toolCount = !isOauthConnector && Array.isArray(s.tools) ? s.tools.length : 0;
-        const metaExtra = isOauthConnector ? `<span title="OAuth Connector - REST فقط">🔐 OAuth فقط (بدون أدوات MCP)</span>` : `<span>🛠️ ${toolCount} أداة</span>`;
+        const metaExtra = isOauthConnector ? `<span title="OAuth Connector - REST فقط"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2.5"/></svg> OAuth فقط (بدون أدوات MCP)</span>` : `<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3Z"/></svg> ${toolCount} أداة</span>`;
         return `
         <div class="connector-card ${isConnected ? 'is-connected' : ''}">
             <div class="connector-card-top">
@@ -422,7 +422,7 @@ function renderToolExplorer() {
                     <div class="tool-name">${escapeHtml(tool.name)} <span class="transport-chip">${escapeHtml(server.name)}</span></div>
                     <div class="tool-desc">${escapeHtml(tool.description || '—')}</div>
                 </div>
-                <button class="btn btn-test" data-mcp-action="toggle-run-panel" data-mcp-row="${escapeHtml(rowId)}">▶ تشغيل</button>
+                <button class="btn btn-test" data-mcp-action="toggle-run-panel" data-mcp-row="${escapeHtml(rowId)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="m7 4.5 13 7.5-13 7.5Z"/></svg> تشغيل</button>
             </div>
             <div class="tool-run-panel" id="panel_${escapeHtml(rowId)}">
                 <label style="font-size:0.78rem;font-weight:700;color:var(--color-text-secondary)">المعاملات (JSON)</label>
@@ -568,7 +568,7 @@ function setQuickConnectMode(active, entry = null) {
             custom: 'الصق الترويسات (Headers) المطلوبة بصيغة JSON بالأسفل واضغط "حفظ الخادم".',
         };
         const docsUrl = sanitizeUrl(entry.docs_url);
-        note.innerHTML = `⚡ وضع الربط السريع مفعّل - الإعدادات التقنية غير الضرورية اتخفت تلقائيًا.<br>${stepsMap[entry.auth_type] || ''}${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}`;
+        note.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/></svg> وضع الربط السريع مفعّل - الإعدادات التقنية غير الضرورية اتخفت تلقائيًا.<br>${stepsMap[entry.auth_type] || ''}${docsUrl ? ` <a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></svg></a>` : ''}`;
         note.style.display = 'block';
     } else {
         note.innerHTML = '';
@@ -2284,13 +2284,13 @@ function prefetchForPalette() {
 /* ── نافذة الاختصارات ─────────────────────────────────────── */
 
 const SHORTCUTS = [
-    ['Ctrl / ⌘ + K', 'لوحة الأوامر — ابحث عن أي عنصر أو نفّذ أمرًا'],
+    ['Ctrl / Cmd + K', 'لوحة الأوامر — ابحث عن أي عنصر أو نفّذ أمرًا'],
     ['/', 'التركيز على حقل البحث في التبويب الحالي'],
     ['?', 'عرض هذه القائمة'],
     ['Esc', 'إغلاق النافذة المفتوحة، أو العودة لواجهة الكروت'],
     ['↑ ↓', 'التنقّل بين نتائج لوحة الأوامر'],
     ['Enter', 'فتح النتيجة المختارة'],
-    ['Ctrl / ⌘ + Enter', 'إرسال الرسالة في بيئة التطوير'],
+    ['Ctrl / Cmd + Enter', 'إرسال الرسالة في بيئة التطوير'],
 ];
 
 function openShortcutsHelp() {
@@ -2434,7 +2434,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        // Ctrl/⌘+K: لوحة الأوامر. كانت تُدوّر بين التبويبات فقط، وهو أضعف
+        // Ctrl/Cmd+K: لوحة الأوامر. كانت تُدوّر بين التبويبات فقط، وهو أضعف
         // استعمال ممكن لأشهر اختصار في لوحات الإدارة — والتبويبات نفسها صارت
         // نتائج داخل اللوحة، فلم يُفقد شيء.
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

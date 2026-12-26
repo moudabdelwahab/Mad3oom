@@ -566,7 +566,7 @@ function connectFlow(catalogKey) {
                         placeholder="${esc(f.placeholder || '')}" aria-describedby="${esc(f.id)}Err">
                  <p class="mi-fielderr" id="${esc(f.id)}Err" hidden></p>
                </div>`).join('')}
-             <div class="mi-hint">${esc(ask.hint)}${docsUrl ? ` <a href="${esc(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق ↗</a>` : ''}</div>
+             <div class="mi-hint">${esc(ask.hint)}${docsUrl ? ` <a href="${esc(docsUrl)}" target="_blank" rel="noopener">فتح التوثيق <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></svg></a>` : ''}</div>
            </div>`
         : `<div class="mi-note">لن نطلب منك أي إعداد تقني. سنفتح لك صفحة ${esc(entry.name)} لتوافق، ثم نكتشف الأدوات تلقائيًا.</div>`;
 
@@ -622,7 +622,7 @@ async function runConnect(entry, ask) {
         const li = document.getElementById('miSteps')?.children[i];
         if (!li) return;
         li.dataset.state = state;
-        if (state === 'done') li.querySelector('.mi-ic').textContent = '✓';
+        if (state === 'done') li.querySelector('.mi-ic').innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M20 6 9 17l-5-5"/></svg>';
         if (state === 'fail') li.querySelector('.mi-ic').textContent = '!';
         const next = document.getElementById('miSteps')?.children[i + 1];
         if (state === 'done' && next) next.dataset.state = 'doing';
@@ -706,7 +706,7 @@ function showConnected(entry, serverId) {
     openModal(`
       <div class="mi-mhead">
         <div class="mi-logo" style="background:${safeColor(entry.brandColor)}">${iconMarkup(entry)}</div>
-        <div><p class="mi-mtitle">تم الربط ✓</p><p class="mi-msub">${esc(entry.name)} جاهز للاستخدام.</p></div>
+        <div><p class="mi-mtitle">تم الربط <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></p><p class="mi-msub">${esc(entry.name)} جاهز للاستخدام.</p></div>
         <button class="mi-x" data-mi-close aria-label="إغلاق">&times;</button>
       </div>
       <div class="mi-mbody">

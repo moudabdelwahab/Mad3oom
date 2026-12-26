@@ -173,7 +173,7 @@ export async function confirmWalletTopupTicket(ticketId) {
         try {
             await supabase.from('notifications').insert({
                 user_id: approvedRequest.user_id,
-                title: '✓ تم شحن رصيدك',
+                title: 'تم شحن رصيدك',
                 message: `تم تأكيد طلب شحن رصيد واتساب بمبلغ ${WalletPricing.formatAmount(approvedRequest.amount)} ${approvedRequest.currency || 'EGP'} وإضافته لرصيدك.`,
                 type: 'success',
                 link: '/dashboard.html?page=wallet&tab=history',

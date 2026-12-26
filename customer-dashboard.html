@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
     <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/stats-dashboard.css">
     <link rel="stylesheet" href="/assets/css/account-settings.css">
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <script>
@@ -82,11 +83,32 @@
                 <div class="alert-list" id="healthItems"></div>
             </section>
 
-            <div class="kpi-grid" id="overviewKpis" aria-live="polite">
-                <div class="kpi"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
-                <div class="kpi"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
-                <div class="kpi"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
-                <div class="kpi"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
+            <!-- إحصائيات النظرة العامة: نفس بيانات التذاكر والإشعارات المحمّلة أصلاً،
+                 بلا أي مصدر إضافي. الرسوم تُبنى في customer-dashboard.js من تواريخ
+                 التذاكر نفسها، وتختفي/تفرغ بصدق عند غياب البيانات. -->
+            <div class="md-stats" id="overviewStats" style="margin-bottom: var(--sp-5);">
+                <div class="md-grid4" id="overviewKpis" aria-live="polite">
+                    <div class="md-card"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
+                    <div class="md-card"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
+                    <div class="md-card"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
+                    <div class="md-card"><div class="skeleton skeleton-line" style="width:55%"></div><div class="skeleton skeleton-line" style="height:1.8rem;width:35%"></div></div>
+                </div>
+
+                <h2 class="md-section">مؤشرات إضافية</h2>
+                <div class="md-grid4 md-small" id="overviewExtraKpis"></div>
+
+                <div class="md-charts">
+                    <section class="md-card" aria-labelledby="ticketFunnelHeading">
+                        <div class="md-chart-title" id="ticketFunnelHeading">مسار تذاكرك</div>
+                        <div class="md-chart-sub">من الإنشاء إلى أول رد ثم الإغلاق — من تذاكرك أنت</div>
+                        <div id="ticketFunnelBody"></div>
+                    </section>
+                    <section class="md-card" aria-labelledby="ticketTrendHeading">
+                        <div class="md-chart-title" id="ticketTrendHeading">تذاكر أُنشئت يوميًا</div>
+                        <div class="md-chart-sub">آخر 14 يومًا</div>
+                        <div id="ticketTrendBody"></div>
+                    </section>
+                </div>
             </div>
 
             <div class="split-grid">
@@ -335,28 +357,30 @@
                 </div>
                 <div class="page-topbar-actions">
                     <div id="proBadgeInfo" style="display:none; align-items:center; gap:.5rem; background:linear-gradient(45deg,#f59e0b,#ef4444); color:#fff; padding:.5rem 1rem; border-radius:2rem; font-weight:700; font-size:.85rem;">
-                        <span>⭐</span><span>عضو Pro</span>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg><span>عضو Pro</span>
                     </div>
                 </div>
             </div>
 
-            <div class="kpi-grid">
-                <div class="kpi">
-                    <span class="kpi-label">إجمالي النقاط</span>
-                    <span class="kpi-value" id="rewardsTotalPoints">0</span>
+            <div class="md-stats" style="margin-bottom: var(--sp-5);">
+              <div class="md-grid4 md-small">
+                <div class="md-card">
+                    <div class="md-kpi-label"><span>إجمالي النقاط</span><span class="md-kpi-icon" style="background:#d9770624;color:#d97706"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg></span></div>
+                    <div class="md-kpi-value"><span class="md-num" id="rewardsTotalPoints">0</span></div>
                 </div>
-                <div class="kpi kpi--success">
-                    <span class="kpi-label">النقاط المتاحة</span>
-                    <span class="kpi-value" id="rewardsAvailablePoints">0</span>
+                <div class="md-card">
+                    <div class="md-kpi-label"><span>النقاط المتاحة</span><span class="md-kpi-icon" style="background:#16a34a24;color:#16a34a"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></span></div>
+                    <div class="md-kpi-value"><span class="md-num" id="rewardsAvailablePoints">0</span></div>
                 </div>
-                <div class="kpi kpi--info">
-                    <span class="kpi-label">قيد المراجعة</span>
-                    <span class="kpi-value" id="rewardsPendingPoints">0</span>
+                <div class="md-card">
+                    <div class="md-kpi-label"><span>قيد المراجعة</span><span class="md-kpi-icon" style="background:#2f7fe024;color:#2f7fe0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span></div>
+                    <div class="md-kpi-value"><span class="md-num" id="rewardsPendingPoints">0</span></div>
                 </div>
-                <div class="kpi">
-                    <span class="kpi-label">مستوى العضوية</span>
-                    <span class="kpi-value" id="rewardsMemberLevel" style="font-size:1.35rem;">عضو جديد</span>
+                <div class="md-card">
+                    <div class="md-kpi-label"><span>مستوى العضوية</span><span class="md-kpi-icon" style="background:#7c5cd624;color:#7c5cd6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6Z"/><path d="M5 21h14"/></svg></span></div>
+                    <div class="md-kpi-value"><span id="rewardsMemberLevel" style="font-size:1.35rem;">عضو جديد</span></div>
                 </div>
+              </div>
             </div>
 
             <div class="split-grid">
@@ -575,6 +599,7 @@
     <script src="chat-service.js" defer></script>
     <script type="module" src="robot.js"></script>
     <script type="module" src="chat-widget.js"></script>
+    <script src="/assets/js/stats-charts.js"></script>
     <script type="module" src="customer-dashboard.js"></script>
 </body>
 </html>

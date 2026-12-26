@@ -1,0 +1,44 @@
+/* Mad3oom statistics design — owner-approved model 2026-12-26.
+   KPI rows + sparklines + funnel/trend panels. Light/dark via [data-theme].
+   SVG icons only (no emoji). Scoped under .md-stats. */
+.md-stats{
+  --md-card:var(--color-surface,#fff);
+  --md-border:var(--color-border,#e2e9f2);
+  --md-text:var(--color-text,#10233a);
+  --md-muted:var(--color-text-3,#64748f);
+  --md-accent:var(--color-accent,#1d6fe0);
+  --md-teal:#0d9488;--md-violet:#7c5cd6;--md-green:#16a34a;
+  --md-amber:#d97706;--md-rose:#e11d48;
+  --md-shadow:0 1px 3px rgba(16,35,58,.07);--md-grid:#e6edf5;
+  color:var(--md-text);
+}
+[data-theme="dark"] .md-stats{
+  --md-card:#131c2e;--md-border:#22314d;--md-text:#e9eff8;--md-muted:#93a5bf;
+  --md-accent:#4d9bff;--md-teal:#2dd4bf;--md-violet:#a78bfa;--md-green:#4ade80;
+  --md-amber:#fbbf24;--md-rose:#fb7185;--md-shadow:0 1px 3px rgba(0,0,0,.4);--md-grid:#22314d;
+}
+.md-stats .md-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.md-stats .md-grid4>*{min-width:0}
+.md-stats .md-card{background:var(--md-card);border:1px solid var(--md-border);border-radius:14px;padding:16px;box-shadow:var(--md-shadow)}
+.md-stats .md-kpi-label{display:flex;align-items:center;justify-content:space-between;color:var(--md-muted);font-size:13px;font-weight:600;gap:8px}
+.md-stats .md-kpi-icon{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+.md-stats .md-kpi-icon svg{width:17px;height:17px}
+.md-stats .md-kpi-value{font-size:30px;font-weight:800;margin-top:10px;line-height:1.15}
+.md-stats .md-kpi-value .md-num{direction:ltr;unicode-bidi:isolate}
+.md-stats .md-kpi-unit{font-size:13px;font-weight:600;color:var(--md-muted)}
+.md-stats .md-kpi-delta{font-size:12px;font-weight:700;margin-top:6px;display:flex;align-items:center;gap:4px}
+.md-stats .md-kpi-delta svg{width:10px;height:10px;flex:none}
+.md-stats .md-up{color:var(--md-green)} .md-stats .md-down{color:var(--md-rose)}
+.md-stats .md-spark{width:100%;height:38px;margin-top:10px;display:block}
+.md-stats h2.md-section{font-size:15px;font-weight:700;margin:22px 0 12px}
+.md-stats .md-small .md-kpi-value{font-size:23px}
+.md-stats .md-charts{display:grid;grid-template-columns:1fr 2fr;gap:14px;margin-top:14px}
+.md-stats .md-charts>*{min-width:0}
+.md-stats .md-chart-title{font-size:15px;font-weight:700;margin-bottom:6px}
+.md-stats .md-chart-sub{color:var(--md-muted);font-size:12px;margin-bottom:10px}
+.md-stats .md-funnel-legend{display:flex;flex-direction:column;gap:6px;font-size:13px;margin-bottom:8px}
+.md-stats .md-funnel-legend b{direction:ltr;display:inline-block;min-width:52px}
+.md-stats svg{max-width:100%}
+.md-stats .md-empty{color:var(--md-muted);font-size:13px;padding:18px 0;text-align:center}
+@media(max-width:1100px){.md-stats .md-grid4{grid-template-columns:repeat(2,1fr)}.md-stats .md-charts{grid-template-columns:1fr}}
+@media(max-width:560px){.md-stats .md-grid4{grid-template-columns:1fr}.md-stats .md-kpi-value{font-size:26px}}

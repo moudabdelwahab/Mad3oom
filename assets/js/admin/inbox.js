@@ -146,7 +146,49 @@ const ROLE_LABELS = {
 };
 const TICKET_STATUS = { open: 'مفتوحة', 'in-progress': 'قيد المعالجة', pending: 'معلّقة', resolved: 'اتحلت', closed: 'مقفولة' };
 
-const QUICK_EMOJI = ['👍', '🙏', '✅', '😀', '😅', '❤️', '🎉', '👏', '🤔', '😢', '💯', '⚡', '📌', '🔥', '👋', '🙂'];
+// رموز تُدرج في نص رسالة العميل عند النقر (بيانات وظيفية، بمهربات يونيكود)؛
+// أزرار الاختيار تعرض أيقونات SVG من EMOJI_ICONS أدناه لا الرمز نفسه.
+const QUICK_EMOJI = [
+    '\u{1F44D}', '\u{1F64F}', '\u{2705}', '\u{1F600}', '\u{1F605}', '\u{2764}\u{FE0F}',
+    '\u{1F389}', '\u{1F44F}', '\u{1F914}', '\u{1F622}', '\u{1F4AF}', '\u{26A1}',
+    '\u{1F4CC}', '\u{1F525}', '\u{1F44B}', '\u{1F642}',
+];
+// أيقونات SVG لرموز التفاعل/الإدراج السريع: القيمة نفسها بيانات وظيفية
+// (تفاعل مخزّن بقائمة القاعدة، أو رمز يُدرج في نص رسالة العميل) فتبقى كما هي
+// في data-emoji والإرسال، لكن ما يراه الموظف أيقونة SVG مع اسم عربي.
+const EMOJI_ICONS = {
+    '\u{1F44D}': ['إعجاب', '<path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3Zm0 0 4.2-7.2c1.4-.3 2.8.8 2.6 2.3L13.2 10H20a2 2 0 0 1 2 2.4l-1.1 6A2 2 0 0 1 18.9 20H7"/>'],
+    '\u{2705}': ['تم', '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>'],
+    '\u{1F440}': ['شفته', '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'],
+    '\u{1F64F}': ['شكرًا', '<path d="M12 21c-3.5-1.8-6-5-6-9V5.5A1.5 1.5 0 0 1 9 4.4L12 7l3-2.6a1.5 1.5 0 0 1 3 1.1V12c0 4-2.5 7.2-6 9Z"/><path d="M12 7v14"/>'],
+    '\u{2764}\u{FE0F}': ['حب', '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.8c0 5.7-8 10.7-8 10.7Z"/>'],
+    '\u{1F602}': ['ضحك', '<circle cx="12" cy="12" r="9"/><path d="M8 10h.01M16 10h.01"/><path d="M7.5 14.5c1 2.5 2.6 3.8 4.5 3.8s3.5-1.3 4.5-3.8Z"/>'],
+    '\u{26A0}\u{FE0F}': ['تنبيه', '<path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/>'],
+    '\u{1F525}': ['عاجل', '<path d="M12 22c4.2 0 7-2.8 7-7 0-3.2-2.1-5.6-3.6-7.4C14.1 6 13.2 4.3 13 2c-3 2.2-5 5-5 8.2-.9-.4-1.7-1.2-2.1-2.4C5.3 9.3 5 11 5 13c0 5.2 2.8 9 7 9Z"/>'],
+    '\u{1F600}': ['ابتسامة', '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01"/><path d="M7.5 14c1.2 2 2.7 3 4.5 3s3.3-1 4.5-3"/>'],
+    '\u{1F605}': ['ابتسامة بعرق', '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01"/><path d="M8 14.5c1 1.6 2.4 2.4 4 2.4s3-.8 4-2.4"/><path d="M19.5 2.5c.7 1 1.1 1.9 1.1 2.6a1.4 1.4 0 1 1-2.8 0c0-.7.4-1.6 1.7-2.6Z"/>'],
+    '\u{1F389}': ['احتفال', '<path d="m5 21 3.5-10L18 14.5Z"/><path d="M15 4h.01M19.5 7.5h.01M12 2.5h.01M20.5 12.5h.01"/><path d="M17 3c.8.8.8 2 0 2.8"/>'],
+    '\u{1F44F}': ['تصفيق', '<path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11m0-6.5v-1a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v7c0 5-2.5 9-7 9S4 17.5 3.4 13L2.6 8.6A1.6 1.6 0 0 1 5.6 7.8L8 11"/>'],
+    '\u{1F914}': ['تفكير', '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01"/><path d="M9 16.5c1-.7 2-1 3-1s2 .3 3 1"/><path d="M16.5 19c1.6.6 3.4-.2 4-1.9"/>'],
+    '\u{1F622}': ['حزن', '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01"/><path d="M8 16.5c1.2-1.4 2.6-2 4-2s2.8.6 4 2"/><path d="M18.5 13.5c.6.9.9 1.6.9 2.2a1.2 1.2 0 1 1-2.4 0c0-.6.3-1.3 1.5-2.2Z"/>'],
+    '\u{1F4AF}': ['مئة بالمئة', '<circle cx="12" cy="12" r="9"/><text x="12" y="15.5" text-anchor="middle" font-size="8" font-weight="800" fill="currentColor" stroke="none">100</text>'],
+    '\u{26A1}': ['طاقة', '<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/>'],
+    '\u{1F4CC}': ['تثبيت', '<path d="M12 21v-7"/><path d="M9 3h6l1 7 2.5 2.5a1 1 0 0 1-.7 1.5H6.2a1 1 0 0 1-.7-1.5L8 10Z"/>'],
+    '\u{1F44B}': ['تلويح', '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-7.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V14c0 4.4-2.8 7-7 7-3.4 0-5.4-1.6-7-4.6L1.8 12A1.6 1.6 0 0 1 4.6 10.6L8 14"/>'],
+    '\u{1F642}': ['ابتسامة خفيفة', '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/>'],
+};
+function emojiLabel(value) {
+    return EMOJI_ICONS[value]?.[0] || 'تفاعل';
+}
+function emojiIcon(value, size = 18) {
+    const paths = EMOJI_ICONS[value]?.[1] || EMOJI_ICONS['\u{1F642}'][1];
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;flex:none">${paths}</svg>`;
+}
+const ICON_USER = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;flex:none"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5"/></svg>';
+const ICON_USERS = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;flex:none"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>';
+const ICON_CLIP = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+const ICON_X = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
 
 function toast(message, kind = 'ok') {
     const el = $('toast');
@@ -201,7 +243,7 @@ const tagNames = () => Object.fromEntries(state.tags.map((t) => [t.id, t.name]))
 /**
  * بيخلّي الصندوق يملا الباقي من الشاشة بالظبط.
  *
- * ⚠️ الحسبة بإحداثيات **المستند** مش الشاشة: `getBoundingClientRect().top`
+ * تنبيه — الحسبة بإحداثيات **المستند** مش الشاشة: `getBoundingClientRect().top`
  * بيبقى بالسالب لما الصفحة تتمرر، ولو اتخلط مع `scrollHeight` الارتفاع
  * بيكبر كل مرة في لفة مالهاش آخر.
  */
@@ -297,9 +339,10 @@ function sessionTags(session, { withTags = true } = {}) {
     if (isStaffOriginated(session)) tags.push(['warn', 'فريق العمل']);
     if (!session.user_id) tags.push(['muted', 'زائر']);
     const meta = session.meta || {};
-    if (meta.assignee_id) tags.push(['muted', `👤 ${agentName(meta.assignee_id) || 'موظف'}`]);
-    if (meta.team_id) tags.push(['muted', `👥 ${teamById(meta.team_id)?.name || 'فريق'}`]);
-    return tags.map(([tone, label]) => `<span class="ib-tag ib-tag--${tone}">${esc(label)}</span>`).join('')
+    if (meta.assignee_id) tags.push(['muted', `${ICON_USER} ${esc(agentName(meta.assignee_id) || 'موظف')}`]);
+    if (meta.team_id) tags.push(['muted', `${ICON_USERS} ${esc(teamById(meta.team_id)?.name || 'فريق')}`]);
+    // label إمّا نص ثابت أو أيقونة SVG + اسم مُهرَّب عند البناء أعلاه
+    return tags.map(([tone, label]) => `<span class="ib-tag ib-tag--${tone}">${label}</span>`).join('')
         + (withTags ? (session.tagIds || []).map(tagChip).join('') : '');
 }
 
@@ -364,7 +407,7 @@ function previewOf(session, message) {
     if (isDeletedMessage(message)) return `${esc(who)}<i>${esc(DELETED_MESSAGE_TEXT)}</i>`;
     const att = attachmentFromMessage(message);
     const text = stripIcons(message.message_text) || (att ? autoLabelFor(att) : '');
-    return `${esc(who)}${att ? '📎 ' : ''}${esc(text.slice(0, 70))}`;
+    return `${esc(who)}${att ? ICON_CLIP + ' ' : ''}${esc(text.slice(0, 70))}`;
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -544,9 +587,9 @@ function renderReactions(target) {
     const open = state.reactFor && (state.reactFor.messageId === target.messageId && state.reactFor.noteId === target.noteId);
     const chips = groups.map((g) => `<button type="button" class="ib-reaction ${g.mine ? 'is-mine' : ''}" ${key}
         data-emoji="${esc(g.emoji)}" title="${esc(reactorNames(g.userIds))}" aria-pressed="${g.mine}">
-        <span>${esc(g.emoji)}</span><b>${g.count}</b></button>`).join('');
+        <span>${emojiIcon(g.emoji, 15)}</span><b>${g.count}</b></button>`).join('');
     const picker = open ? `<div class="ib-react-pick" role="group" aria-label="تفاعل">${REACTION_EMOJI.map((e) =>
-        `<button type="button" ${key} data-emoji="${esc(e)}" aria-label="تفاعل ${esc(e)}">${esc(e)}</button>`).join('')}</div>` : '';
+        `<button type="button" ${key} data-emoji="${esc(e)}" aria-label="تفاعل ${esc(emojiLabel(e))}" title="${esc(emojiLabel(e))}">${emojiIcon(e, 18)}</button>`).join('')}</div>` : '';
     return chips || picker ? `<div class="ib-reactions">${chips}${picker}</div>` : '';
 }
 
@@ -558,7 +601,7 @@ function renderRevisions(message) {
     return `<ol class="ib-revisions" aria-label="النسخ السابقة">${list.map((r) => `
         <li><span class="ib-rev-head">${r.action === 'delete' ? 'قبل الحذف' : 'قبل التعديل'} · ${esc(agentName(r.actor_id) || 'موظف')} · ${esc(fullTime(r.created_at))}</span>
           <span class="ib-text">${renderBody(r.previous_text)}</span>
-          ${r.previous_attachment ? `<span class="ib-rev-att">📎 ${esc(autoLabelFor({ kind: r.previous_attachment.kind, name: r.previous_attachment.name || '' }))}</span>` : ''}</li>`).join('')}</ol>`;
+          ${r.previous_attachment ? `<span class="ib-rev-att">${ICON_CLIP} ${esc(autoLabelFor({ kind: r.previous_attachment.kind, name: r.previous_attachment.name || '' }))}</span>` : ''}</li>`).join('')}</ol>`;
 }
 
 function renderMessage(message) {
@@ -1125,12 +1168,12 @@ function renderPending() {
         ? `<img src="${esc(p.url)}" alt="">`
         : p.kind === 'audio'
             ? `<audio src="${esc(p.url)}" controls preload="metadata"></audio>`
-            : `<span class="ib-attach-icon">📎</span>`;
+            : `<span class="ib-attach-icon">${ICON_CLIP}</span>`;
     const meta = [p.kind === 'audio' && p.durationMs ? formatDuration(p.durationMs) : null, formatBytes(p.size)].filter(Boolean).join(' · ');
     chip.innerHTML = `${preview}
         <span class="ib-attach-text"><b>${esc(p.kind === 'audio' ? 'رسالة صوتية' : p.name)}</b><span dir="ltr">${esc(meta)}</span>
           ${p.progress !== null ? `<span class="ib-attach-bar"><span style="width:${Math.round(p.progress * 100)}%"></span></span>` : ''}</span>
-        <button type="button" class="ib-mini" id="removeAttachBtn" aria-label="شيل المرفق" ${state.sending ? 'disabled' : ''}>✕</button>`;
+        <button type="button" class="ib-mini" id="removeAttachBtn" aria-label="شيل المرفق" ${state.sending ? 'disabled' : ''}>${ICON_X}</button>`;
     $('removeAttachBtn').addEventListener('click', discardPending);
 }
 
@@ -1439,7 +1482,7 @@ function renderTeamsList() {
               <select class="ib-select" data-member-role="${esc(m.user_id)}">
                 ${['lead', 'member'].map((r) => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${roleLabel[r]}</option>`).join('')}
               </select>
-              <button type="button" class="ib-mini" data-remove-member="${esc(m.user_id)}" aria-label="شيل العضو">✕</button>
+              <button type="button" class="ib-mini" data-remove-member="${esc(m.user_id)}" aria-label="شيل العضو">${ICON_X}</button>
             </div>`).join('')}
           ${outside.length ? `<div class="ib-team-add">
             <select class="ib-select" style="max-width:none" data-add-select>${outside.map((a) =>
@@ -1535,7 +1578,7 @@ function openEmoji() {
     state.pop = 'emoji';
     const panel = $('popPanel');
     panel.hidden = false;
-    panel.innerHTML = `<div class="ib-emoji-grid">${QUICK_EMOJI.map((e) => `<button type="button" data-emoji="${e}">${e}</button>`).join('')}</div>`;
+    panel.innerHTML = `<div class="ib-emoji-grid">${QUICK_EMOJI.map((e) => `<button type="button" data-emoji="${esc(e)}" aria-label="${esc(emojiLabel(e))}" title="${esc(emojiLabel(e))}">${emojiIcon(e, 20)}</button>`).join('')}</div>`;
     panel.querySelectorAll('[data-emoji]').forEach((b) => b.addEventListener('click', () => {
         const input = $('messageInput');
         input.value += b.dataset.emoji;

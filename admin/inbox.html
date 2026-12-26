@@ -28,7 +28,7 @@
             --ib-height: calc(100vh - 17rem);
         }
 
-        /* ⚠️ لازم تفضل فوق أي قاعدة display هنا.
+        /* تنبيه: لازم تفضل فوق أي قاعدة display هنا.
            `hidden` بتشتغل بـ display:none جاية من ستايل المتصفح، وده
            أضعف حاجة — فأي display:flex بنكتبه بيغلبها والعنصر بيفضل
            ظاهر رغم إن الكود مخفيه. */
@@ -606,9 +606,9 @@
                         <div class="ib-findbar" id="findBar" hidden>
                             <input type="search" id="findInput" placeholder="دوّر جوه المحادثة…" autocomplete="off">
                             <span class="count" id="findCount"></span>
-                            <button class="ib-mini" id="findPrev" aria-label="السابق">▲</button>
-                            <button class="ib-mini" id="findNext" aria-label="التالي">▼</button>
-                            <button class="ib-mini" id="findClose" aria-label="إغلاق البحث">✕</button>
+                            <button class="ib-mini" id="findPrev" aria-label="السابق"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M12 5 21 19H3Z" fill="currentColor" stroke="none"/></svg></button>
+                            <button class="ib-mini" id="findNext" aria-label="التالي"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M12 19 3 5h18Z" fill="currentColor" stroke="none"/></svg></button>
+                            <button class="ib-mini" id="findClose" aria-label="إغلاق البحث"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
                         </div>
 
                         <div class="ib-messages" id="messageList"></div>
@@ -626,7 +626,7 @@
                             <div class="ib-composer-note" id="composerNote"></div>
                             <div class="ib-editing" id="editingBar" hidden>
                                 <b id="editingLabel">تعديل ملاحظة</b><span id="editingText"></span>
-                                <button type="button" id="cancelEditBtn" aria-label="إلغاء التعديل">✕</button>
+                                <button type="button" id="cancelEditBtn" aria-label="إلغاء التعديل"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
                             </div>
                             <div class="ib-attach ib-reply-only" id="attachChip" hidden></div>
                             <div class="ib-recording ib-reply-only" id="recordBar" hidden>

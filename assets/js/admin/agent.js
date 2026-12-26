@@ -76,8 +76,9 @@ function renderDashboardStats() {
     document.getElementById('statTotal').textContent = total;
     document.getElementById('statActive').textContent = active;
     document.getElementById('statStopped').textContent = stopped;
-    document.getElementById('statSystem').textContent = errored > 0 ? `⚠ ${errored} بحالة خطأ` : (total === 0 ? 'لا يوجد وكلاء' : 'مستقر');
-    document.getElementById('statSystem').style.color = errored > 0 ? 'var(--color-danger)' : 'var(--color-success)';
+    const statSystemEl = document.getElementById('statSystem');
+    statSystemEl.innerHTML = errored > 0 ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg> ' + errored + ' بحالة خطأ' : (total === 0 ? 'لا يوجد وكلاء' : 'مستقر');
+    statSystemEl.style.color = errored > 0 ? 'var(--color-danger)' : 'var(--color-success)';
     document.getElementById('statTasks').textContent = '—'; // Runtime metric — تُجمّع لاحقاً من status لكل وكيل نشط
 }
 
@@ -114,7 +115,7 @@ function agentCardHTML(a) {
     const heartbeat = a.last_heartbeat ? timeAgo(a.last_heartbeat) : '—';
     // إظهار سبب الخطأ لو الوكيل واقف بسببه — last_error كان مخزّناً بدون أي عرض له
     const errorNote = (a.status === 'error' && a.last_error)
-        ? `<div class="meta-row" style="color:var(--color-danger);"><span title="${escapeAttr(a.last_error)}">⚠ ${escapeHtml(truncate(a.last_error, 70))}</span></div>`
+        ? `<div class="meta-row" style="color:var(--color-danger);"><span title="${escapeAttr(a.last_error)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg> ${escapeHtml(truncate(a.last_error, 70))}</span></div>`
         : '';
     // وكيل بلا endpoint (مثل Muse عبر MCP) ليس معطّلاً ولا مخطئاً — حالته
     // تُدار من خارج مدعوم، فنوضّح ذلك في الكرت بدل تركه بلا تفسير.
@@ -141,9 +142,9 @@ function agentCardHTML(a) {
     ${errorNote}
     <div class="card-actions">
       <button class="btn btn-outline btn-sm" data-open-agent="${a.id}">الإعدادات</button>
-      <button class="btn btn-outline btn-sm icon-only" data-quick-act="start" data-agent-id="${a.id}" title="تشغيل">▶</button>
-      <button class="btn btn-outline btn-sm icon-only" data-quick-act="stop" data-agent-id="${a.id}" title="إيقاف">■</button>
-      <button class="btn btn-outline btn-sm icon-only" data-quick-act="restart" data-agent-id="${a.id}" title="إعادة تشغيل">⟳</button>
+      <button class="btn btn-outline btn-sm icon-only" data-quick-act="start" data-agent-id="${a.id}" title="تشغيل"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="m7 4.5 13 7.5-13 7.5Z"/></svg></button>
+      <button class="btn btn-outline btn-sm icon-only" data-quick-act="stop" data-agent-id="${a.id}" title="إيقاف"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+      <button class="btn btn-outline btn-sm icon-only" data-quick-act="restart" data-agent-id="${a.id}" title="إعادة تشغيل"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v4h-4"/></svg></button>
       <button class="btn btn-outline btn-sm icon-only" data-quick-act="delete" data-agent-id="${a.id}" title="حذف الوكيل" style="color:var(--color-danger);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg></button>
     </div>
   </div>`;
@@ -234,7 +235,7 @@ function metricsRefreshHTML(id, entry) {
     const throttled = last && (Date.now() - last < METRICS_MIN_INTERVAL_MS);
     const lastText = last ? `آخر تحديث: ${new Date(last).toLocaleTimeString('ar-EG')}` : '';
     return `<div class="card-actions">
-      <button class="btn btn-outline btn-sm" data-refresh-metrics="${id}" ${throttled ? 'disabled' : ''} title="${throttled ? 'تُحدَّث المقاييس مرة كل دقيقة كحد أقصى' : 'تحديث المقاييس'}">⟳ تحديث المقاييس</button>
+      <button class="btn btn-outline btn-sm" data-refresh-metrics="${id}" ${throttled ? 'disabled' : ''} title="${throttled ? 'تُحدَّث المقاييس مرة كل دقيقة كحد أقصى' : 'تحديث المقاييس'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v4h-4"/></svg> تحديث المقاييس</button>
       ${lastText ? `<span class="hint">${lastText}</span>` : ''}
     </div>`;
 }

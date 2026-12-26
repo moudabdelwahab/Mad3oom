@@ -6,6 +6,7 @@
     <title>بريد الموظف - Mad3oom</title>
     <link rel="icon" type="image/png" href="/assets/images/mad3oom-logo-384.png">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/assets/css/stats-dashboard.css">
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <style>
         /* ── رموز تصميم صفحة بريد الموظف (نطاق الصفحة فقط — بلا مساس بـ styles.css) ──
@@ -49,7 +50,7 @@
 
         /* ── شاشة الدخول (ex.md3.in): شريط هوية أزرق شمالًا فيزيائيًا
            + نموذج أبيض، بأسلوب Outlook وبألوان شعار مدعوم في login
-           (#1677FF ← #0F52BA). عرض فقط: كل ID وسلوك JS كما هو،
+           (#1677FF إلى #0F52BA). عرض فقط: كل ID وسلوك JS كما هو،
            والإخفاء بـhidden وحده. direction:ltr على الشاشة يثبّت
            الشريط شمالًا في RTL وLTR معًا، ولوحة النموذج تعيد اتجاه
            الصفحة. بلا لمس JS. */
@@ -191,11 +192,11 @@
 
         /* ── هيكل التطبيق بعد الدخول: شريط علوي أزرق + سكة مجلدات +
            قائمة + قراءة، بارتفاع الشاشة كله وبلا تمرير صفحة.
-           امتداد هوية الدخول (#1677FF ← #0F52BA): التدرج داكن عند
+           امتداد هوية الدخول (#1677FF إلى #0F52BA): التدرج داكن عند
            الطرفين (#0F52BA، أبيض عليه 7.15:1) وفاتح في المنتصف خلف
            حقل البحث الأبيض، فالنص الأبيض الصغير (الاسم الفرعي وبريد
            الحساب) يقع دائمًا على الطرف الأغمق. زر الإنشاء بتدرج
-           #1468D8←#0F52BA (أبيض عليه ≥5.25:1). */
+           #1468D8 إلى #0F52BA (أبيض عليه ≥5.25:1). */
         .emp-wrap {
             --mb-rail-bg: #f4f8fc;
             --mb-list-bg: #ffffff;
@@ -389,24 +390,32 @@
         .folder-sep { border: none; border-top: 1px solid var(--color-border); margin: 0.4rem 0.3rem 0; }
         .folder-scrim { display: none; }
 
-        /* إحصاءات مدمجة أسفل السكة (نفس IDs، شبكة 2×3 صغيرة) */
+        /* إحصاءات أسفل السكة: بطاقات KPI من نظام الإحصاءات المشترك
+           (.md-stats في stats-dashboard.css) بنسخة مدمجة لعرض السكة —
+           نفس IDs والبيانات الحقيقية، شبكة 2×3. */
         .stat-strip {
             flex: 0 0 auto;
-            display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem;
             margin-top: 0.55rem; padding-top: 0.55rem;
             border-top: 1px solid var(--color-border);
+            --md-muted: var(--color-text-secondary);
         }
-        .stat-card {
-            background: var(--color-surface);
-            border: 1px solid var(--color-border);
-            border-radius: 0.55rem;
-            padding: 0.34rem 0.45rem;
-            text-align: center;
-            display: flex; align-items: baseline; justify-content: center;
-            gap: 0.35rem; flex-wrap: wrap;
+        .stat-strip .md-card { padding: 0.55rem 0.5rem; border-radius: 0.7rem; min-width: 0; }
+        .stat-strip .md-kpi-label { font-size: 0.7em; align-items: flex-start; min-height: 2.3em; }
+        .stat-strip .md-kpi-icon { width: 22px; height: 22px; border-radius: 7px; }
+        .stat-strip .md-kpi-icon svg { width: 14px; height: 14px; }
+        .stat-strip.md-stats .md-kpi-value { font-size: 1.18em; white-space: nowrap; margin-top: 0.3rem; }
+        /* الداكن هنا بمفتاح الصفحة data-mailbox-theme (المشترك يستخدم
+           data-theme) — نفس قيم لوحة الإحصاءات الداكنة. */
+        html[data-mailbox-theme="dark"] .stat-strip.md-stats {
+            --md-card: #1c2333; --md-border: #2e3a52; --md-text: #e8eaf0;
+            --md-muted: #9aa3b5; --md-shadow: 0 1px 3px rgba(0,0,0,.4);
         }
-        .stat-card .stat-num { font-size: 0.98em; font-weight: 800; color: var(--mb-info); line-height: 1.25; }
-        .stat-card .stat-label { font-size: 0.7em; color: var(--color-text-secondary); }
+        /* أيقونات SVG المضمّنة مكان الرموز النصية */
+        .mb-inline-ico { display: inline-flex; width: 12px; height: 12px; vertical-align: -1px; flex-shrink: 0; }
+        .mb-inline-ico svg { width: 100%; height: 100%; }
+        .mini-btn svg { width: 12px; height: 12px; vertical-align: -1px; }
+        .mail-avatar svg { width: 17px; height: 17px; }
 
         /* ── عمود القائمة: شريط أدوات واحد + فلاتر منسدلة ─────────────── */
         .mail-list-col {
@@ -1243,13 +1252,13 @@
                             <span class="folder-label">الجلسات النشطة</span>
                         </button>
                     </nav>
-                    <div class="stat-strip" id="statsStrip" aria-label="إحصاءات الصندوق">
-                        <div class="stat-card"><span class="stat-num" id="statUnread">—</span><span class="stat-label">غير المقروء</span></div>
-                        <div class="stat-card"><span class="stat-num" id="statInbox">—</span><span class="stat-label">الوارد</span></div>
-                        <div class="stat-card"><span class="stat-num" id="statSent">—</span><span class="stat-label">الصادر</span></div>
-                        <div class="stat-card"><span class="stat-num" id="statReceivedToday">—</span><span class="stat-label">وصل اليوم</span></div>
-                        <div class="stat-card"><span class="stat-num" id="statRepliedToday">—</span><span class="stat-label">ردود اليوم</span></div>
-                        <div class="stat-card"><span class="stat-num" id="statAvgReply">—</span><span class="stat-label">متوسط زمن الرد</span></div>
+                    <div class="stat-strip md-stats md-small" id="statsStrip" aria-label="إحصاءات الصندوق">
+                        <div class="md-card"><div class="md-kpi-label"><span>غير المقروء</span><span class="md-kpi-icon" style="background:#fb718524;color:#fb7185"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statUnread">—</span></div></div>
+                        <div class="md-card"><div class="md-kpi-label"><span>الوارد</span><span class="md-kpi-icon" style="background:#2f8cff24;color:#2f8cff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Z"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statInbox">—</span></div></div>
+                        <div class="md-card"><div class="md-kpi-label"><span>الصادر</span><span class="md-kpi-icon" style="background:#22c55e24;color:#22c55e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statSent">—</span></div></div>
+                        <div class="md-card"><div class="md-kpi-label"><span>وصل اليوم</span><span class="md-kpi-icon" style="background:#14b8a624;color:#14b8a6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statReceivedToday">—</span></div></div>
+                        <div class="md-card"><div class="md-kpi-label"><span>ردود اليوم</span><span class="md-kpi-icon" style="background:#a78bfa24;color:#a78bfa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statRepliedToday">—</span></div></div>
+                        <div class="md-card"><div class="md-kpi-label"><span>متوسط زمن الرد</span><span class="md-kpi-icon" style="background:#f59e0b24;color:#f59e0b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span></div><div class="md-kpi-value"><span class="md-num" id="statAvgReply">—</span></div></div>
                     </div>
                 </aside>
                 <div class="folder-scrim" id="folderScrim" hidden></div>

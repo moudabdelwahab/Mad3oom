@@ -180,7 +180,7 @@ function renderOwnerDetails(modal, d) {
     const company = d.company;
     // ملخص الأثر من الخادم: ما سيحدث لكل فئة بيانات (لا وعد بنقل ما لا يُنقل)
     const impact = impactLines(d.impact).map(esc);
-    const checks = (d.checks || []).map(c => `<li data-ok="${c.ok}">${c.ok ? '✓' : '✗'} ${esc(CHECK_LABELS[c.code] || c.code)}</li>`).join('');
+    const checks = (d.checks || []).map(c => `<li data-ok="${c.ok}">${c.ok ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="m4.5 12.5 5 5 10-11"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M6 6l12 12M18 6 6 18"/></svg>'} ${esc(CHECK_LABELS[c.code] || c.code)}</li>`).join('');
     const appr = approvalState(d);
     modal.body.innerHTML = `
         <section class="cm-section">${requestInfo(d)}</section>

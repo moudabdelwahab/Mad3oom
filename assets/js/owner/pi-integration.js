@@ -199,7 +199,7 @@ export function initPiIntegration({ supabase, $, esc, when, table, td, errorBloc
         }
         const what = p.settled_at ? 'إرفاق الفاتورة' : 'إكمال التسوية';
         return `<button type="button" class="btn btn-outline btn-sm" data-settle="${esc(p.pi_payment_id)}">${what}</button>
-            ${p.settle_error ? `<span class="owner-cell-muted" title="${esc(p.settle_error)}"> ⚠</span>` : ''}`;
+            ${p.settle_error ? `<span class="owner-cell-muted" title="${esc(p.settle_error)}"> <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg></span>` : ''}`;
     }
 
     $('piPaymentsBody').addEventListener('click', async (e) => {

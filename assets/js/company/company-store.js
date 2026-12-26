@@ -241,7 +241,7 @@ export async function loadShopifyPage() {
             { label: 'آخر حدث وصل', value: ev.last_received_at ? formatDateTime(ev.last_received_at) : 'لا أحداث بعد' }
         ])}
         <h3 class="panel-title">الصلاحيات الممنوحة</h3>
-        <ul class="company-list">${REQUIRED_SCOPES.map((sc) => `<li>${missing.includes(sc) ? '✗' : '✓'} ${esc(SCOPE_LABELS[sc])}
+        <ul class="company-list">${REQUIRED_SCOPES.map((sc) => `<li>${missing.includes(sc) ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true" style="vertical-align:-2px"><path d="M5 5l14 14M19 5L5 19"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="m4.5 12.5 5 5 10-11"/></svg>'} ${esc(SCOPE_LABELS[sc])}
             ${missing.includes(sc) ? '<span class="pill status-tone-danger">ناقصة — أعد التفويض</span>' : ''}</li>`).join('')}</ul>
         <div class="form-field">
             <label for="shopifyViewRole">من يرى بيانات المتجر داخل التذاكر والبحث</label>

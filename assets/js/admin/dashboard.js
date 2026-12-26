@@ -60,6 +60,7 @@ async function init() {
     if (!user) return;
 
     updateAdminUI(user);
+    renderKpis(null);
     renderTickets();
     subscribeToTickets(() => renderTickets());
     setupModalEvents();
@@ -93,13 +94,33 @@ async function renderTickets() {
     });
     
     const stats = await fetchTicketStats();
-    const totalEl = document.getElementById('admTotal');
-    const openEl = document.getElementById('admOpen');
-    const resolvedEl = document.getElementById('admResolved');
+    renderKpis(stats);
+}
 
-    if (totalEl) totalEl.textContent = stats.total;
-    if (openEl) openEl.textContent = stats.open;
-    if (resolvedEl) resolvedEl.textContent = stats.resolved;
+// بطاقات KPI بالنموذج المعتمد (Mad3oomStats، SVG فقط) من نفس عدّادات
+// fetchTicketStats؛ معدل الحل نسبة حقيقية محسوبة منها، و«—» قبل وصول البيانات
+// أو عند صفر إجمالي. لا سلسلة زمنية في هذه الصفحة فلا sparkline مختلق.
+function renderKpis(stats) {
+    const host = document.getElementById('admKpis');
+    const S = window.Mad3oomStats;
+    if (!host || !S) return;
+    const fmt = (v) => stats ? Number(v).toLocaleString('en-US') : '—';
+    const rate = stats && stats.total > 0 ? (stats.resolved / stats.total * 100) : null;
+    host.innerHTML = [
+        { label: 'إجمالي التذاكر', icon: 'ticket', color: '#1d6fe0', value: fmt(stats?.total) },
+        { label: 'تذاكر مفتوحة', icon: 'clock', color: '#d97706', value: fmt(stats?.open) },
+        { label: 'تذاكر مكتملة', icon: 'check', color: '#16a34a', value: fmt(stats?.resolved) },
+        {
+            label: 'معدل الحل', icon: 'target', color: '#0d9488',
+            value: rate === null ? '—' : (rate % 1 ? rate.toFixed(1) : rate.toFixed(0)),
+            unit: rate === null ? '' : '%',
+        },
+    ].map(c => S.kpiCard(c)).join('');
+    // الحفاظ على معرّفات عناصر القيم القديمة على أرقام البطاقات الثلاث الأولى
+    ['admTotal', 'admOpen', 'admResolved'].forEach((id, i) => {
+        const el = host.querySelectorAll('.md-kpi-value .md-num')[i];
+        if (el) el.id = id;
+    });
 }
 
 async function openTicketModal(ticketId) {

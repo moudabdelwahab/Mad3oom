@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/assets/css/portal-notifications.css">
     <link rel="stylesheet" href="/assets/css/owner-pages.css">
     <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <link rel="stylesheet" href="/assets/css/stats-dashboard.css">
     <script>
         /* نفس سكربت ما قبل الرسم في لوحة المالك — الثيم وحالة الطي قبل أول رسم. */
         (function () {
@@ -65,44 +66,59 @@
                     <button type="button" class="btn btn-outline btn-sm" id="statsRefresh">تحديث</button>
                 </div>
             </header>
-            <div class="kpi-grid" id="statsKpis" aria-live="polite">
-                <div class="skeleton skeleton-card"></div>
-            </div>
+            <div class="md-stats">
+                <div class="md-grid4" id="statsKpis" aria-live="polite">
+                    <div class="skeleton skeleton-card"></div>
+                </div>
 
-            <div class="split-grid">
-                <section class="panel" aria-labelledby="statsRolesHeading">
-                    <div class="panel-header"><div>
-                        <h2 class="panel-title" id="statsRolesHeading">الحسابات حسب الرتبة</h2>
-                        <p class="panel-subtitle">الرتبة هوية الحساب؛ السلطة الفعلية من platform_authority والسياق.</p>
-                    </div></div>
-                    <div id="statsRoles"><div class="skeleton skeleton-card"></div></div>
-                </section>
-                <section class="panel" aria-labelledby="statsTicketsHeading">
-                    <div class="panel-header"><div>
-                        <h2 class="panel-title" id="statsTicketsHeading">التذاكر حسب الحالة</h2>
-                        <p class="panel-subtitle">كل التذاكر: دعم مدعوم وتذاكر الشركات.</p>
-                    </div></div>
-                    <div id="statsTickets"><div class="skeleton skeleton-card"></div></div>
-                </section>
-                <section class="panel" aria-labelledby="statsSubsHeading">
-                    <div class="panel-header"><div>
-                        <h2 class="panel-title" id="statsSubsHeading">الاشتراكات</h2>
-                        <p class="panel-subtitle">الحالة والباقة من admin_list_subscriptions().</p>
-                    </div></div>
-                    <div id="statsSubs"><div class="skeleton skeleton-card"></div></div>
-                </section>
-                <section class="panel" aria-labelledby="statsActivityHeading">
-                    <div class="panel-header"><div>
-                        <h2 class="panel-title" id="statsActivityHeading">النشاط — آخر 14 يومًا</h2>
-                        <p class="panel-subtitle">عدد أحداث سجل النشاط في كل يوم.</p>
-                    </div></div>
-                    <div id="statsActivity"><div class="skeleton skeleton-card"></div></div>
-                </section>
+                <h2 class="md-section">مؤشرات إضافية</h2>
+                <div class="md-grid4 md-small" id="statsSmall" aria-live="polite">
+                    <div class="skeleton skeleton-card"></div>
+                </div>
+
+                <div class="md-charts">
+                    <section class="md-card" aria-labelledby="statsFunnelHeading">
+                        <h2 class="md-chart-title" id="statsFunnelHeading">من الحسابات إلى الاشتراكات الفعّالة</h2>
+                        <p class="md-chart-sub">أعداد حقيقية من القاعدة، والنسبة من إجمالي الحسابات.</p>
+                        <div id="statsFunnel"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="md-card" aria-labelledby="statsActivityHeading">
+                        <h2 class="md-chart-title" id="statsActivityHeading">النشاط — آخر 14 يومًا</h2>
+                        <p class="md-chart-sub">عدد أحداث سجل النشاط في كل يوم.</p>
+                        <div id="statsActivity"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                </div>
+
+                <h2 class="md-section">التفصيل</h2>
+                <div class="split-grid">
+                    <section class="panel" aria-labelledby="statsRolesHeading">
+                        <div class="panel-header"><div>
+                            <h2 class="panel-title" id="statsRolesHeading">الحسابات حسب الرتبة</h2>
+                            <p class="panel-subtitle">الرتبة هوية الحساب؛ السلطة الفعلية من platform_authority والسياق.</p>
+                        </div></div>
+                        <div id="statsRoles"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="statsTicketsHeading">
+                        <div class="panel-header"><div>
+                            <h2 class="panel-title" id="statsTicketsHeading">التذاكر حسب الحالة</h2>
+                            <p class="panel-subtitle">كل التذاكر: دعم مدعوم وتذاكر الشركات.</p>
+                        </div></div>
+                        <div id="statsTickets"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                    <section class="panel" aria-labelledby="statsSubsHeading">
+                        <div class="panel-header"><div>
+                            <h2 class="panel-title" id="statsSubsHeading">الاشتراكات</h2>
+                            <p class="panel-subtitle">الحالة والباقة من admin_list_subscriptions().</p>
+                        </div></div>
+                        <div id="statsSubs"><div class="skeleton skeleton-card"></div></div>
+                    </section>
+                </div>
             </div>
             <p class="panel-subtitle owner-status-line" id="statsUpdated" aria-live="polite"></p>
         </div>
     </main>
 
+    <script src="/assets/js/stats-charts.js"></script>
     <script type="module" src="/assets/js/owner/pages/stats.js"></script>
     <script type="module" src="/chat-widget.js"></script>
     <script type="module" src="/assets/js/muse-bubble.js"></script>

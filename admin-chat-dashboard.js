@@ -201,7 +201,7 @@ class AdminChatDashboard {
       document.querySelector('.admin-chat-container')?.classList.add('mobile-show-list');
       document.getElementById('chatContent').innerHTML = `
         <div class="empty-state">
-          <div class="empty-state-icon">✓</div>
+          <div class="empty-state-icon"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></div>
           <p>تم إغلاق المحادثة</p>
         </div>
       `;

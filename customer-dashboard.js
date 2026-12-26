@@ -191,6 +191,43 @@ function meter(percent, tone = '') {
     return `<div class="meter"><div class="meter-fill ${tone}" style="width:${width}%"></div></div>`;
 }
 
+/* أيقونات SVG فقط — لا إيموجي في واجهة العميل. الأيقونات المشتركة من
+   Mad3oomStats (stats-charts.js)، والخاصة هنا (نجمة ممتلئة/قفل/كأس) محلية. */
+const statsLib = () => window.Mad3oomStats || null;
+
+function sizedStatsIcon(name, size) {
+    const svg = statsLib()?.icon(name) || '';
+    return svg.replace('<svg ', `<svg width="${size}" height="${size}" `);
+}
+
+function starSvg(filled, size = 20) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-3px;"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg>`;
+}
+
+function ratingStars(rating) {
+    const value = Math.max(0, Math.min(5, Number(rating) || 0));
+    return Array.from({ length: 5 }, (_, i) => starSvg(i < value)).join('');
+}
+
+function checkSvg(size = 13) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-2px;"><polyline points="20 6 9 17 4 12"/></svg>`;
+}
+
+function lockSvg(size = 16) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+}
+
+/* أيقونة الشارة في القاعدة قد تكون إيموجي نصيًا — لا تُعرض كما هي أبدًا:
+   اسم أيقونة SVG معروف من المكتبة المشتركة، وإلا كأس SVG افتراضي. */
+const BADGE_SVG_ICONS = new Set(['star', 'target', 'check', 'shield', 'crown', 'chat', 'ticket', 'activity', 'calendar']);
+function badgeIconSvg(icon) {
+    return BADGE_SVG_ICONS.has(icon) ? sizedStatsIcon(icon, 36) : trophySvg();
+}
+
+function trophySvg(size = 36) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0Z"/><path d="M7 6H4a2 2 0 0 0 2 4h1M17 6h3a2 2 0 0 1-2 4h-1"/></svg>`;
+}
+
 /* =========================================================
    نقطة البداية
 ========================================================= */
@@ -390,6 +427,7 @@ function meter(percent, tone = '') {
             return;
         }
 
+        document.getElementById('overviewStats')?.removeAttribute('hidden');
         renderAccountHealth();
         renderOverviewKpis();
         renderAccountStatus();
@@ -401,6 +439,7 @@ function meter(percent, tone = '') {
     function renderGuestOverview() {
         const kpis = document.getElementById('overviewKpis');
         if (kpis) kpis.innerHTML = '';
+        document.getElementById('overviewStats')?.setAttribute('hidden', '');
         document.getElementById('accountHealthCard')?.setAttribute('hidden', '');
         const notice = {
             title: 'أنت في وضع الضيف',
@@ -470,41 +509,108 @@ function meter(percent, tone = '') {
         return totalMs / answered.length / 3600000;
     }
 
+    /* سلسلة يومية حقيقية من تواريخ التذاكر المحمّلة أصلاً — آخر N يومًا
+       بتوقيت الجهاز، بلا أي استعلام إضافي. الأيام بلا تذاكر صفر صريح. */
+    function dailyTicketSeries(tickets, dateField, days = 14) {
+        const buckets = new Map();
+        const labels = [];
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        for (let i = days - 1; i >= 0; i--) {
+            const day = new Date(today);
+            day.setDate(today.getDate() - i);
+            buckets.set(day.toDateString(), 0);
+            labels.push(`${day.getDate()}/${day.getMonth() + 1}`);
+        }
+        (tickets || []).forEach(ticket => {
+            const raw = ticket?.[dateField];
+            if (!raw) return;
+            const when = new Date(raw);
+            if (Number.isNaN(when.getTime())) return;
+            when.setHours(0, 0, 0, 0);
+            const key = when.toDateString();
+            if (buckets.has(key)) buckets.set(key, buckets.get(key) + 1);
+        });
+        return { labels, values: [...buckets.values()] };
+    }
+
+    /* متوسط زمن أول رد لكل يوم ردّ فعلي — أيام بلا ردّ لا تدخل السلسلة
+       أصلاً (لا صفر مخترع)، وأقل من يومين = لا sparkline. */
+    function dailyFirstResponseSeries(tickets) {
+        const byDay = new Map();
+        (tickets || []).forEach(ticket => {
+            if (!ticket.first_response_at || !ticket.created_at) return;
+            const responded = new Date(ticket.first_response_at);
+            const created = new Date(ticket.created_at);
+            if (Number.isNaN(responded.getTime()) || Number.isNaN(created.getTime())) return;
+            const hours = (responded - created) / 3600000;
+            if (hours < 0) return;
+            const key = responded.toDateString();
+            const entry = byDay.get(key) || { at: responded, total: 0, count: 0 };
+            entry.total += hours;
+            entry.count += 1;
+            byDay.set(key, entry);
+        });
+        return [...byDay.values()]
+            .sort((a, b) => a.at - b.at)
+            .slice(-14)
+            .map(entry => entry.total / entry.count);
+    }
+
     function renderOverviewKpis() {
         const container = document.getElementById('overviewKpis');
         if (!container || !snapshot) return;
 
+        const stats = statsLib();
         const counts = countByView(cachedTickets, user.id);
         const avgHours = averageFirstResponseHours(cachedTickets);
         const unread = Number(container.dataset.unread || 0);
+        const openTickets = cachedTickets.filter(ticket => !statusInfo(ticket.status).closed);
+        const awaitingTickets = cachedTickets.filter(ticket => needsCustomerReply(ticket, user.id));
+        const responded = cachedTickets.filter(ticket => ticket.first_response_at);
+        const closedAfterResponse = responded.filter(ticket => statusInfo(ticket.status).closed);
 
+        /* نفس المؤشرات الأربعة والإجراءات كما كانت — تغيّر العرض فقط.
+           sparkline فقط حيث توجد سلسلة حقيقية: الإشعارات عدّاد لحظي بلا
+           تاريخ محمّل، فلا رسم لها. */
         const cards = [
             {
                 label: 'تذاكر مفتوحة',
                 value: counts.open,
                 hint: `${counts.all} تذكرة إجمالاً`,
-                tone: 'info',
-                action: 'tickets'
+                icon: 'ticket',
+                color: '#2f7fe0',
+                action: 'tickets',
+                spark: counts.all ? dailyTicketSeries(openTickets, 'created_at').values : null,
+                sparkCaption: 'إنشاء التذاكر المفتوحة يوميًا — آخر 14 يومًا'
             },
             {
                 label: 'بانتظار ردّك',
                 value: counts.awaiting,
                 hint: counts.awaiting ? 'فيه ردود محتاجة متابعتك' : 'لا شيء ينتظر ردك',
-                tone: counts.awaiting ? 'warning' : 'success',
-                action: 'tickets'
+                icon: 'chat',
+                color: counts.awaiting ? '#d97706' : '#16a34a',
+                action: 'tickets',
+                spark: counts.all ? dailyTicketSeries(awaitingTickets, 'last_updated_at').values : null,
+                sparkCaption: 'آخر تحديث بانتظار ردّك يوميًا — آخر 14 يومًا'
             },
             {
                 label: 'متوسط أول رد',
                 value: avgHours === null ? '—'
                     : (avgHours < 1 ? String(Math.round(avgHours * 60)) : avgHours.toFixed(1)),
-                hint: avgHours === null ? 'لم يُسجَّل رد بعد' : (avgHours < 1 ? 'دقيقة على تذاكرك' : 'ساعة على تذاكرك'),
-                tone: 'accent'
+                unit: avgHours === null ? '' : (avgHours < 1 ? 'دقيقة' : 'ساعة'),
+                hint: avgHours === null ? 'لم يُسجَّل رد بعد' : 'على تذاكرك',
+                icon: 'clock',
+                color: '#0d9488',
+                spark: dailyFirstResponseSeries(cachedTickets),
+                sparkCaption: 'متوسط أول رد في كل يوم ردّ (ساعة)'
             },
             {
                 label: 'إشعارات غير مقروءة',
                 value: unread,
                 hint: unread ? 'إشعارات بانتظار قراءتك' : 'كل الإشعارات مقروءة',
-                tone: unread ? 'accent' : 'success',
+                icon: 'mail',
+                color: unread ? '#7c5cd6' : '#16a34a',
                 action: 'notifications'
             }
         ];
@@ -512,13 +618,85 @@ function meter(percent, tone = '') {
         container.innerHTML = cards.map(card => {
             const tag = card.action ? 'button' : 'div';
             const attrs = card.action ? ` type="button" data-goto="${card.action}"` : '';
+            const spark = stats && card.spark && card.spark.length >= 2
+                ? `<span style="display:block;margin-top:auto;">${stats.sparkline(card.spark, card.color)}<span style="display:block;font-size:11px;color:var(--md-muted);margin-top:4px;">${escapeHtml(card.sparkCaption)}</span></span>`
+                : '';
             return `
-                <${tag} class="kpi kpi--${card.tone}${card.action ? ' is-clickable' : ''}"${attrs}>
-                    <span class="kpi-label">${escapeHtml(card.label)}</span>
-                    <span class="kpi-value">${escapeHtml(String(card.value))}</span>
-                    ${card.hint ? `<span class="kpi-hint">${escapeHtml(card.hint)}</span>` : ''}
+                <${tag} class="md-card"${attrs} style="display:flex;flex-direction:column;align-items:stretch;text-align:start;font:inherit;color:inherit;width:100%;${card.action ? 'cursor:pointer;' : ''}">
+                    <span class="md-kpi-label"><span>${escapeHtml(card.label)}</span><span class="md-kpi-icon" style="background:${card.color}24;color:${card.color}">${stats ? stats.icon(card.icon) : ''}</span></span>
+                    <span class="md-kpi-value" style="display:block;"><span class="md-num">${escapeHtml(String(card.value))}</span>${card.unit ? ` <span class="md-kpi-unit">${escapeHtml(card.unit)}</span>` : ''}</span>
+                    <span class="md-kpi-delta" style="color:var(--md-muted);font-weight:600;">${escapeHtml(card.hint)}</span>
+                    ${spark}
                 </${tag}>`;
         }).join('');
+
+        renderOverviewExtraKpis({ counts, responded });
+        renderTicketFunnel({ counts, responded, closedAfterResponse });
+        renderTicketTrend(counts);
+    }
+
+    function renderOverviewExtraKpis({ counts, responded }) {
+        const container = document.getElementById('overviewExtraKpis');
+        if (!container) return;
+        const stats = statsLib();
+
+        const badges = snapshot.badges?.ok ? snapshot.badges.data : null;
+        const points = snapshot.account?.ok ? snapshot.account.data?.points : null;
+        const extra = [
+            { label: 'إجمالي التذاكر', icon: 'ticket', color: '#2f7fe0', value: counts.all, unit: 'تذكرة' },
+            { label: 'تذاكر مغلقة', icon: 'check', color: '#16a34a', value: counts.closed, unit: 'تذكرة' },
+            {
+                label: 'تلقّت أول رد',
+                icon: 'activity',
+                color: '#0d9488',
+                value: counts.all ? Math.round((responded.length / counts.all) * 100) : '—',
+                unit: counts.all ? '%' : ''
+            },
+            badges && badges.total > 0
+                ? { label: 'شارات مكتسبة', icon: 'star', color: '#d97706', value: badges.earned, unit: `من ${badges.total}` }
+                : { label: 'نقاطي', icon: 'star', color: '#d97706', value: points ?? '—', unit: points == null ? '' : 'نقطة' }
+        ];
+
+        container.innerHTML = extra.map(card => stats
+            ? stats.kpiCard(card)
+            : `<div class="md-card"><div class="md-kpi-label"><span>${escapeHtml(card.label)}</span></div><div class="md-kpi-value"><span class="md-num">${escapeHtml(String(card.value))}</span></div></div>`
+        ).join('');
+    }
+
+    /* قمع مسار حقيقي ومتداخل بالتعريف: كل مرحلة مجموعة جزئية من التي قبلها
+       (المغلقة هنا هي المغلقة بعد أول رد)، فلا نسبة مضللة. */
+    function renderTicketFunnel({ counts, responded, closedAfterResponse }) {
+        const container = document.getElementById('ticketFunnelBody');
+        if (!container) return;
+        const stats = statsLib();
+        if (!stats || !counts.all) {
+            container.innerHTML = '<div class="md-empty">لا توجد تذاكر بعد لعرض مسارها</div>';
+            return;
+        }
+        const stages = [
+            { label: 'أُنشئت', shortLabel: 'أُنشئت', value: counts.all },
+            { label: 'تلقّت أول رد', shortLabel: 'أول رد', value: responded.length },
+            { label: 'أُغلقت بعد الرد', shortLabel: 'أُغلقت', value: closedAfterResponse.length }
+        ];
+        const legend = stages.map(stage => {
+            const pct = (stage.value / counts.all) * 100;
+            const pctText = `${pct % 1 ? pct.toFixed(1) : pct.toFixed(0)}%`;
+            return `<div><b>${pctText}</b> ${escapeHtml(stage.label)} — ${stage.value}</div>`;
+        }).join('');
+        container.innerHTML = `<div class="md-funnel-legend">${legend}</div>${stats.funnel(stages.map(stage => ({ label: stage.shortLabel, value: stage.value })), '#0d9488')}`;
+    }
+
+    function renderTicketTrend(counts) {
+        const container = document.getElementById('ticketTrendBody');
+        if (!container) return;
+        const stats = statsLib();
+        if (!stats || !counts.all) {
+            container.innerHTML = '<div class="md-empty">لا توجد تذاكر بعد لعرض اتجاهها</div>';
+            return;
+        }
+        const series = dailyTicketSeries(cachedTickets, 'created_at');
+        const points = series.labels.map((label, i) => ({ label, value: series.values[i] }));
+        container.innerHTML = stats.trend(points, '#2f7fe0');
     }
 
     function renderAccountStatus() {
@@ -820,7 +998,7 @@ function meter(percent, tone = '') {
         const existing = myServiceReports.find(r => r.episode_key === key);
 
         if (existing) {
-            return `<span class="report-done" title="${escapeHtml(`أبلغت ${timeAgo(existing.created_at)}`)}">✓ تم الإبلاغ</span>`;
+            return `<span class="report-done" title="${escapeHtml(`أبلغت ${timeAgo(existing.created_at)}`)}">${checkSvg()} تم الإبلاغ</span>`;
         }
 
         return `<button type="button" class="btn btn-ghost btn-sm report-service-btn"
@@ -1122,13 +1300,13 @@ function meter(percent, tone = '') {
                     <div id="ratingContainer">
                         ${existingRating ? `
                             <div class="rating-submitted">
-                                <span style="color:var(--on-warning);">${'★'.repeat(existingRating.rating)}${'☆'.repeat(5 - existingRating.rating)}</span>
+                                <span style="color:var(--on-warning);">${ratingStars(existingRating.rating)}</span>
                                 <span>شكراً لتقييمك</span>
                             </div>
                             ${existingRating.comment ? `<p class="detail-body u-muted" style="margin-top:.5rem; font-size:var(--fs-sm);">${escapeHtml(existingRating.comment)}</p>` : ''}
                         ` : `
                             <div class="star-rating" id="panelStarRating" role="radiogroup" aria-label="تقييم الخدمة من 1 إلى 5">
-                                ${[1, 2, 3, 4, 5].map(v => `<button type="button" class="star" data-value="${v}" role="radio" aria-checked="false" aria-label="${v} من 5">★</button>`).join('')}
+                                ${[1, 2, 3, 4, 5].map(v => `<button type="button" class="star" data-value="${v}" role="radio" aria-checked="false" aria-label="${v} من 5">${starSvg(true, 26)}</button>`).join('')}
                             </div>
                             <label class="visually-hidden" for="panelRatingComment">تعليق على التقييم</label>
                             <textarea id="panelRatingComment" class="form-control" rows="2" style="margin-top:var(--sp-3);" placeholder="أضف تعليقاً (اختياري)…"></textarea>
@@ -1220,7 +1398,7 @@ function meter(percent, tone = '') {
                 if (container) {
                     container.innerHTML = `
                         <div class="rating-submitted">
-                            <span style="color:var(--on-warning);">${'★'.repeat(selected)}${'☆'.repeat(5 - selected)}</span>
+                            <span style="color:var(--on-warning);">${ratingStars(selected)}</span>
                             <span>شكراً لتقييمك</span>
                         </div>`;
                 }
@@ -2001,11 +2179,11 @@ function meter(percent, tone = '') {
                 const earnedAt = earnedMap.get(badge.id);
                 return `
                     <div class="badge-card ${earnedAt ? 'earned' : 'locked'}" title="${earnedAt ? 'شارة مكتسبة' : 'لم تحصل عليها بعد'}">
-                        ${!earnedAt ? '<span class="badge-locked-tag">🔒</span>' : ''}
-                        <div class="badge-icon">${escapeHtml(badge.icon || '🏆')}</div>
+                        ${!earnedAt ? `<span class="badge-locked-tag">${lockSvg()}</span>` : ''}
+                        <div class="badge-icon">${badgeIconSvg(badge.icon)}</div>
                         <h3>${escapeHtml(badge.name)}</h3>
                         <p>${escapeHtml(badge.description || '')}</p>
-                        ${earnedAt ? `<div class="badge-earned-date">✓ ${escapeHtml(formatDate(earnedAt))}</div>` : ''}
+                        ${earnedAt ? `<div class="badge-earned-date">${checkSvg()} ${escapeHtml(formatDate(earnedAt))}</div>` : ''}
                     </div>`;
             }).join('');
         } catch (err) {

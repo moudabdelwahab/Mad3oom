@@ -73,7 +73,7 @@ async function renderHierarchy() {
         
         html += `
             <tr class="hierarchy-row">
-                <td><strong>👤 ${escapeHtml(admin.full_name || admin.username || 'مسؤول')}</strong></td>
+                <td><strong><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5"/></svg> ${escapeHtml(admin.full_name || admin.username || 'مسؤول')}</strong></td>
                 <td>${escapeHtml(admin.email)}</td>
                 <td><span class="status-badge ${roleBadge}">${roleText}</span></td>
                 <td>${new Date(admin.created_at).toLocaleDateString('ar-EG')}</td>

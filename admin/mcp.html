@@ -1092,8 +1092,8 @@
                 <div class="form-group full" style="margin-bottom:1rem" id="connectorTypeRow">
                     <label>نوع الموصل <span class="req">*</span></label>
                     <div class="credtype-row">
-                        <label><input type="radio" name="connectorType" value="mcp_server" checked onchange="window.mcpOnConnectorTypeChange()"> 🔌 خادم MCP (JSON-RPC كامل - initialize/tools/list/tools/call)</label>
-                        <label><input type="radio" name="connectorType" value="oauth_connector" onchange="window.mcpOnConnectorTypeChange()"> 🔐 OAuth Connector (تسجيل دخول + REST API فقط - بدون أدوات MCP)</label>
+                        <label><input type="radio" name="connectorType" value="mcp_server" checked onchange="window.mcpOnConnectorTypeChange()"> <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M9 2v6M15 2v6"/><path d="M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg> خادم MCP (JSON-RPC كامل - initialize/tools/list/tools/call)</label>
+                        <label><input type="radio" name="connectorType" value="oauth_connector" onchange="window.mcpOnConnectorTypeChange()"> <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2.5"/></svg> OAuth Connector (تسجيل دخول + REST API فقط - بدون أدوات MCP)</label>
                     </div>
                     <span class="hint" id="connectorTypeHint"></span>
                 </div>

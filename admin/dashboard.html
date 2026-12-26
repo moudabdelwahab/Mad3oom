@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/robot.css">
     <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
     <link rel="stylesheet" href="/assets/css/dashboard-layout.css">
+    <link rel="stylesheet" href="/assets/css/stats-dashboard.css">
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -31,28 +32,11 @@
             <p>مرحباً بك في لوحة تحكم الإدارة - ملخص نشاط النظام</p>
         </header>
 
-        <div class="stats-grid">
-            <div class="stat-card">
-                <div class="stat-icon" style="background: #E3F2FD; color: #1976D2;">📊</div>
-                <div class="stat-info">
-                    <h3>إجمالي التذاكر</h3>
-                    <div class="stat-value" id="admTotal">0</div>
-                </div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon" style="background: #FFF3E0; color: #F57C00;">⏳</div>
-                <div class="stat-info">
-                    <h3>تذاكر مفتوحة</h3>
-                    <div class="stat-value" id="admOpen">0</div>
-                </div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon" style="background: #E8F5E9; color: #2E7D32;">✅</div>
-                <div class="stat-info">
-                    <h3>تذاكر مكتملة</h3>
-                    <div class="stat-value" id="admResolved">0</div>
-                </div>
-            </div>
+        <!-- بطاقات KPI بالنموذج المعتمد؛ الأرقام من fetchTicketStats كما هي،
+             ومعدل الحل محسوب منها (المكتملة ÷ الإجمالي). لا سلسلة زمنية هنا
+             فلا sparkline. -->
+        <div class="md-stats" style="margin-bottom:1.5rem">
+            <section class="md-grid4" id="admKpis" aria-label="مؤشرات التذاكر"></section>
         </div>
 
         <div class="section-card">
@@ -161,6 +145,7 @@
         </div>
     </div>
 
+    <script src="/assets/js/stats-charts.js"></script>
     <script type="module" src="/assets/js/admin/dashboard.js"></script>
     <script type="module" src="/chat-widget.js"></script>
     <script type="module" src="/assets/js/muse-bubble.js"></script>

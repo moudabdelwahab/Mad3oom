@@ -156,7 +156,7 @@ test('الصفحة تعرض أرقام RPC الحقيقية لا أرقام ال
     }
 });
 
-test('فشل RPC يترك العدّادات على صفرها ولا يكسر الصفحة', async (t) => {
+test('فشل RPC يعرض شرطة صادقة بدل صفر مختلق ولا يكسر الصفحة', async (t) => {
     if (!chromiumPath) { t.skip('لا يوجد متصفح Chromium متاح'); return; }
     const fx = fixtures();
     fx.rpcErrors = { admin_platform_stats: 'هذه الإحصاءات متاحة للإدارة فقط' };
@@ -164,8 +164,8 @@ test('فشل RPC يترك العدّادات على صفرها ولا يكسر �
     try {
         await page.waitForTimeout(1500);
         const text = async (id) => await page.evaluate((i) => document.getElementById(i)?.textContent, id);
-        assert.equal(await text('trustedDevices'), '0');
-        assert.equal(await text('chatSessions'), '0');
+        assert.equal(await text('trustedDevices'), '—');
+        assert.equal(await text('chatSessions'), '—');
         // القراءة المباشرة غير المتأثرة ما زالت تعمل
         assert.equal(await text('totalUsers'), '4');
         // الفشل يُسجَّل في console كما في الكود الأصلي (console.error في الـcatch)

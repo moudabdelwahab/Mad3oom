@@ -103,10 +103,13 @@ function compute() {
 
 /* ==================== أرقام الفريق ==================== */
 
+// نجوم التقييم أيقونات SVG (ممتلئة/فارغة) — لا رموز نصية.
+const STAR_FILLED = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg>';
+const STAR_EMPTY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8Z"/></svg>';
 function stars(avg) {
     if (avg === null) return '';
     const full = Math.round(avg);
-    return '★'.repeat(full) + '☆'.repeat(5 - full);
+    return STAR_FILLED.repeat(full) + STAR_EMPTY.repeat(5 - full);
 }
 
 function renderTeam() {
@@ -140,7 +143,7 @@ function renderBoard() {
         const on = th.dataset.sort === state.sort.key;
         th.classList.toggle('sorted', on);
         th.querySelector('.arrow')?.remove();
-        if (on) th.insertAdjacentHTML('beforeend', `<span class="arrow">${state.sort.dir === 'asc' ? '▲' : '▼'}</span>`);
+        if (on) th.insertAdjacentHTML('beforeend', `<span class="arrow">${state.sort.dir === 'asc' ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M12 5 21 19H3Z" fill="currentColor" stroke="none"/></svg>' : '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:middle;flex:none"><path d="M12 19 3 5h18Z" fill="currentColor" stroke="none"/></svg>'}</span>`);
     });
 
     if (state.failed.has('tickets')) {
@@ -217,7 +220,7 @@ function renderDrawer(agentId) {
             <div class="mini"><div class="v">${formatPercent(r.sla.rate)}</div><div class="l">الالتزام بالـ SLA</div></div>
             <div class="mini"><div class="v">${formatHours(r.firstResponseHours)}</div><div class="l">متوسط أول رد</div></div>
             <div class="mini"><div class="v">${formatHours(r.resolutionHours)}</div><div class="l">متوسط زمن الحل</div></div>
-            <div class="mini"><div class="v">${r.rating.average === null ? '—' : r.rating.average.toFixed(1) + ' ★'}</div><div class="l">${r.rating.count} تقييم</div></div>
+            <div class="mini"><div class="v">${r.rating.average === null ? '—' : r.rating.average.toFixed(1) + ' ' + STAR_FILLED}</div><div class="l">${r.rating.count} تقييم</div></div>
         </div>
 
         <p class="section-label">التذاكر المحلولة يوميًا (آخر 14 يوم)</p>

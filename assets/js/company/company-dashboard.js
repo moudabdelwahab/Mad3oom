@@ -1832,14 +1832,15 @@ function renderKpis() {
 
     const cards = [
         {
-            icon: 'briefcase',
+            icon: 'briefcase', statsIcon: 'crown', color: '#7c5cd6',
+            spark: activeSubscriptionsSeries(dashboard.subscriptions),
             label: 'اشتراكات فعّالة',
             value: String(summary.active),
             hint: summary.pending ? `${summary.pending} طلب قيد المراجعة` : 'الباقات السارية الآن',
             tone: summary.active > 0 ? 'success' : 'danger'
         },
         {
-            icon: 'clock',
+            icon: 'clock', statsIcon: 'calendar', color: '#d97706',
             label: 'أقرب انتهاء اشتراك',
             value: summary.daysToNearestExpiry == null ? '—' : `${summary.daysToNearestExpiry} يوم`,
             hint: summary.nearestExpiry
@@ -1848,7 +1849,7 @@ function renderKpis() {
             tone: summary.daysToNearestExpiry != null && summary.daysToNearestExpiry <= 7 ? 'warning' : 'neutral'
         },
         {
-            icon: 'file',
+            icon: 'file', statsIcon: 'shield', color: '#1d6fe0',
             label: 'السجل التجاري',
             value: registration.label,
             hint: registration.hasDate
@@ -1857,7 +1858,7 @@ function renderKpis() {
             tone: registration.tone
         },
         {
-            icon: 'check',
+            icon: 'check', statsIcon: 'star', color: '#0d9488',
             label: 'الخدمات المتاحة',
             value: String((dashboard.entitlements || []).length),
             hint: 'مشتقّة من الباقات الفعّالة',
@@ -1868,12 +1869,57 @@ function renderKpis() {
     // 095: الاشتراكات والسجل التجاري لمدير الشركة وحده (القاعدة لا ترسلهما لغيره)
     const visibleCards = viewerRole === 'admin' ? cards : cards.slice(3);
 
-    document.getElementById('companyKpis').innerHTML = visibleCards.map(card => `
+    // النموذج المعتمد: 4 بطاقات KPI كبيرة (md-stats). نفس البطاقات والقيم
+    // والبوابة (visibleCards) — التغيير عرض فقط. sparkline للاشتراكات
+    // الفعّالة وحدها لأنها السلسلة الشهرية الحقيقية الوحيدة في الحمولة؛
+    // بقية البطاقات أعداد/حالات لحظية بلا سلسلة فلا خط مخترع لها.
+    const S = window.Mad3oomStats;
+    const box = document.getElementById('companyKpis');
+    if (!S) {
+        box.innerHTML = `<div class="kpi-grid">${visibleCards.map(card => `
         <div class="kpi ${toneClass[card.tone] || ''}">
             <p class="kpi-label">${icon(card.icon, 16)}${escapeHtml(card.label)}</p>
             <p class="kpi-value">${escapeHtml(card.value)}</p>
             <p class="kpi-hint">${escapeHtml(card.hint)}</p>
-        </div>`).join('');
+        </div>`).join('')}</div>`;
+        return;
+    }
+    const toneColor = { danger: '#e11d48', warning: '#d97706' };
+    box.innerHTML = `<div class="md-grid4">${visibleCards.map(card => {
+        const color = toneColor[card.tone] || card.color;
+        return `<div class="md-card">
+            <div class="md-kpi-label"><span>${escapeHtml(card.label)}</span>
+                <span class="md-kpi-icon" style="background:${color}24;color:${color}">${S.icon(card.statsIcon)}</span></div>
+            <div class="md-kpi-value"><span class="md-num">${escapeHtml(card.value)}</span></div>
+            <div class="md-kpi-delta" style="color:var(--md-muted)">${escapeHtml(card.hint)}</div>
+            ${card.spark ? S.sparkline(card.spark, color) : ''}
+        </div>`;
+    }).join('')}</div>`;
+}
+
+/**
+ * عدد الاشتراكات الفعّالة عند نهاية كل شهر من آخر 6 أشهر — مشتق من
+ * start_date/end_date في حمولة اللوحة نفسها (المعلّقة والمرفوضة خارجة،
+ * والمنتهية الآن تُحسب في الأشهر التي كانت سارية فيها). بلا تواريخ
+ * صالحة يعود undefined فلا يُرسم خط.
+ */
+function activeSubscriptionsSeries(subscriptions) {
+    const rows = (subscriptions || []).filter(sub =>
+        sub && sub.status !== 'pending' && sub.status !== 'rejected'
+        && !Number.isNaN(Date.parse(sub.start_date || '')));
+    if (!rows.length) return undefined;
+    const now = new Date();
+    const series = [];
+    for (let i = 5; i >= 0; i--) {
+        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0, 23, 59, 59).getTime();
+        const at = Math.min(monthEnd, Date.now());
+        series.push(rows.filter(sub => {
+            const start = Date.parse(sub.start_date);
+            const end = sub.end_date ? Date.parse(sub.end_date) : Infinity;
+            return start <= at && at <= end;
+        }).length);
+    }
+    return series;
 }
 
 /* ── بيانات الشركة ──────────────────────────────────────────────────────── */

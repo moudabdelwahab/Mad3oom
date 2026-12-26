@@ -117,7 +117,7 @@ function renderPerformance() {
                    ['resolution', 'متوسط الحل', true], ['replies', 'ردود علنية', true], ['notes', 'ملاحظات داخلية', false],
                    ['chats', 'محادثات', false], ['rating', 'التقييم', false]].map(([key, label, sortable]) => sortable ? `
                     <th><button type="button" data-team-sort="${key}" aria-sort="${sort.key === key ? sort.dir : 'none'}"
-                        >${escapeHtml(label)}${sort.key === key ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>`
+                        >${escapeHtml(label)}${sort.key === key ? (sort.dir === 'asc' ? ' <svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true" style="vertical-align:1px"><path d="M12 5l9 14H3z"/></svg>' : ' <svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true" style="vertical-align:1px"><path d="M12 19L3 5h18z"/></svg>') : ''}</button></th>`
                     : `<th>${escapeHtml(label)}</th>`).join('')}
             </tr></thead>
             <tbody>${rows.map(r => `

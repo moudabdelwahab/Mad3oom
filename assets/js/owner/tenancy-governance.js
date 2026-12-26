@@ -28,7 +28,9 @@ const ICON = Object.freeze({
     shield: svg('<path d="M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6z"/>'),
     alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'),
     lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-    chevron: svg('<path d="M15 6l-6 6 6 6"/>')
+    chevron: svg('<path d="M15 6l-6 6 6 6"/>'),
+    check: svg('<path d="m4.5 12.5 5 5 10-11"/>'),
+    cross: svg('<path d="M6 6l12 12M18 6 6 18"/>')
 });
 const ONE_WAY = 'بعد أول نقل عميل أو نسخ تذكرة أو تنفيذ طلب حساب لا يمكن إطفاء عزل الشركات ولا صلاحياتها.';
 
@@ -373,7 +375,7 @@ export function initTenancyGovernance(ctx) {
                 ${notice ? `<p class="gov-sw-notice" id="${id}-note" data-tone="${notice.tone}">${notice.tone === 'blocked' ? ICON.alert : ICON.shield}<span>${esc(notice.text)}</span></p>` : ''}
                 <div class="gov-sw-details" id="${id}-details" hidden>
                     ${v.requires.length ? `<h6>المتطلبات</h6><ul class="gov-sw-reqs">${v.requires.map(r => `
-                        <li data-met="${r.on}"><span aria-hidden="true">${r.on ? '✓' : '✗'}</span>«${esc(r.label)}» — ${r.on ? 'مفعّل' : 'مطفأ'}
+                        <li data-met="${r.on}"><span aria-hidden="true">${r.on ? ICON.check : ICON.cross}</span>«${esc(r.label)}» — ${r.on ? 'مفعّل' : 'مطفأ'}
                             <small>${r.enforced ? 'يفحصه الخادم' : 'ترتيب الإطلاق'}</small></li>`).join('')}</ul>` : ''}
                     ${v.warning ? `<h6>تنبيه</h6><p class="gov-sw-warning">${esc(v.warning)}</p>` : ''}
                     ${v.serverDescription && v.serverDescription !== v.description ? `<h6>وصف الخادم</h6><p>${esc(v.serverDescription)}</p>` : ''}
@@ -606,7 +608,7 @@ export function initTenancyGovernance(ctx) {
         const r = res.data || {};
         const mismatches = r.mismatches || [];
         const unexplained = mismatches.filter(m => m.reason !== 'membership_changed').length;
-        badge('usage', unexplained || (mismatches.length ? null : '✓'), unexplained ? 'attention' : 'success');
+        badge('usage', unexplained || (mismatches.length ? null : 'سليم'), unexplained ? 'attention' : 'success');
         box.innerHTML = `
             <p class="panel-subtitle">سجل الظل للشهر ${esc(r.period)}: ${esc(r.matching)} من ${esc(r.accounts)} حسابًا مطابق للعدّ الحي.
                 الفرض ما زال بالعدّ الحي — هذا للمراجعة فقط.</p>

@@ -75,7 +75,7 @@ function renderBanner() {
             : `<p class="cm-note cm-tone-warn">${esc(label)}: <strong>التنفيذ غير متاح بعد</strong>${missing ? ` (يتطلب: ${esc(missing)})` : ''}. يمكن إرسال الطلبات ومراجعتها ورفضها، ولا موافقة بلا تنفيذ.</p>`);
     }
     if (overview.is_owner && !overview.owner_step_up) {
-        parts.push('<p class="cm-note">القرار يتطلب تحققًا بخطوتين حديثًا: <a href="/owner-dashboard.html#authority">لوحة المالك ← التحقق</a>.</p>');
+        parts.push('<p class="cm-note">القرار يتطلب تحققًا بخطوتين حديثًا: <a href="/owner-dashboard.html#authority">لوحة المالك — التحقق</a>.</p>');
     }
     if (!overview.is_owner && !overview.can_submit) {
         parts.push('<p class="cm-note">هذا الحساب لا يرسل طلبات ولا يقررها.</p>');
@@ -257,7 +257,7 @@ function renderOwnerDetails(d) {
     const company = d.company;
     // ملخص الأثر من الخادم: ما سيحدث لكل فئة بيانات (لا وعد بنقل ما لا يُنقل)
     const impact = impactLines(d.impact).map(esc);
-    const checks = (d.checks || []).map(c => `<li data-ok="${c.ok}">${c.ok ? '✓' : '✗'} ${esc(CHECK_LABELS[c.code] || c.code)}</li>`).join('');
+    const checks = (d.checks || []).map(c => `<li data-ok="${c.ok}">${c.ok ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M20 6 9 17l-5-5"/></svg>' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;flex:none"><path d="M18 6 6 18M6 6l12 12"/></svg>'} ${esc(CHECK_LABELS[c.code] || c.code)}</li>`).join('');
     const appr = approvalState(d);
     $('arDrawerBody').innerHTML = `
         <section class="cm-section">${requestInfo(d)}</section>

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/assets/js/admin/admin-style.css">
     <link rel="stylesheet" href="/assets/css/customer-dashboard.css">
     <link rel="stylesheet" href="/assets/css/company-dashboard.css">
+    <link rel="stylesheet" href="/assets/css/stats-dashboard.css">
     <link rel="stylesheet" href="/assets/css/company-hr.css">
     <link rel="stylesheet" href="/assets/css/portal-notifications.css">
     <link rel="stylesheet" href="/assets/css/company-member-admin.css">
@@ -89,7 +90,8 @@
             <section class="tab-content" id="overviewTabContent">
                 <!-- تنبيهات تحتاج قرارًا الآن — من حمولة اللوحة نفسها؛ كل تنبيه يشير إلى صفحته -->
                 <div id="companyAlerts" class="company-alerts" aria-live="polite" hidden></div>
-                <div class="kpi-grid" id="companyKpis" aria-live="polite"></div>
+                <div class="md-stats" id="companyKpis" aria-live="polite"></div>
+                <div class="md-stats" id="companyOverviewStats" aria-live="polite"></div>
 
                 <!-- ملخّص التذاكر من صفوف المسارين نفسها، واختصارات لأقسام قائمة فعلًا -->
                 <div class="company-overview-grid">
@@ -1077,6 +1079,7 @@
         </div>
     </div>
 
+    <script src="/assets/js/stats-charts.js"></script>
     <script type="module" src="/assets/js/company/company-dashboard.js"></script>
     <script type="module" src="/chat-widget.js"></script>
 </body>

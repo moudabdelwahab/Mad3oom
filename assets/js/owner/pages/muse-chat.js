@@ -82,6 +82,22 @@ import {
 import { createMuseAvatar, museAvatarSvg } from '/assets/js/owner/muse-avatar.js';
 
 const $ = (id) => document.getElementById(id);
+/* التفاعلات تُحفظ بقيمها الأصلية في reactions، وتُعرض أيقونات SVG فقط. */
+const REACTION_ICONS = {
+    '\u2764\uFE0F': ['إعجاب', '<path d="M12 20.5S3.5 15.5 3.5 9.3A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.7c0 6.2-8.5 11.2-8.5 11.2Z"/>'],
+    '\u{1F44D}': ['موافقة', '<path d="M7 21H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3Zm0 0V11l4.2-7.2c1.6 0 2.8 1.2 2.8 2.8L13.4 11H20a2 2 0 0 1 2 2.4l-1.2 6A2 2 0 0 1 18.8 21Z"/>'],
+    '\u{1F602}': ['ضحك', '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.6 2 2.4 3.5 2.4s2.7-.8 3.5-2.4M8 9.5l1.6 1.2M16 9.5l-1.6 1.2"/>'],
+    '\u{1F62E}': ['دهشة', '<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/><ellipse cx="12" cy="15.5" rx="2" ry="2.6"/>'],
+    '\u{1F622}': ['حزن', '<circle cx="12" cy="12" r="9"/><path d="M8.5 16.5c.8-1.3 2-2 3.5-2s2.7.7 3.5 2M9 10h.01M15 10h.01"/>'],
+    '\u{1F525}': ['حماس', '<path d="M12 3s1 3.2-1.2 5.6C9.3 10.2 8 11.4 8 13.5a4.5 4.5 0 0 0 9 0c0-1.8-1-3.2-2-4.5-.3 1-1 1.8-2 2.2.3-2.8-.3-5.9-1-8.2Z"/><path d="M12 21a6.5 6.5 0 0 1-6.5-6.5c0-2 1-3.7 2.2-5.2"/>']
+};
+function reactionIcon(emoji) {
+    const entry = REACTION_ICONS[emoji];
+    if (!entry) return esc(emoji);
+    return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${entry[1]}</svg>`;
+}
+const reactionLabel = (emoji) => REACTION_ICONS[emoji]?.[0] || 'تفاعل';
+
 const MESSAGE_COLUMNS = 'id, role, content, created_at, reactions, reply_to';
 const SESSION_COLUMNS = 'id, title, model_id, status, extensions, last_active_at, created_at';
 const RENAME_MAX = 80;
@@ -152,7 +168,7 @@ function reactionsHtml(m) {
     if (!list.length) return '';
     const chips = list.map((e) =>
         `<button type="button" class="muse-msg-reaction" data-emoji="${esc(e)}"
-            title="اضغط لإزالة التفاعل" aria-label="إزالة التفاعل ${esc(e)}">${esc(e)}</button>`).join('');
+            title="اضغط لإزالة التفاعل" aria-label="إزالة تفاعل ${esc(reactionLabel(e))}">${reactionIcon(e)}</button>`).join('');
     return `<div class="muse-msg-reactions" role="group" aria-label="تفاعلات الرسالة">${chips}</div>`;
 }
 
@@ -272,9 +288,9 @@ function buildMenuReactions() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'muse-msg-menu-emoji';
-        btn.textContent = emoji;
+        btn.innerHTML = reactionIcon(emoji);
         btn.setAttribute('role', 'menuitem');
-        btn.setAttribute('aria-label', `تفاعل بـ ${emoji}`);
+        btn.setAttribute('aria-label', `تفاعل: ${reactionLabel(emoji)}`);
         btn.addEventListener('click', () => { toggleMessageReaction(menuMessageId, emoji); });
         row.appendChild(btn);
     }
@@ -737,7 +753,7 @@ function sessionItemNode(session) {
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
     renameBtn.className = 'muse-session-icon-btn';
-    renameBtn.textContent = '✎';
+    renameBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M17 3.5a2.8 2.8 0 0 1 4 4L8 20.5l-5 1 1-5Z"/></svg>';
     renameBtn.setAttribute('aria-label', `إعادة تسمية «${session.title || 'جلسة جديدة'}»`);
     renameBtn.title = 'إعادة تسمية';
     renameBtn.addEventListener('click', (e) => { e.stopPropagation(); startRename(li, session); });
@@ -745,7 +761,7 @@ function sessionItemNode(session) {
     const deleteBtn = document.createElement('button');
     deleteBtn.type = 'button';
     deleteBtn.className = 'muse-session-icon-btn muse-session-icon-btn--danger';
-    deleteBtn.textContent = '✕';
+    deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-2px"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     deleteBtn.setAttribute('aria-label', `حذف «${session.title || 'جلسة جديدة'}»`);
     deleteBtn.title = 'حذف المحادثة';
     deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); askDeleteSession(session); });

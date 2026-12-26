@@ -205,6 +205,9 @@ const ICONS = {
     star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
     archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>',
     starOutline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
+    pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>',
 };
 
 const statusMeta = {
@@ -356,7 +359,7 @@ function showMailboxView() {
 function showToast(message, type = 'success') {
     const toast = document.getElementById('toast');
     const icon = type === 'success' ? ICONS.checkCircle : ICONS.xCircle;
-    toast.innerHTML = `<span style="display:inline-flex;width:18px;height:18px;">${icon}</span><span>${escapeHtml(message)}</span><button id="toastClose" aria-label="إغلاق التنبيه" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:1.1em;line-height:1;padding:0.2rem 0.4rem;min-width:36px;min-height:36px;">✕</button>`;
+    toast.innerHTML = `<span style="display:inline-flex;width:18px;height:18px;">${icon}</span><span>${escapeHtml(message)}</span><button id="toastClose" aria-label="إغلاق التنبيه" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:1.1em;line-height:1;padding:0.2rem 0.4rem;min-width:36px;min-height:36px;"><span style="display:inline-flex;width:14px;height:14px;">${ICONS.x}</span></button>`;
     toast.style.background = type === 'success' ? 'var(--color-success)' : 'var(--color-danger)';
     toast.style.display = 'flex';
     clearTimeout(showToast._timer);
@@ -819,7 +822,7 @@ function renderThreadDetail(thread) {
                 <button class="detail-action-btn mail-detail-close" id="detailCloseBtn" aria-label="رجوع إلى القائمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg><span>رجوع</span></button>
                 <button class="detail-action-btn ${latestLabel.is_starred ? 'active' : ''}" id="detailStarBtn" aria-pressed="${latestLabel.is_starred ? 'true' : 'false'}">${ICONS.starOutline}<span>${latestLabel.is_starred ? 'مميزة' : 'تمييز بنجمة'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_spam ? 'active-danger' : ''}" id="detailSpamBtn">${ICONS.alertTriangle}<span>${latestLabel.is_spam ? 'إلغاء السبام' : 'سبام'}</span></button>
-                <button class="detail-action-btn ${latestLabel.is_low_priority ? 'active-muted' : ''}" id="detailLowPriorityBtn">${ICONS.clock}<span>${latestLabel.is_low_priority ? 'غير هام ✓' : 'غير هام'}</span></button>
+                <button class="detail-action-btn ${latestLabel.is_low_priority ? 'active-muted' : ''}" id="detailLowPriorityBtn">${ICONS.clock}<span>${latestLabel.is_low_priority ? `غير هام <span class="mb-inline-ico">${ICONS.check}</span>` : 'غير هام'}</span></button>
                 <button class="detail-action-btn ${latestLabel.is_archived ? 'active-muted' : ''}" id="detailArchiveBtn"><span>${latestLabel.is_archived ? 'إلغاء الأرشفة' : 'أرشفة'}</span></button>
                 <button class="detail-action-btn" id="detailPinBtn">${ICONS.pin}<span>${latest.is_pinned ? 'إلغاء التثبيت' : 'تثبيت'}</span></button>
                 <button class="detail-action-btn" id="detailTrashBtn"><span>${latest.is_trashed ? 'استعادة من السلة' : 'نقل للسلة'}</span></button>
@@ -828,7 +831,7 @@ function renderThreadDetail(thread) {
                     <summary>إجراءات إضافية</summary>
                     <div class="detail-more-body">
                         <button class="detail-action-btn" id="detailSnoozeBtn">${ICONS.clock}<span>تأجيل</span></button>
-                        <button class="detail-action-btn" id="detailNeedsReplyBtn"><span>${latest.needs_reply ? 'تم ✓' : 'يحتاج رد'}</span></button>
+                        <button class="detail-action-btn" id="detailNeedsReplyBtn"><span>${latest.needs_reply ? `تم <span class="mb-inline-ico">${ICONS.check}</span>` : 'يحتاج رد'}</span></button>
                         <button class="detail-action-btn" id="detailPrintBtn"><span>طباعة / PDF</span></button>
                         ${isInboundThread ? `<button class="detail-action-btn" id="detailConvertBtn"><span>تحويل لتذكرة</span></button>
                         <button class="detail-action-btn" id="detailForwardBtn"><span>تحويل لزميل</span></button>
@@ -901,7 +904,7 @@ function renderThreadDetail(thread) {
                     <span style="font-size:0.8em;color:var(--color-text-secondary,#888);"> — ${msg.direction === 'inbound' ? 'وارد' : 'صادر'} · ${formatRelativeTime(msg.created_at)}</span>
                 </div>
                 ${statusPill(msg.status)}
-                ${msg.direction === 'outbound' && msg.opened_at ? `<span class="cat-chip" title="فتحها المستلم">تم الفتح ✓ ${formatRelativeTime(msg.opened_at)}</span>` : ''}
+                ${msg.direction === 'outbound' && msg.opened_at ? `<span class="cat-chip" title="فتحها المستلم">تم الفتح <span class="mb-inline-ico">${ICONS.check}</span> ${formatRelativeTime(msg.opened_at)}</span>` : ''}
             </div>
             <div class="thread-msg-body"></div>
             ${attachments.length > 0 ? `
@@ -1234,7 +1237,7 @@ function renderDraftList() {
     }
     mailList.innerHTML = drafts.map((d) => `
         <div class="mail-item" data-draft-key="${escapeHtml(d.draft_key)}">
-            <div class="mail-avatar">✎</div>
+            <div class="mail-avatar">${ICONS.pencil}</div>
             <div class="mail-item-body">
                 <div class="mi-top">
                     <span class="mi-from">${escapeHtml(d.to_email || '(بلا مستلم)')}</span>
@@ -1600,7 +1603,7 @@ function renderRulesManage() {
             return `
                 <div class="manage-row" data-id="${safeId(r.id)}">
                     <span class="manage-row-main" dir="ltr" style="text-align:left;">متقدمة: ${escapeHtml(condText)}</span>
-                    <span class="manage-row-sub">→ ${actText || '—'}</span>
+                    <span class="manage-row-sub"><span class="mb-inline-ico">${ICONS.arrow}</span> ${actText || '—'}</span>
                     <button class="mini-btn danger" data-delete="${safeId(r.id)}">حذف</button>
                 </div>
             `;
@@ -1608,7 +1611,7 @@ function renderRulesManage() {
         return `
             <div class="manage-row" data-id="${safeId(r.id)}">
                 <span class="manage-row-main" dir="ltr" style="text-align:left;">${r.match_type === 'sender' ? 'مرسل: ' : 'نطاق: '}${escapeHtml(r.match_value)}</span>
-                <span class="manage-row-sub">→ ${escapeHtml(r.category_name || '')}</span>
+                <span class="manage-row-sub"><span class="mb-inline-ico">${ICONS.arrow}</span> ${escapeHtml(r.category_name || '')}</span>
                 <button class="mini-btn danger" data-delete="${safeId(r.id)}">حذف</button>
             </div>
         `;
@@ -2082,7 +2085,7 @@ function renderComposeAttList() {
     if (!list) return;
     list.innerHTML = composeAttachments.map((a, i) => `
         <span class="cat-chip">${escapeHtml(a.filename)} (${Math.round(a.size / 1024)} ك.ب)
-            <button type="button" class="mini-btn" data-remove-att="${i}">✕</button>
+            <button type="button" class="mini-btn" data-remove-att="${i}" aria-label="إزالة المرفق" title="إزالة المرفق">${ICONS.x}</button>
         </span>`).join('');
     list.querySelectorAll('[data-remove-att]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2413,7 +2416,7 @@ async function renderSessions() {
                 <p style="font-size:0.9em;">الجلسات تعرض وقت الإنشاء وآخر استخدام وانتهاء الصلاحية؛ لا تُخزَّن عناوين IP أو الأجهزة في جدول الجلسات الحالي.</p>
                 ${sessions.length ? sessions.map((sess) => `
                     <div class="manage-row">
-                        <span class="manage-row-main">${sess.is_current ? 'الجلسة الحالية ✓' : 'جلسة'}</span>
+                        <span class="manage-row-main">${sess.is_current ? `الجلسة الحالية <span class="mb-inline-ico">${ICONS.check}</span>` : 'جلسة'}</span>
                         <span class="manage-row-sub">أُنشئت ${formatRelativeTime(sess.created_at)} · آخر استخدام ${sess.last_used_at ? formatRelativeTime(sess.last_used_at) : '—'} · تنتهي ${formatDate(sess.expires_at)}</span>
                         ${sess.is_current ? '' : `<button class="mini-btn danger" data-revoke="${safeId(sess.id)}">إنهاء</button>`}
                     </div>`).join('') : '<p>لا توجد جلسات.</p>'}
@@ -2906,7 +2909,7 @@ function ensureAdvancedRulesUI() {
                 <option value="starts_with">يبدأ بـ</option>
             </select>
             <input type="text" class="form-control adv-cond-value" placeholder="القيمة">
-            <button class="mini-btn danger adv-cond-remove" type="button">✕</button>
+            <button class="mini-btn danger adv-cond-remove" type="button" aria-label="إزالة الشرط" title="إزالة الشرط">${ICONS.x}</button>
         `;
         row.querySelector('.adv-cond-remove').addEventListener('click', () => row.remove());
         document.getElementById('advConditions').appendChild(row);
